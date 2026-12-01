@@ -628,7 +628,7 @@ impl PipelineService {
         if *self.tasks.shutdown_receiver().borrow() {
             return;
         }
-        let Ok(rules) = self.store.list_pipeline_rules(&push.repo_id) else {
+        let Ok(rules) = self.store.effective_pipeline_rules(&push.repo_id) else {
             return;
         };
         let Ok(mode) = self.settings_for(&push.repo_id) else {
@@ -700,7 +700,7 @@ impl PipelineService {
             } => {
                 let rule = self
                     .store
-                    .list_pipeline_rules(repo_id)?
+                    .effective_pipeline_rules(repo_id)?
                     .into_iter()
                     .find(|rule| rule.rule_id == rule_id)
                     .ok_or(PipelineServiceError::RuleNotFound)?;

@@ -738,10 +738,10 @@ impl ApiError {
                 ApiErrorCode::PushTargetUnavailable,
                 "Push requires a current local branch.",
             ),
-            push::PushError::NoUpstream => Self::new(
+            push::PushError::NoRemote => Self::new(
                 StatusCode::CONFLICT,
                 ApiErrorCode::PushTargetUnavailable,
-                "Set an upstream for the current branch before pushing.",
+                "Configure a default remote or select a push target before publishing the current branch.",
             ),
             push::PushError::InvalidUpstream | push::PushError::UpstreamGone => Self::new(
                 StatusCode::CONFLICT,

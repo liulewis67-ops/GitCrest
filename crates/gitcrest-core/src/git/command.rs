@@ -2007,7 +2007,8 @@ impl GitCommandService {
         task: TaskContext,
     ) -> Result<(), TaskFailure> {
         let mut arguments = vec!["push".into(), "--progress".into(), "--porcelain".into()];
-        if force_with_lease {
+        // An empty expectation publishes only while the remote branch is absent.
+        if force_with_lease || expected.expected_remote_oid.is_empty() {
             arguments.push(
                 format!(
                     "--force-with-lease=refs/heads/{}:{}",
@@ -2015,6 +2016,9 @@ impl GitCommandService {
                 )
                 .into(),
             );
+        }
+        if expected.set_upstream {
+            arguments.push("--set-upstream".into());
         }
         match expected.tags {
             PushTags::None => {}
@@ -4561,6 +4565,7 @@ mod tests {
             let command = GitCommandService::default();
             let path = source.clone();
             let expected = RemotePushCommand {
+                set_upstream: true,
                 tags: PushTags::None,
                 local_branch: "older".into(),
                 remote_name: remote.into(),

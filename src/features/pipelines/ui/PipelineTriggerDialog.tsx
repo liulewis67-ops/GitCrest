@@ -34,7 +34,11 @@ export function PipelineTriggerDialog({ api, prompt }: { api: GitCrestApiClient;
     try {
       if (dontAsk && !anyProtected) {
         const rules = await api.listPipelineRules(prompt.repoId);
-        await api.replacePipelineRules(prompt.repoId, rules.map((rule) => rule.ruleId === prompt.ruleId ? { ...rule, confirmation: "auto" } : rule));
+        const matched = rules.find((rule) => rule.ruleId === prompt.ruleId)
+          ?? (await api.listPipelineRules(prompt.repoId, true)).find((rule) => rule.ruleId === prompt.ruleId);
+        if (matched) await api.replacePipelineRules(prompt.repoId, rules.some((rule) => rule.ruleId === prompt.ruleId)
+          ? rules.map((rule) => rule.ruleId === prompt.ruleId ? { ...rule, confirmation: "auto" } : rule)
+          : [...rules, { ...matched, confirmation: "auto" }]);
       }
       await api.startPipelineRun(prompt.repoId, { runId: prompt.runId, ...(selected.length === prompt.targets.length ? {} : { targets: selected }) });
       dismissPipelineTrigger(prompt.runId);

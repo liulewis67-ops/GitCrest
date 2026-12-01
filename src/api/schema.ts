@@ -636,6 +636,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings/pipelines/rules": {
+        parameters: {
+            query?: never;
+            header: {
+                "X-GitCrest-API-Version": components["parameters"]["ApiVersion"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** List global Hooks that apply to every project */
+        get: operations["listGlobalPipelineRules"];
+        /** Replace the global Hook list without changing project rules */
+        put: operations["replaceGlobalPipelineRules"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/repositories/{repoId}/pipelines/rules/effective": {
+        parameters: {
+            query?: never;
+            header: {
+                "X-GitCrest-API-Version": components["parameters"]["ApiVersion"];
+            };
+            path: {
+                repoId: components["schemas"]["RepoId"];
+            };
+            cookie?: never;
+        };
+        /** List global and project Hooks with same-ID project overrides */
+        get: operations["listEffectivePipelineRules"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/repositories/{repoId}/pipelines/rules": {
         parameters: {
             query?: never;
@@ -3714,8 +3755,10 @@ export interface components {
             remoteName: string;
             remoteBranch: string;
             localOid: string;
-            /** @description Local remote-tracking OID used as the force-with-lease expectation. */
+            /** @description Local remote-tracking OID; empty means the branch must not exist on the remote when publishing. */
             expectedRemoteOid: string;
+            /** @description Push establishes upstream tracking for an unpublished local branch, even if it already matches the target. */
+            setUpstream?: boolean;
             ahead: number;
             behind: number;
             commitsToPush: components["schemas"]["PushCommit"][];
@@ -3731,6 +3774,7 @@ export interface components {
         };
         PushRequest: {
             expectedLocalOid: string;
+            /** @description Empty for publication to a remote branch that must not yet exist. */
             expectedRemoteOid: string;
             /** @description Explicitly select force-with-lease after reviewing the preview. */
             forceWithLease: boolean;
@@ -6172,6 +6216,92 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
+            };
+        };
+    };
+    listGlobalPipelineRules: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-GitCrest-API-Version": components["parameters"]["ApiVersion"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ordered global rules. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PipelineRules"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    replaceGlobalPipelineRules: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-GitCrest-API-Version": components["parameters"]["ApiVersion"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PipelineRules"];
+            };
+        };
+        responses: {
+            /** @description Saved and normalized global rules. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PipelineRules"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listEffectivePipelineRules: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-GitCrest-API-Version": components["parameters"]["ApiVersion"];
+            };
+            path: {
+                repoId: components["schemas"]["RepoId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rules available for execution in this project, including disabled rules. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PipelineRules"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Repository is unavailable. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

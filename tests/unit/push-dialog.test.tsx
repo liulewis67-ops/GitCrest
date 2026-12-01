@@ -55,6 +55,14 @@ it("offers normal push only when the remote has no unseen commits", () => {
   expect(screen.queryByRole("button", { name: /Force with lease/ })).toBeNull();
 });
 
+it("allows publishing an untracked branch that already matches its remote", () => {
+  const onPush = vi.fn();
+  render(<PushDialog snapshot={{ ...preview, ahead: 0, behind: 0, overwrittenCommitCount: 0, setUpstream: true }} loading={false} busy={false} error="" disabled={false} disabledReason="" onRefresh={vi.fn()} onFetch={vi.fn()} onPush={onPush} onClose={vi.fn()} />);
+  expect(screen.queryByText("The local branch has no commits to push.")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Publish branch" }));
+  expect(onPush).toHaveBeenCalledWith(false, "followTags");
+});
+
 it("keeps a selected force action behind the lease confirmation even for a fast-forward", () => {
   const onPush = vi.fn();
   render(<PushDialog snapshot={{ ...preview, behind: 0, overwrittenCommitCount: 0 }} loading={false} busy={false} error="" disabled={false} disabledReason="" forceWithLeaseOnly onRefresh={vi.fn()} onFetch={vi.fn()} onPush={onPush} onClose={vi.fn()} />);

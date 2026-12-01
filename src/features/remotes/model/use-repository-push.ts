@@ -98,7 +98,7 @@ export function useRepositoryPush({ tasks, getApi, repoId, onSelectRepository, o
         setOpen(true);
         return;
       }
-      if (preview.ahead === 0) {
+      if (preview.ahead === 0 && !preview.setUpstream) {
         pushNotice({ key: `push-current:${targetRepoId}`, kind: "success", message: t("push.upToDate") });
         return;
       }

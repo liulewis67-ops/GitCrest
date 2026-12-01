@@ -273,15 +273,19 @@ export function SplitDiff({ document, onStageSelection, onDiscardSelection, onCo
       tabIndex={0}
     >
       {showFileMeta && <div className="splitDiffFileMeta"><span className="diffScopeBadge">{scopeLabel ?? (document.scope === "commit" ? t("sd.scopeCommit") : document.scope === "index" ? t("sd.scopeIndex") : t("sd.scopeWorking"))}</span><strong>{document.path}</strong>{document.originalPath && <small>{document.originalPath} <UiIcon name="arrowRight" />{document.path}</small>}</div>}
-      <div className="splitDiffNavigation" aria-label={t("sd.navAria")}>
-        <span>{navigableHunks.length ? t("sd.changes", { current: activeHunk === null ? 0 : navigableHunks.indexOf(activeHunk) + 1, total: navigableHunks.length }) : t("sd.noChanges")}</span>
-        {showStructure && codeReview && <button type="button" aria-pressed={codeReview.open} title={t("cr.toggleTitle")} onClick={codeReview.onToggle}>{t("cr.toggle")}</button>}
-        {onShowFullFile && <button type="button" title={t("fd.fullFileTitle")} onClick={onShowFullFile}>{t("fd.fullFile")}</button>}
-        <button type="button" aria-pressed={view === "split"} onClick={() => setView("split")}>{t("sd.splitView")}</button>
-        <button type="button" aria-pressed={view === "monaco"} disabled={monacoDegraded} title={monacoDegraded ? t("sd.monacoTooLargeTitle") : undefined} onClick={() => setView("monaco")}>{t("sd.monacoView")}</button>
-        {onOpenWindow && <button type="button" onClick={onOpenWindow}>{t("sd.openWindow")}</button>}
-        <button type="button" onClick={() => navigateHunk(-1)} disabled={navigableHunks.length === 0} title={t("sd.prevTitle")}>{t("sd.prev")}</button>
-        <button type="button" onClick={() => navigateHunk(1)} disabled={navigableHunks.length === 0} title={t("sd.nextTitle")}>{t("sd.next")}</button>
+      <div className="splitDiffNavigation" role="toolbar" aria-label={t("sd.navAria")}>
+        <span className="splitDiffChangeCount">{navigableHunks.length ? t("sd.changes", { current: activeHunk === null ? 0 : navigableHunks.indexOf(activeHunk) + 1, total: navigableHunks.length }) : t("sd.noChanges")}</span>
+        <div className="splitDiffViewActions">
+          {showStructure && codeReview && <button type="button" aria-pressed={codeReview.open} title={t("cr.toggleTitle")} onClick={codeReview.onToggle}>{t("cr.toggle")}</button>}
+          {onShowFullFile && <button type="button" title={t("fd.fullFileTitle")} onClick={onShowFullFile}>{t("fd.fullFile")}</button>}
+          <button type="button" aria-pressed={view === "split"} onClick={() => setView("split")}>{t("sd.splitView")}</button>
+          <button type="button" aria-pressed={view === "monaco"} disabled={monacoDegraded} title={monacoDegraded ? t("sd.monacoTooLargeTitle") : undefined} onClick={() => setView("monaco")}>{t("sd.monacoView")}</button>
+        </div>
+        <div className="splitDiffJumpActions">
+          {onOpenWindow && <button className="splitDiffIconButton" type="button" title={t("sd.openWindow")} aria-label={t("sd.openWindow")} onClick={onOpenWindow}><UiIcon name="external" /></button>}
+          <button className="splitDiffIconButton" type="button" aria-label={t("sd.prev")} onClick={() => navigateHunk(-1)} disabled={navigableHunks.length === 0} title={t("sd.prevTitle")}><UiIcon name="arrowUp" /></button>
+          <button className="splitDiffIconButton" type="button" aria-label={t("sd.next")} onClick={() => navigateHunk(1)} disabled={navigableHunks.length === 0} title={t("sd.nextTitle")}><UiIcon name="arrowDown" /></button>
+        </div>
       </div>
       {monacoDegraded && <div className="diffSyntaxFallback" role="status">{t("sd.monacoTooLarge")}</div>}
       <div className={blame ? "splitDiffColumns withBlame" : "splitDiffColumns"} aria-hidden="true"><div /><div>{t("sd.old")}</div>{blame && <div />}<div>{t("sd.new")}</div></div>

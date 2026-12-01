@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { GitCrestApiClient, PipelineRule } from "../../src/api/client";
 import { AutomationsSection } from "../../src/features/pipelines";
@@ -128,6 +128,8 @@ function sectionApi(initialRules: PipelineRule[] = []) {
     getPipelineRepositorySettings: vi.fn(async () => effective()),
     setPipelineRepositorySettings: vi.fn(async (_id: string, next: typeof repository) => { repository = { executionMode: next.executionMode ?? null, inPlaceDirtyPolicy: next.inPlaceDirtyPolicy ?? null }; return effective(); }),
     listPipelineRules: vi.fn(async () => rules),
+    listGlobalPipelineRules: vi.fn(async () => [] as PipelineRule[]),
+    replaceGlobalPipelineRules: vi.fn(async (next: PipelineRule[]) => next),
     replacePipelineRules: vi.fn(async (_id: string, next: PipelineRule[]) => { rules = next; return rules; }),
     getRepositoryBranches: vi.fn(async () => ({
       repoId: "repo_a", current: "feature/1", detached: false,
@@ -158,6 +160,7 @@ it("shows the app default and the repository override, and saves changes", async
 it("adds, disables, reorders and deletes rules through the core", async () => {
   const api = sectionApi([rule({ ruleId: "r_01", name: "First" }), rule({ ruleId: "r_02", name: "Second" })]);
   render(<AutomationsSection api={api as unknown as GitCrestApiClient} repoId="repo_a" />);
+  fireEvent.change(screen.getByLabelText("Hook scope"), { target: { value: "project" } });
   await screen.findByText("First");
 
   fireEvent.click(screen.getByRole("checkbox", { name: "Enabled: First" }));
@@ -183,6 +186,7 @@ it("keeps the editor open with the core's message when saving fails", async () =
   const api = sectionApi();
   api.replacePipelineRules.mockRejectedValueOnce(new Error("storage unavailable"));
   render(<AutomationsSection api={api as unknown as GitCrestApiClient} repoId="repo_a" />);
+  fireEvent.change(screen.getByLabelText("Hook scope"), { target: { value: "project" } });
   await screen.findByText(/No Hooks yet/);
   fireEvent.click(screen.getByRole("button", { name: "Add Hook" }));
   const editor = await screen.findByRole("form", { name: "Hook" });
@@ -194,13 +198,20 @@ it("keeps the editor open with the core's message when saving fails", async () =
   expect(screen.getByRole("form", { name: "Hook" })).toBeTruthy();
 });
 
-it("asks to open a repository when there is none, but still offers the app default", async () => {
+it("defaults to global Hooks and allows adding one without an open repository", async () => {
   const api = sectionApi();
   render(<AutomationsSection api={api as unknown as GitCrestApiClient} />);
   await screen.findByText("Temporary worktree (recommended)");
-  expect(screen.getByText("Open a repository to edit its Hooks.")).toBeTruthy();
-  expect((screen.getByRole("button", { name: "Add Hook" }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByLabelText("Hook scope") as HTMLSelectElement).value).toBe("global");
+  expect((screen.getByRole("button", { name: "Add Hook" }) as HTMLButtonElement).disabled).toBe(false);
   expect(api.listPipelineRules).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Add Hook" }));
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Global command" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add command" }));
+  fireEvent.change(screen.getByLabelText("Program 1"), { target: { value: "node" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save Hook" }));
+  await waitFor(() => expect(api.replaceGlobalPipelineRules).toHaveBeenCalledWith([expect.objectContaining({ name: "Global command" })]));
+  expect(api.replacePipelineRules).not.toHaveBeenCalled();
 });
 
 
@@ -214,6 +225,22 @@ it("configures a commit Hook with commands and rejects malformed arguments", () 
   fireEvent.change(screen.getByLabelText("Arguments (JSON) 1"), { target: { value: '["test.js", "literal argument"]' } });
   fireEvent.click(screen.getByRole("button", { name: "Save Hook" }));
   expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ trigger: { kind: "afterCommit", branchPattern: "feature/*" }, commands: [{ program: "node", args: ["test.js", "literal argument"], timeoutSeconds: 30 }] }));
+});
+
+it("does not display a previous project's delayed save after switching projects", async () => {
+  const api = sectionApi();
+  api.listPipelineRules.mockImplementation(async (repoId?: string) => [rule({ name: repoId === "repo_a" ? "Project A" : "Project B" })]);
+  let finish!: (rules: PipelineRule[]) => void;
+  api.replacePipelineRules.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+  const view = render(<AutomationsSection api={api as unknown as GitCrestApiClient} repoId="repo_a" />);
+  fireEvent.change(screen.getByLabelText("Hook scope"), { target: { value: "project" } });
+  await screen.findByText("Project A");
+  fireEvent.click(screen.getByRole("checkbox", { name: "Enabled: Project A" }));
+  view.rerender(<AutomationsSection api={api as unknown as GitCrestApiClient} repoId="repo_b" />);
+  await screen.findByText("Project B");
+  await act(async () => { finish([rule({ name: "Project A", enabled: false })]); });
+  expect(screen.queryByText("Project A")).toBeNull();
+  expect(screen.getByText("Project B")).toBeTruthy();
 });
 
 it("validates command-only Hooks and command timeouts", () => {

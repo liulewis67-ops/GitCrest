@@ -64,6 +64,8 @@ export const remotes = {
   "push.forceLease": ["Force with lease…", "使用 force-with-lease 推送…"],
   "push.starting": ["Starting push…", "正在开始推送…"],
   "push.push": ["Push", "推送"],
+  "push.publish": ["Publish branch", "发布分支"],
+  "push.publishNote": ["Publish this branch and track its remote branch after the push succeeds.", "发布此分支，推送成功后自动跟踪远程分支。"],
   "push.confirmAria": ["Confirm force with lease", "确认 force-with-lease"],
   "push.replaceQ": ["Replace remote-only commits?", "要替换仅存在于远程的提交吗？"],
   "push.confirmQ": ["Confirm lease-protected push?", "确认带租约保护的推送？"],

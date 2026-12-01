@@ -47,7 +47,7 @@ export function PipelineRunPickerDialog({ api, repoId, source, onClose }: {
 
   useEffect(() => {
     let cancelled = false;
-    void api.listPipelineRules(repoId).then((loaded) => {
+    void api.listPipelineRules(repoId, true).then((loaded) => {
       if (cancelled) return;
       const usable = loaded.filter((candidate) => candidate.enabled);
       setRules(usable);

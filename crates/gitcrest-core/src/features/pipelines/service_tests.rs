@@ -904,6 +904,37 @@ async fn a_failed_hook_command_stops_following_commands() {
 }
 
 #[tokio::test]
+async fn global_hooks_trigger_without_project_rules_and_respect_project_overrides() {
+    let mut rule = auto_rule();
+    rule.targets.clear();
+    rule.trigger = crate::domain::pipeline::PipelineTrigger::AfterCommit {
+        branch_pattern: "feature/*".into(),
+    };
+    rule.commands = vec![hook_command("exit /b 0", "exit 0")];
+    let harness = harness(rule.clone());
+    harness
+        .store
+        .replace_global_pipeline_rules(std::slice::from_ref(&rule))
+        .unwrap();
+    rule.enabled = false;
+    harness
+        .store
+        .replace_pipeline_rules("repo", &[rule])
+        .unwrap();
+    harness.service.on_commit_succeeded(pushed(&harness)).await;
+    assert!(harness
+        .store
+        .list_pipeline_runs("repo", 10)
+        .unwrap()
+        .is_empty());
+    harness.store.replace_pipeline_rules("repo", &[]).unwrap();
+    harness.service.on_commit_succeeded(pushed(&harness)).await;
+    let run = wait_for_terminal(&harness.store, "repo").await;
+    assert_eq!(run.status, RunStatus::Succeeded);
+    assert_eq!(run.steps.len(), 1);
+}
+
+#[tokio::test]
 async fn a_hook_timeout_is_recorded_as_failure() {
     let mut rule = auto_rule();
     rule.targets.clear();

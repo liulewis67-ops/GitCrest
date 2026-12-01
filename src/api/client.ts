@@ -568,9 +568,19 @@ export class GitCrestApiClient {
     });
   }
 
-  async listPipelineRules(repoId: RepoId): Promise<PipelineRule[]> {
-    const body = await this.request<components["schemas"]["PipelineRules"]>(`/api/v1/repositories/${encodeURIComponent(repoId)}/pipelines/rules`);
+  async listPipelineRules(repoId: RepoId, effective = false): Promise<PipelineRule[]> {
+    const body = await this.request<components["schemas"]["PipelineRules"]>(`/api/v1/repositories/${encodeURIComponent(repoId)}/pipelines/rules${effective ? "/effective" : ""}`);
     return body.rules;
+  }
+
+  async listGlobalPipelineRules(): Promise<PipelineRule[]> {
+    return (await this.request<components["schemas"]["PipelineRules"]>("/api/v1/settings/pipelines/rules")).rules;
+  }
+
+  async replaceGlobalPipelineRules(rules: PipelineRule[]): Promise<PipelineRule[]> {
+    return (await this.request<components["schemas"]["PipelineRules"]>("/api/v1/settings/pipelines/rules", true, {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rules }),
+    })).rules;
   }
 
   async replacePipelineRules(repoId: RepoId, rules: PipelineRule[]): Promise<PipelineRule[]> {

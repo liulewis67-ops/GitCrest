@@ -57,7 +57,7 @@ export const branches = {
   "br.pullBehind": ["Pull {count} commits from {upstream}", "从 {upstream} 拉取 {count} 个提交"],
   "br.pullBehindTitle": ["{count} commits not pulled from {upstream}. Review and pull…", "有 {count} 个提交尚未从 {upstream} 拉取。预览并拉取…"],
   "br.unpublished": ["Not published: this branch has no upstream", "尚未发布：此分支没有上游"],
-  "br.unpublishedPush": ["Not published. Review and push…", "尚未发布。预览并推送…"],
+  "br.unpublishedPush": ["Publish this branch", "发布此分支"],
   "br.checkoutToSync": ["Check this branch out to push or pull it.", "检出此分支后才能推送或拉取。"],
   "br.syncOf": ["{parts} of {upstream}", "相对 {upstream}：{parts}"],
 

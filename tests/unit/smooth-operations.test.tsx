@@ -13,7 +13,7 @@ afterEach(() => { cleanup(); localStorage.removeItem(BRANCH_CHANGE_POLICY_KEY); 
 const repo = { repoId: "repo", branch: "main", availability: "available" } as RepositoryResponse;
 const branchPreview: BranchSwitchPreflightResponse = { repoId: "repo", current: "main", target: "feature", localBranch: "feature", createsLocalBranch: false, detached: false, isClean: true, dirtyFiles: [], potentiallyOverwrittenPaths: [] };
 const pullPreview = { repoId: "repo", localBranch: "main", remoteName: "origin", remoteBranch: "main", localOid: "a".repeat(40), trackingOid: "b".repeat(40), ahead: 0, behind: 2, isClean: true, mergeRequiresPreservation: false, dirtyPaths: [], omittedDirtyPathCount: 0, hasConflicts: false, operationInProgress: false };
-const pushPreview = { repoId: "repo", localBranch: "main", remoteName: "origin", remoteBranch: "main", localOid: "a".repeat(40), expectedRemoteOid: "b".repeat(40), ahead: 2, behind: 0, overwrittenCommitCount: 0, changedPaths: [], changedPathCount: 0, omittedChangedPathCount: 0, commitsToPush: [] };
+const pushPreview = { repoId: "repo", localBranch: "main", remoteName: "origin", remoteBranch: "main", localOid: "a".repeat(40), expectedRemoteOid: "b".repeat(40), setUpstream: false, ahead: 2, behind: 0, overwrittenCommitCount: 0, changedPaths: [], changedPathCount: 0, omittedChangedPathCount: 0, commitsToPush: [] };
 
 function branch(preview = branchPreview) {
   const api = { preflightRepositoryBranchSwitch: vi.fn().mockResolvedValue(preview), switchRepositoryBranch: vi.fn().mockResolvedValue({ taskId: "switch", status: "succeeded" }) };
@@ -90,6 +90,22 @@ it("pushes normally without a confirmation and keeps force pushes explicit", asy
   await act(() => force.result.current.openDialog("repo", undefined, true));
   expect(force.api.pushRepository).not.toHaveBeenCalled();
   expect(force.result.current.open).toBe(true);
+});
+
+it("publishes unpublished branches directly, including matching remote branches with no outgoing commits", async () => {
+  for (const preview of [
+    { ...pushPreview, setUpstream: true, expectedRemoteOid: "" },
+    { ...pushPreview, setUpstream: true, ahead: 0 },
+  ]) {
+    const current = push(preview);
+    await act(() => current.result.current.openDialog());
+    expect(current.api.pushRepository).toHaveBeenCalledExactlyOnceWith("repo", {
+      expectedLocalOid: preview.localOid, expectedRemoteOid: preview.expectedRemoteOid,
+      forceWithLease: false, remoteName: "origin", remoteBranch: "main", tags: "none",
+    });
+    expect(current.result.current.open).toBe(false);
+    current.unmount();
+  }
 });
 
 it("coalesces rapid branch clicks and surfaces a failed automatic switch", async () => {

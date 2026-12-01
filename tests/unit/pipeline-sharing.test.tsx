@@ -20,13 +20,18 @@ function api(existing: PipelineRule[] = [rule("r_01", "Mine")]) {
     getPipelineAppSettings: vi.fn().mockResolvedValue({ executionMode: "temporaryWorktree", inPlaceDirtyPolicy: "shelve" }),
     getPipelineRepositorySettings: vi.fn().mockResolvedValue({ executionMode: null, inPlaceDirtyPolicy: null, effectiveExecutionMode: "temporaryWorktree", effectiveInPlaceDirtyPolicy: "shelve" }),
     listPipelineRules: vi.fn().mockResolvedValue(existing),
+    listGlobalPipelineRules: vi.fn().mockResolvedValue([]),
     getRepositoryBranches: vi.fn().mockResolvedValue({ repoId: "repo_a", current: null, detached: false, branches: [] }),
     writePipelineRulesFile: vi.fn().mockResolvedValue({ path: ".gitcrest/pipelines.json", document: { schemaVersion: 1, rules: existing } }),
     importPipelineRules: vi.fn(),
   };
 }
 
-const show = (client: ReturnType<typeof api>) => render(<AutomationsSection api={client as unknown as GitCrestApiClient} repoId="repo_a" />);
+const show = (client: ReturnType<typeof api>) => {
+  const rendered = render(<AutomationsSection api={client as unknown as GitCrestApiClient} repoId="repo_a" />);
+  fireEvent.change(screen.getByLabelText("Hook scope"), { target: { value: "project" } });
+  return rendered;
+};
 
 it("exports the rules to the repository file and says where", async () => {
   const client = api();

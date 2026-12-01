@@ -79,6 +79,17 @@ it("does not offer to stop asking when a target is protected", () => {
   expect(screen.getByText("protected branch")).toBeTruthy();
 });
 
+it("remembers consent to a global Hook only in the current project", async () => {
+  const client = api();
+  client.listPipelineRules.mockResolvedValueOnce([]).mockResolvedValueOnce([{ ruleId: "r_01", confirmation: "ask" }]);
+  announce();
+  render(<Host client={client} />);
+  fireEvent.click(screen.getByRole("checkbox", { name: /ask again/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Run" }));
+  await waitFor(() => expect(client.replacePipelineRules).toHaveBeenCalledWith("repo_a", [{ ruleId: "r_01", confirmation: "auto" }]));
+  expect(client.listPipelineRules).toHaveBeenLastCalledWith("repo_a", true);
+});
+
 it("leaves the run queued on Not now and discloses start-failure diagnostics", async () => {
   const client = api({ startPipelineRun: vi.fn().mockRejectedValue(new Error("Another pipeline run of this repository is in progress.")) });
   announce();

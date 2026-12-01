@@ -1194,6 +1194,48 @@ paths:
         "404": { description: Repository is unavailable., content: { application/json: { schema: { $ref: "#/components/schemas/ApiErrorResponse" } } } }
         "406": { $ref: "#/components/responses/UnsupportedVersion" }
         "503": { description: Pipeline settings are unavailable., content: { application/json: { schema: { $ref: "#/components/schemas/ApiErrorResponse" } } } }
+  /api/v1/settings/pipelines/rules:
+    parameters:
+      - $ref: "#/components/parameters/ApiVersion"
+    get:
+      operationId: listGlobalPipelineRules
+      summary: List global Hooks that apply to every project
+      responses:
+        "200":
+          description: Ordered global rules.
+          content: { application/json: { schema: { $ref: "#/components/schemas/PipelineRules" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    put:
+      operationId: replaceGlobalPipelineRules
+      summary: Replace the global Hook list without changing project rules
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/PipelineRules" } } }
+      responses:
+        "200":
+          description: Saved and normalized global rules.
+          content: { application/json: { schema: { $ref: "#/components/schemas/PipelineRules" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/repositories/{repoId}/pipelines/rules/effective:
+    parameters:
+      - $ref: "#/components/parameters/ApiVersion"
+      - name: repoId
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/RepoId" }
+    get:
+      operationId: listEffectivePipelineRules
+      summary: List global and project Hooks with same-ID project overrides
+      responses:
+        "200":
+          description: Rules available for execution in this project, including disabled rules.
+          content: { application/json: { schema: { $ref: "#/components/schemas/PipelineRules" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { description: Repository is unavailable. }
   /api/v1/repositories/{repoId}/pipelines/rules:
     parameters:
       - $ref: "#/components/parameters/ApiVersion"
@@ -6608,7 +6650,8 @@ components:
         remoteName: { type: string }
         remoteBranch: { type: string }
         localOid: { type: string, minLength: 40, maxLength: 64 }
-        expectedRemoteOid: { type: string, minLength: 40, maxLength: 64, description: Local remote-tracking OID used as the force-with-lease expectation. }
+        expectedRemoteOid: { type: string, maxLength: 64, pattern: "^([0-9a-fA-F]{40}|[0-9a-fA-F]{64})?$", description: Local remote-tracking OID; empty means the branch must not exist on the remote when publishing. }
+        setUpstream: { type: boolean, description: "Push establishes upstream tracking for an unpublished local branch, even if it already matches the target." }
         ahead: { type: integer, minimum: 0 }
         behind: { type: integer, minimum: 0 }
         commitsToPush: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/PushCommit" } }
@@ -6629,7 +6672,7 @@ components:
       required: [expectedLocalOid, expectedRemoteOid, forceWithLease, remoteName, remoteBranch]
       properties:
         expectedLocalOid: { type: string, minLength: 40, maxLength: 64, pattern: "^[0-9a-fA-F]+$" }
-        expectedRemoteOid: { type: string, minLength: 40, maxLength: 64, pattern: "^[0-9a-fA-F]+$" }
+        expectedRemoteOid: { type: string, maxLength: 64, pattern: "^([0-9a-fA-F]{40}|[0-9a-fA-F]{64})?$", description: Empty for publication to a remote branch that must not yet exist. }
         forceWithLease: { type: boolean, description: Explicitly select force-with-lease after reviewing the preview. }
         remoteName: { type: string, minLength: 1, maxLength: 255, description: Explicit target matching the reviewed Push preview. }
         remoteBranch: { type: string, minLength: 1, maxLength: 255, description: Explicit branch matching the reviewed Push preview. }

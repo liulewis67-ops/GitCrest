@@ -33,6 +33,7 @@ export function PushDialog({ snapshot, loading, busy, error, disabled, disabledR
   const [tags, setTags] = useState<PushTagsChoice>("followTags");
   const forceAvailable = Boolean(snapshot && snapshot.ahead > 0 && (snapshot.behind > 0 || forceWithLeaseOnly));
   const activeSnapshot = snapshot;
+  const upToDate = Boolean(snapshot && snapshot.ahead === 0 && snapshot.behind === 0 && !snapshot.setUpstream);
 
   return (
     <Dialog className="cloneDialog pushDialog" role="dialog" aria-labelledby="push-dialog-title" onClose={onClose} busy={busy} closeLabel={t("push.closeAria")} backdropClassName="pushBackdrop">
@@ -47,7 +48,7 @@ export function PushDialog({ snapshot, loading, busy, error, disabled, disabledR
             <div className="pushTarget"><span>{t("pull.target")}</span><strong>{snapshot.remoteName}/{snapshot.remoteBranch}</strong><small>{snapshot.localBranch} <UiIcon name="arrowRight" />{snapshot.remoteName}/{snapshot.remoteBranch}</small></div>
             <div className="pushCounts"><div><strong>{snapshot.ahead}</strong><span>{t("push.commitsToPush")}</span></div><div><strong>{snapshot.behind}</strong><span>{t("push.remoteOnly")}</span></div><div><strong>{snapshot.changedPathCount}</strong><span>{t("push.changedPaths")}</span></div></div>
             {snapshot.behind > 0 && <div className="pushWarning" role="alert"><strong>{t("push.fetchBefore")}</strong><span>{snapshot.behind === 1 ? t("push.remoteHasOne", { count: snapshot.behind }) : t("push.remoteHasMany", { count: snapshot.behind })}</span><Button variant="primary" type="button" disabled={busy || disabled || loading} onClick={onFetch}>{t("push.fetchReview")}</Button></div>}
-            {snapshot.ahead === 0 && <p className="cloneHelp">{t("push.nothing")}</p>}
+            {snapshot.setUpstream ? <p className="cloneHelp">{t("push.publishNote")}</p> : snapshot.ahead === 0 && <p className="cloneHelp">{t("push.nothing")}</p>}
             <details className="flowDisclosure"><summary>{t("ux.options")}</summary><div className="flowDisclosureBody"><label className="rebaseTargetField">{t("push.tags")}
               <SearchableSelect value={tags} disabled={busy} onChange={(event) => setTags(event.target.value as PushTagsChoice)}>
                 <option value="followTags">{t("push.tagsFollow")}</option>
@@ -63,10 +64,10 @@ export function PushDialog({ snapshot, loading, busy, error, disabled, disabledR
           {error && <div className="taskCenterError" role="alert"><span><ErrorMessage error={error} /></span><Button variant="quiet" type="button" disabled={busy || disabled} onClick={onRefresh}>{t("pull.refresh")}</Button></div>}
         </div>
         <DialogFooter className="cloneDialogActions">
-          <Button variant={snapshot?.ahead === 0 && snapshot.behind === 0 ? "primary" : "secondary"} type="button" disabled={busy} onClick={onClose}>{snapshot?.ahead === 0 && snapshot.behind === 0 ? t("ux.done") : t("common.cancel")}</Button>
+          <Button variant={upToDate ? "primary" : "secondary"} type="button" disabled={busy} onClick={onClose}>{upToDate ? t("ux.done") : t("common.cancel")}</Button>
           <Button variant="quiet" size="compact" type="button" disabled={busy || disabled || loading} onClick={onRefresh}>{t("pull.refresh")}</Button>
           {forceAvailable && !confirmLease && <Button ref={forceButtonRef} variant="danger" type="button" disabled={busy || disabled || loading} onClick={() => setConfirmLease(true)}>{t("push.forceLease")}</Button>}
-          {snapshot && snapshot.ahead > 0 && snapshot.behind === 0 && !forceWithLeaseOnly && <Button variant="primary" type="button" disabled={busy || disabled || loading} onClick={() => onPush(false, tags)}>{busy ? t("push.starting") : t("push.push")}</Button>}
+          {snapshot && (snapshot.ahead > 0 || snapshot.setUpstream) && snapshot.behind === 0 && !forceWithLeaseOnly && <Button variant="primary" type="button" disabled={busy || disabled || loading} onClick={() => onPush(false, tags)}>{busy ? t("push.starting") : t(snapshot.setUpstream ? "push.publish" : "push.push")}</Button>}
         </DialogFooter>
       </Dialog>
   );

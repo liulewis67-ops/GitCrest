@@ -298,7 +298,7 @@ pub(super) async fn push_repository(
             "The local branch or tracked remote changed after preflight. Refresh the preview before pushing.",
         ));
     }
-    if preflight.ahead == 0 {
+    if preflight.ahead == 0 && !preflight.set_upstream {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
             ApiErrorCode::NothingToPush,
@@ -356,12 +356,13 @@ pub(super) async fn push_repository(
                 })?;
                 if current.local_oid != operation_command.local_oid
                     || current.expected_remote_oid != operation_command.expected_remote_oid
+                    || current.set_upstream != operation_command.set_upstream
                     || current.remote_name != operation_command.remote_name
                     || current.remote_branch != operation_command.remote_branch
                 {
                     return Err(TaskFailure::diagnosed(GitFailureCode::PreconditionChanged, "Push preflight became stale before execution. Refresh and review the target again."));
                 }
-                if current.ahead == 0 {
+                if current.ahead == 0 && !current.set_upstream {
                     return Err(TaskFailure::command_failed(
                         "There are no local commits to push.".into(),
                     ));

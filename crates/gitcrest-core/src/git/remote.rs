@@ -152,7 +152,7 @@ impl RemoteGitPort for GitRemoteAdapter {
             let output = self
                 .run_git(
                     repository_path,
-                    &["rev-parse", "--verify", &target],
+                    &["rev-parse", "--verify", "--quiet", &target],
                     true,
                     MAX_PREFLIGHT_OUTPUT,
                 )
@@ -183,28 +183,41 @@ impl RemoteGitPort for GitRemoteAdapter {
         Box::pin(async move {
             let tracking_ref = format!("refs/remotes/{remote_name}/{remote_branch}");
             let local_ref = format!("refs/heads/{local_branch}");
-            let range = format!("{tracking_ref}...{local_ref}");
+            let has_tracking = self
+                .resolve_tracking_commit(repository_path, remote_name, remote_branch)
+                .await?
+                .is_some();
+            let range = if has_tracking {
+                format!("{tracking_ref}...{local_ref}")
+            } else {
+                local_ref
+            };
+            let arguments = if has_tracking {
+                vec!["rev-list", "--left-right", "--count", &range]
+            } else {
+                vec!["rev-list", "--count", &range]
+            };
             let output = self
-                .run_git(
-                    repository_path,
-                    &["rev-list", "--left-right", "--count", &range],
-                    false,
-                    MAX_PREFLIGHT_OUTPUT,
-                )
+                .run_git(repository_path, &arguments, false, MAX_PREFLIGHT_OUTPUT)
                 .await?
                 .ok_or(GitAdapterError::Failed)?;
             let counts = std::str::from_utf8(&output).map_err(|_| GitAdapterError::Failed)?;
             let mut counts = counts.split_whitespace();
-            let behind = counts
+            let first = counts
                 .next()
                 .ok_or(GitAdapterError::Failed)?
                 .parse::<u32>()
                 .map_err(|_| GitAdapterError::Failed)?;
-            let ahead = counts
-                .next()
-                .ok_or(GitAdapterError::Failed)?
-                .parse::<u32>()
-                .map_err(|_| GitAdapterError::Failed)?;
+            let behind = if has_tracking { first } else { 0 };
+            let ahead = if has_tracking {
+                counts
+                    .next()
+                    .ok_or(GitAdapterError::Failed)?
+                    .parse::<u32>()
+                    .map_err(|_| GitAdapterError::Failed)?
+            } else {
+                first
+            };
             Ok(RemoteBranchDivergence { ahead, behind })
         })
     }
@@ -242,7 +255,15 @@ impl RemoteGitPort for GitRemoteAdapter {
         Box::pin(async move {
             let tracking_ref = format!("refs/remotes/{remote_name}/{remote_branch}");
             let local_ref = format!("refs/heads/{local_branch}");
-            let range = format!("{tracking_ref}..{local_ref}");
+            let range = if self
+                .resolve_tracking_commit(repository_path, remote_name, remote_branch)
+                .await?
+                .is_some()
+            {
+                format!("{tracking_ref}..{local_ref}")
+            } else {
+                local_ref
+            };
             let limit = format!("-n{MAX_PUSH_PREVIEW_COMMITS}");
             let output = self
                 .run_git(
@@ -277,20 +298,24 @@ impl RemoteGitPort for GitRemoteAdapter {
         Box::pin(async move {
             let tracking_ref = format!("refs/remotes/{remote_name}/{remote_branch}");
             let local_ref = format!("refs/heads/{local_branch}");
+            let has_tracking = self
+                .resolve_tracking_commit(repository_path, remote_name, remote_branch)
+                .await?
+                .is_some();
+            let arguments = if has_tracking {
+                vec![
+                    "diff",
+                    "--name-only",
+                    "-z",
+                    "--no-renames",
+                    &tracking_ref,
+                    &local_ref,
+                ]
+            } else {
+                vec!["ls-tree", "-r", "--name-only", "-z", &local_ref]
+            };
             let output = self
-                .run_git(
-                    repository_path,
-                    &[
-                        "diff",
-                        "--name-only",
-                        "-z",
-                        "--no-renames",
-                        &tracking_ref,
-                        &local_ref,
-                    ],
-                    false,
-                    MAX_PREFLIGHT_OUTPUT,
-                )
+                .run_git(repository_path, &arguments, false, MAX_PREFLIGHT_OUTPUT)
                 .await?
                 .ok_or(GitAdapterError::Failed)?;
             Ok(output

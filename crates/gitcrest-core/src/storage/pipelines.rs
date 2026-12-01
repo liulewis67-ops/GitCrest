@@ -120,6 +120,31 @@ impl RepositoryStore {
 }
 
 impl PipelineStorePort for RepositoryStore {
+    fn list_global_pipeline_rules(&self) -> Result<Vec<PipelineRule>, RepositoryError> {
+        let connection = self.connection.lock().map_err(storage)?;
+        let mut statement = connection
+            .prepare("SELECT definition_json FROM global_pipeline_rules ORDER BY position")
+            .map_err(storage)?;
+        let rows = statement
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(storage)?;
+        rows.map(|row| serde_json::from_str(&row.map_err(storage)?).map_err(storage))
+            .collect()
+    }
+
+    fn replace_global_pipeline_rules(&self, rules: &[PipelineRule]) -> Result<(), RepositoryError> {
+        let mut connection = self.connection.lock().map_err(storage)?;
+        let transaction = connection.transaction().map_err(storage)?;
+        transaction
+            .execute("DELETE FROM global_pipeline_rules", [])
+            .map_err(storage)?;
+        for (position, rule) in rules.iter().enumerate() {
+            let json = serde_json::to_string(rule).map_err(storage)?;
+            transaction.execute("INSERT INTO global_pipeline_rules (rule_id, position, definition_json) VALUES (?1, ?2, ?3)", params![rule.rule_id, position as i64, json]).map_err(storage)?;
+        }
+        transaction.commit().map_err(storage)
+    }
+
     fn list_pipeline_rules(&self, repo_id: &str) -> Result<Vec<PipelineRule>, RepositoryError> {
         let connection = self.connection.lock().map_err(storage)?;
         let mut statement = connection
@@ -429,6 +454,75 @@ mod tests {
         };
         store.set_pipeline_app_settings(settings).unwrap();
         assert_eq!(store.pipeline_app_settings().unwrap(), settings);
+    }
+
+    #[test]
+    fn global_hooks_are_shared_and_project_hooks_remain_isolated() {
+        let directory = tempfile::tempdir().unwrap();
+        let database = directory.path().join("hooks.sqlite");
+        let store = RepositoryStore::open(&database).unwrap();
+        store.insert_test_repository("a");
+        store.insert_test_repository("b");
+        let global = rule();
+        let mut local = global.clone();
+        local.rule_id = "project_only".into();
+        store
+            .replace_global_pipeline_rules(std::slice::from_ref(&global))
+            .unwrap();
+        store
+            .replace_pipeline_rules("a", std::slice::from_ref(&local))
+            .unwrap();
+        assert_eq!(
+            store.effective_pipeline_rules("a").unwrap(),
+            vec![global.clone(), local.clone()]
+        );
+        assert_eq!(
+            store.effective_pipeline_rules("b").unwrap(),
+            vec![global.clone()]
+        );
+        // A disabled project override suppresses only this project's inherited Hook.
+        let mut disabled = global.clone();
+        disabled.enabled = false;
+        store
+            .replace_pipeline_rules("a", &[disabled.clone(), local.clone()])
+            .unwrap();
+        assert_eq!(
+            store.effective_pipeline_rules("a").unwrap(),
+            vec![disabled, local]
+        );
+        assert_eq!(
+            store.effective_pipeline_rules("b").unwrap(),
+            vec![global.clone()]
+        );
+        drop(store);
+        let reopened = RepositoryStore::open(&database).unwrap();
+        assert_eq!(reopened.list_global_pipeline_rules().unwrap(), vec![global]);
+        reopened.replace_global_pipeline_rules(&[]).unwrap();
+        assert!(reopened.effective_pipeline_rules("b").unwrap().is_empty());
+        assert_eq!(reopened.list_pipeline_rules("a").unwrap().len(), 2);
+    }
+
+    #[test]
+    fn hook_scope_upgrade_preserves_existing_project_rules() {
+        let directory = tempfile::tempdir().unwrap();
+        let database = directory.path().join("old-hooks.sqlite");
+        let store = RepositoryStore::open(&database).unwrap();
+        store.insert_test_repository("repo");
+        store.replace_pipeline_rules("repo", &[rule()]).unwrap();
+        {
+            let connection = store.connection.lock().unwrap();
+            connection
+                .execute_batch("DROP TABLE global_pipeline_rules; PRAGMA user_version=25;")
+                .unwrap();
+        }
+        drop(store);
+        let upgraded = RepositoryStore::open(&database).unwrap();
+        assert_eq!(upgraded.list_pipeline_rules("repo").unwrap(), vec![rule()]);
+        assert!(upgraded.list_global_pipeline_rules().unwrap().is_empty());
+        assert_eq!(
+            upgraded.effective_pipeline_rules("repo").unwrap(),
+            vec![rule()]
+        );
     }
 
     #[test]

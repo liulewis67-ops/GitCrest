@@ -175,6 +175,40 @@ pub(super) async fn get_rules(
     Ok(Json(PipelineRulesBody { rules }))
 }
 
+pub(super) async fn get_global_rules(
+    State(state): State<AppState>,
+) -> Result<Json<PipelineRulesBody>, ApiError> {
+    let store = state.pipeline_store.clone();
+    let rules = blocking(move || store.list_global_pipeline_rules()).await?;
+    Ok(Json(PipelineRulesBody { rules }))
+}
+
+pub(super) async fn put_global_rules(
+    State(state): State<AppState>,
+    request: Result<Json<PipelineRulesBody>, JsonRejection>,
+) -> Result<Json<PipelineRulesBody>, ApiError> {
+    let Json(mut request) =
+        request.map_err(|_| invalid("A list of valid pipeline rules is required."))?;
+    validate_rules(&request.rules).map_err(|error| invalid(rule_message(error)))?;
+    for rule in &mut request.rules {
+        rule.normalize();
+    }
+    let store = state.pipeline_store.clone();
+    let rules = request.rules.clone();
+    blocking(move || store.replace_global_pipeline_rules(&rules)).await?;
+    Ok(Json(request))
+}
+
+pub(super) async fn get_effective_rules(
+    State(state): State<AppState>,
+    Path(repo_id): Path<String>,
+) -> Result<Json<PipelineRulesBody>, ApiError> {
+    require_repository(&state, &repo_id).await?;
+    let store = state.pipeline_store.clone();
+    let rules = blocking(move || store.effective_pipeline_rules(&repo_id)).await?;
+    Ok(Json(PipelineRulesBody { rules }))
+}
+
 pub(super) async fn put_rules(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,

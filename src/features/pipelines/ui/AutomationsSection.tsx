@@ -23,12 +23,16 @@ function message(reason: unknown, fallback: string): DisplayError {
   return describeApiError(reason, fallback);
 }
 
-/** Settings → Automations: repository Hook execution, and the open repository's rules. */
+/** Settings → Automations: global Hooks by default, with separate project rules. */
 export function AutomationsSection({ api, repoId }: { api: GitCrestApiClient; repoId?: string }) {
   const { t } = useI18n();
   const [app, setApp] = useState<PipelineAppSettingsResponse>();
   const [repository, setRepository] = useState<PipelineRepositorySettingsResponse>();
-  const [rules, setRules] = useState<PipelineRule[]>();
+  const [scope, setScope] = useState<"global" | "project">("global");
+  const [globalRules, setGlobalRules] = useState<PipelineRule[]>();
+  const [projectRules, setProjectRules] = useState<PipelineRule[]>();
+  const rules = scope === "global" ? globalRules : projectRules;
+  const setRules = scope === "global" ? setGlobalRules : setProjectRules;
   const [localBranches, setLocalBranches] = useState<string[]>([]);
   const [remoteBranches, setRemoteBranches] = useState<RemoteBranchChoice[]>([]);
   const [editing, setEditing] = useState<{ rule: PipelineRule; isNew: boolean }>();
@@ -39,6 +43,7 @@ export function AutomationsSection({ api, repoId }: { api: GitCrestApiClient; re
   const [notice, setNotice] = useState("");
   const editorOpener = useRef<HTMLElement | null>(null);
   const [focusRuleId, setFocusRuleId] = useState<string>();
+  const contextVersion = useRef(0);
   useEffect(() => {
     if (editing || !focusRuleId) return;
     const row = Array.from(document.querySelectorAll<HTMLElement>("[data-hook-id]")).find((node) => node.dataset.hookId === focusRuleId);
@@ -59,15 +64,24 @@ export function AutomationsSection({ api, repoId }: { api: GitCrestApiClient; re
 
   useEffect(() => {
     let cancelled = false;
+    contextVersion.current += 1;
+    setEditing(undefined);
+    setReview(undefined);
+    setNotice("");
+    setProjectRules(undefined);
+    setRepository(undefined);
+    setLocalBranches([]);
+    setRemoteBranches([]);
+    setSaving(false);
     setError("");
     void (async () => {
       try {
-        const nextApp = await api.getPipelineAppSettings();
+        const [nextApp, nextGlobalRules] = await Promise.all([api.getPipelineAppSettings(), api.listGlobalPipelineRules()]);
         if (cancelled) return;
         setApp(nextApp);
+        setGlobalRules(nextGlobalRules);
         if (!repoId) {
           setRepository(undefined);
-          setRules(undefined);
           return;
         }
         const [nextRepository, nextRules, branches] = await Promise.all([
@@ -77,7 +91,7 @@ export function AutomationsSection({ api, repoId }: { api: GitCrestApiClient; re
         ]);
         if (cancelled) return;
         setRepository(nextRepository);
-        setRules(nextRules);
+        setProjectRules(nextRules);
         const orderedBranches = [...branches.branches].sort(compareBranchActivity);
         setLocalBranches(orderedBranches.filter((branch) => branch.kind === "local").map((branch) => branch.name));
         setRemoteBranches(orderedBranches.flatMap((branch) => {
@@ -117,18 +131,22 @@ export function AutomationsSection({ api, repoId }: { api: GitCrestApiClient; re
   }
 
   async function saveRules(next: PipelineRule[], fromEditor = false) {
-    if (!repoId) return false;
+    if (scope === "project" && !repoId) return false;
+    const version = contextVersion.current;
     setSaving(true);
     setError("");
     setEditorError("");
     try {
-      setRules(await api.replacePipelineRules(repoId, next));
+      const saved = scope === "global" ? await api.replaceGlobalPipelineRules(next) : await api.replacePipelineRules(repoId!, next);
+      if (version !== contextVersion.current) return false;
+      setRules(saved);
       return true;
     } catch (reason) {
+      if (version !== contextVersion.current) return false;
       (fromEditor ? setEditorError : setError)(message(reason, t("pl.saveFailed")));
       return false;
     } finally {
-      setSaving(false);
+      if (version === contextVersion.current) setSaving(false);
     }
   }
 
@@ -144,40 +162,52 @@ export function AutomationsSection({ api, repoId }: { api: GitCrestApiClient; re
 
   async function exportToRepository() {
     if (!repoId) return;
+    const version = contextVersion.current;
+    setSaving(true);
     setError("");
     setNotice("");
     try {
       const written = await api.writePipelineRulesFile(repoId);
+      if (version !== contextVersion.current) return;
       setNotice(t("pl.share.exported", { path: written.path }));
     } catch (reason) {
-      setError(message(reason, t("pl.share.exportFailed")));
+      if (version === contextVersion.current) setError(message(reason, t("pl.share.exportFailed")));
+    } finally {
+      if (version === contextVersion.current) setSaving(false);
     }
   }
 
   async function reviewImport() {
     if (!repoId) return;
+    const version = contextVersion.current;
+    setSaving(true);
     setError("");
     setNotice("");
     try {
-      setReview((await api.importPipelineRules(repoId, { apply: false })).imported);
+      const result = await api.importPipelineRules(repoId, { apply: false });
+      if (version === contextVersion.current) setReview(result.imported);
     } catch (reason) {
-      setError(message(reason, t("pl.share.importFailed")));
+      if (version === contextVersion.current) setError(message(reason, t("pl.share.importFailed")));
+    } finally {
+      if (version === contextVersion.current) setSaving(false);
     }
   }
 
   async function confirmImport() {
     if (!repoId || !review) return;
+    const version = contextVersion.current;
     setSaving(true);
     setError("");
     try {
       const result = await api.importPipelineRules(repoId, { apply: true, document: { schemaVersion: 1, rules: review } });
+      if (version !== contextVersion.current) return;
       setRules(result.rules);
       setNotice(t("pl.share.imported", { count: result.imported.length }));
       setReview(undefined);
     } catch (reason) {
-      setError(message(reason, t("pl.share.importFailed")));
+      if (version === contextVersion.current) setError(message(reason, t("pl.share.importFailed")));
     } finally {
-      setSaving(false);
+      if (version === contextVersion.current) setSaving(false);
     }
   }
 
@@ -217,12 +247,19 @@ export function AutomationsSection({ api, repoId }: { api: GitCrestApiClient; re
       </>}
     </div>
     <div className="settingsCard">
+      <label className="settingsFieldStack">{t("pl.scope.label")}
+        <SearchableSelect value={scope} disabled={saving || Boolean(editing) || Boolean(review)} onChange={(event) => { setScope(event.target.value as "global" | "project"); setNotice(""); setError(""); }}>
+          <option value="global">{t("pl.scope.global")}</option>
+          <option value="project" disabled={!repoId}>{t("pl.scope.project")}</option>
+        </SearchableSelect>
+      </label>
+      <p className="settingsHint">{t(scope === "global" ? "pl.scope.globalHelp" : "pl.scope.projectHelp")}</p>
       <div className="settingsRow">
         <div className="settingsRowText"><span>{t("pl.rules.title")}</span></div>
         <div className="pipelineRuleActions">
-          <button className="quietButton compact" type="button" disabled={!rules || Boolean(editing) || Boolean(review)} onClick={() => void exportToRepository()}>{t("pl.share.export")}</button>
-          <button className="quietButton compact" type="button" disabled={!rules || Boolean(editing) || Boolean(review)} onClick={() => void reviewImport()}>{t("pl.share.import")}</button>
-          <button className="secondaryButton" type="button" disabled={!rules || Boolean(editing) || Boolean(review)} onClick={() => startEditing(newPipelineRule(nextRuleId(rules ?? [])), true)}>{t("pl.rules.add")}</button>
+          {scope === "project" && <><button className="quietButton compact" type="button" disabled={!rules || saving || Boolean(editing) || Boolean(review)} onClick={() => void exportToRepository()}>{t("pl.share.export")}</button>
+          <button className="quietButton compact" type="button" disabled={!rules || saving || Boolean(editing) || Boolean(review)} onClick={() => void reviewImport()}>{t("pl.share.import")}</button></>}
+          <button className="secondaryButton" type="button" disabled={!rules || Boolean(repoId && !projectRules) || saving || Boolean(editing) || Boolean(review)} onClick={() => startEditing(newPipelineRule(nextRuleId([...(globalRules ?? []), ...(projectRules ?? [])], scope === "global" ? "global" : "r")), true)}>{t("pl.rules.add")}</button>
         </div>
       </div>
       {notice && <p className="settingsHint" role="status">{notice}</p>}
@@ -241,7 +278,7 @@ export function AutomationsSection({ api, repoId }: { api: GitCrestApiClient; re
           <button className="primaryButton" type="button" disabled={saving || review.length === 0} onClick={() => void confirmImport()}>{t("pl.share.confirm", { count: review.length })}</button>
         </div>
       </section>}
-      {!repoId && <p className="settingsHint">{t("pl.rules.needRepository")}</p>}
+      {!repoId && scope === "project" && <p className="settingsHint">{t("pl.rules.needRepository")}</p>}
       {rules && rules.length === 0 && !editing && <p className="settingsHint">{t("pl.rules.empty")}</p>}
       {rules && <ul className="pipelineRuleList">
         {rules.map((rule, index) => <li key={rule.ruleId} data-hook-id={rule.ruleId}>
@@ -254,7 +291,7 @@ export function AutomationsSection({ api, repoId }: { api: GitCrestApiClient; re
           <div className="pipelineRuleActions">
             <button className="quietButton compact" type="button" disabled={saving || index === 0} aria-label={`${t("pl.rules.moveUp")}: ${rule.name}`} onClick={() => void saveRules(moveItem(rules, index, index - 1))}><UiIcon name="arrowUp" /></button>
             <button className="quietButton compact" type="button" disabled={saving || index === rules.length - 1} aria-label={`${t("pl.rules.moveDown")}: ${rule.name}`} onClick={() => void saveRules(moveItem(rules, index, index + 1))}><UiIcon name="arrowDown" /></button>
-            <button className="quietButton compact" type="button" disabled={Boolean(editing)} data-hook-edit onClick={() => startEditing(rule, false)}>{t("pl.rules.edit")}</button>
+            <button className="quietButton compact" type="button" disabled={saving || Boolean(editing) || Boolean(review)} data-hook-edit onClick={() => startEditing(rule, false)}>{t("pl.rules.edit")}</button>
             <button className="quietButton compact" type="button" disabled={saving} onClick={() => void saveRules(rules.filter((other) => other.ruleId !== rule.ruleId))}>{t("pl.rules.delete")}</button>
           </div>
         </li>)}

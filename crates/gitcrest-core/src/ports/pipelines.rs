@@ -7,6 +7,22 @@ use crate::domain::{
 };
 
 pub(crate) trait PipelineStorePort: Send + Sync {
+    fn list_global_pipeline_rules(&self) -> Result<Vec<PipelineRule>, RepositoryError>;
+
+    fn replace_global_pipeline_rules(&self, rules: &[PipelineRule]) -> Result<(), RepositoryError>;
+
+    /// Project rules override global rules with the same id, including disabled rules.
+    fn effective_pipeline_rules(
+        &self,
+        repo_id: &str,
+    ) -> Result<Vec<PipelineRule>, RepositoryError> {
+        let project = self.list_pipeline_rules(repo_id)?;
+        let mut rules = self.list_global_pipeline_rules()?;
+        rules.retain(|rule| !project.iter().any(|local| local.rule_id == rule.rule_id));
+        rules.extend(project);
+        Ok(rules)
+    }
+
     fn list_pipeline_rules(&self, repo_id: &str) -> Result<Vec<PipelineRule>, RepositoryError>;
 
     /// Replaces the whole ordered rule list in one transaction.

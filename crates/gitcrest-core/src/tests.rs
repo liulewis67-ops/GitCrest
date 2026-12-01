@@ -14,6 +14,8 @@ use axum::{
 mod branch_sync_tests;
 #[path = "operation_query_api_tests.rs"]
 mod operation_query_api_tests;
+#[path = "push_publish_tests.rs"]
+mod push_publish_tests;
 #[path = "submodule_write_access_tests.rs"]
 mod submodule_write_access_tests;
 mod worktree_write_access_tests;
@@ -10687,6 +10689,117 @@ async fn pipeline_settings_and_rules_api_validates_persists_and_resolves_overrid
     .await;
     assert_eq!(read_back, written);
     assert_eq!(read_back["rules"][0]["ruleId"], "r1");
+}
+
+#[tokio::test]
+async fn global_pipeline_rules_api_keeps_project_scopes_and_permissions_separate() {
+    let app = test_app(None);
+    let global_uri = "/api/v1/settings/pipelines/rules";
+    assert_eq!(
+        app.clone()
+            .oneshot(request(global_uri, None))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        app.clone()
+            .oneshot(json_request_with_token(
+                Method::PUT,
+                global_uri,
+                "{\"rules\":[]}",
+                READ_ONLY_TOKEN
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    let global = pipeline_rule_json("global", &["uat"], "auto");
+    let response = app
+        .clone()
+        .oneshot(json_request(
+            Method::PUT,
+            global_uri,
+            &serde_json::json!({"rules": [global]}).to_string(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(json_body(response).await["rules"][0]["ruleId"], "global");
+    let directory = tempfile::tempdir().unwrap();
+    let mut ids = Vec::new();
+    for name in ["a", "b"] {
+        let root = directory.path().join(name);
+        std::fs::create_dir(&root).unwrap();
+        git_output(&root, &["init", "--quiet"]);
+        let response = app
+            .clone()
+            .oneshot(json_request(
+                Method::POST,
+                "/api/v1/repositories",
+                &serde_json::json!({"path": root}).to_string(),
+            ))
+            .await
+            .unwrap();
+        ids.push(
+            json_body(response).await["repoId"]
+                .as_str()
+                .unwrap()
+                .to_owned(),
+        );
+    }
+    let project_uri = format!("/api/v1/repositories/{}/pipelines/rules", ids[0]);
+    let local = pipeline_rule_json("project", &["dev"], "auto");
+    let response = app
+        .clone()
+        .oneshot(json_request(
+            Method::PUT,
+            &project_uri,
+            &serde_json::json!({"rules": [local]}).to_string(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    for (index, id) in ids.iter().enumerate() {
+        let response = app
+            .clone()
+            .oneshot(request(
+                &format!("/api/v1/repositories/{id}/pipelines/rules/effective"),
+                Some(READ_ONLY_TOKEN),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let effective = json_body(response).await;
+        assert_eq!(
+            effective["rules"].as_array().unwrap().len(),
+            if index == 0 { 2 } else { 1 }
+        );
+        assert_eq!(effective["rules"][0]["ruleId"], "global");
+    }
+    // Reading global rules and exporting project rules never mixes scopes.
+    let globals = json_body(
+        app.clone()
+            .oneshot(request(global_uri, Some(READ_ONLY_TOKEN)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(globals["rules"].as_array().unwrap().len(), 1);
+    let exported = json_body(
+        app.clone()
+            .oneshot(request(
+                &format!("{project_uri}/export"),
+                Some(READ_ONLY_TOKEN),
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(exported["rules"][0]["ruleId"], "project");
+    assert_eq!(exported["rules"].as_array().unwrap().len(), 1);
 }
 
 fn test_pipelines(

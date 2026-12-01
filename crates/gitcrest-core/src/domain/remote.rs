@@ -200,6 +200,7 @@ pub(crate) enum PushTags {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct RemotePushCommand {
+    pub(crate) set_upstream: bool,
     pub(crate) tags: PushTags,
     pub(crate) local_branch: String,
     pub(crate) remote_name: String,

@@ -855,14 +855,19 @@ button:disabled { cursor: not-allowed; }
 /* Slim visible thumbs retain Monaco's wider pointer targets and overview navigation. */
 .splitDiff { min-width: 0; padding-bottom: 20px; }
 .splitDiff:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.splitDiffNavigation { position: sticky; z-index: 1; top: 37px; display: flex; align-items: center; justify-content: flex-end; gap: 6px; height: 32px; padding: 3px 10px; border-bottom: var(--border-hairline) solid var(--line); background: var(--surface-raised); color: var(--text-muted); font-size: var(--type-xs); }
-.splitDiffNavigation span { margin-right: auto; font: var(--type-xs) var(--font-mono); }
+.splitDiffNavigation { position: sticky; z-index: 1; top: 37px; display: flex; align-items: center; gap: var(--space-2); height: 40px; padding: 3px var(--space-2); overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; border-bottom: var(--border-hairline) solid var(--line); background: var(--surface-raised); color: var(--text-muted); font-size: var(--type-xs); }
+.splitDiffChangeCount { flex: 0 0 auto; margin-right: auto; font: var(--type-xs) var(--font-mono); white-space: nowrap; }
+.splitDiffViewActions, .splitDiffJumpActions { display: flex; flex: 0 0 auto; align-items: center; gap: var(--space-1); }
+.splitDiffJumpActions { padding-left: var(--space-2); border-left: var(--border-hairline) solid var(--line); }
+.splitDiffNavigation button { flex: 0 0 auto; min-height: 24px; white-space: nowrap; }
+.splitDiffNavigation .splitDiffIconButton { display: inline-flex; align-items: center; justify-content: center; width: 26px; padding: 3px; }
+.splitDiffNavigation button:hover:not(:disabled) { border-color: var(--accent); color: var(--text); }
 .splitDiffNavigation button, .diffHunkToggle { border: var(--border-hairline) solid var(--line-strong); border-radius: var(--radius-4); padding: 3px 7px; background: var(--surface); color: var(--text-secondary); font-size: var(--type-xs); cursor: pointer; }
 .splitDiffNavigation button:disabled { opacity: .5; cursor: default; }
 .splitDiffNavigation button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-strong); background: var(--accent-soft); }
 .diffSyntaxFallback, .monacoDiffLoading { padding: 8px 12px; border-bottom: var(--border-hairline) solid var(--line); color: var(--text-muted); font-size: var(--type-sm); }
 .monacoDiffHunk { width: 100%; min-height: 120px; border-bottom: var(--border-hairline) solid var(--line); }
-.splitDiffFileMeta { position: sticky; z-index: 1; top: 0; display: flex; align-items: center; gap: 9px; min-height: 37px; padding: 0 13px; border-bottom: var(--border-hairline) solid var(--line); background: var(--surface-raised); }
+.splitDiffFileMeta { position: sticky; z-index: 1; top: 0; display: flex; align-items: center; gap: 9px; height: 37px; padding: 0 13px; overflow: hidden; white-space: nowrap; border-bottom: var(--border-hairline) solid var(--line); background: var(--surface-raised); }
 .splitDiffFileMeta strong { overflow: hidden; color: var(--text-secondary); font: var(--type-sm) var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
 .splitDiffFileMeta small { overflow: hidden; color: var(--text-muted); font: var(--type-2xs) var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
 .diffScopeBadge, .diffStateBadge { flex: 0 0 auto; padding: 3px 5px; border: var(--border-hairline) solid var(--line); border-radius: var(--radius-3); color: var(--text-muted); font-size: var(--type-2xs); font-weight: var(--weight-720); }
@@ -892,7 +897,7 @@ button:disabled { cursor: not-allowed; }
 .diffWindowContent > .splitDiff { min-height: 100%; }
 /* Without the file row, the navigation row and column labels stick from the top. */
 .splitDiff.noFileMeta .splitDiffNavigation { top: 0; }
-.splitDiff.noFileMeta .splitDiffColumns { top: 32px; }
+.splitDiff.noFileMeta .splitDiffColumns { top: 40px; }
 /* Sibling files are document tabs hanging from the strip; the active one opens into the diff below. */
 .diffWindowTabs { display: flex; flex: none; align-items: flex-end; gap: 2px; min-width: 0; height: 36px; padding: 0 10px; overflow-x: auto; overflow-y: hidden; background: var(--canvas); box-shadow: inset 0 -1px 0 var(--line); scrollbar-width: none; }
 .diffWindowTabs::-webkit-scrollbar { display: none; }
@@ -936,7 +941,7 @@ button:disabled { cursor: not-allowed; }
 .commitDetailFileRow { display: flex; align-items: stretch; gap: 3px; }
 .commitDetailFileRow .commitDetailFile { flex: 1; min-width: 0; }
 .commitDetailFileWindow { align-self: stretch; padding: 3px 8px; font-size: var(--type-sm); }
-.splitDiffColumns { position: sticky; z-index: 1; top: 69px; display: grid; grid-template-columns: 22px minmax(0, 1fr) minmax(0, 1fr); border-bottom: var(--border-hairline) solid var(--line-strong); background: var(--surface); color: var(--text-muted); font-size: var(--type-2xs); font-weight: var(--weight-700); }
+.splitDiffColumns { position: sticky; z-index: 1; top: 77px; display: grid; grid-template-columns: 22px minmax(0, 1fr) minmax(0, 1fr); border-bottom: var(--border-hairline) solid var(--line-strong); background: var(--surface); color: var(--text-muted); font-size: var(--type-2xs); font-weight: var(--weight-700); }
 .splitDiffColumns > div { padding: 7px 10px; }.splitDiffColumns > div:nth-child(3) { border-left: 12px solid var(--canvas); }
 .splitDiffHunk { margin-bottom: 12px; border-bottom: var(--border-hairline) solid var(--line); }
 .splitDiffHunk-active { box-shadow: inset 2px 0 var(--accent); }

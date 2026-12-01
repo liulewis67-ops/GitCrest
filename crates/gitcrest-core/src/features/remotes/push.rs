@@ -18,6 +18,7 @@ pub struct PushPreflight {
     pub remote_branch: String,
     pub local_oid: String,
     pub expected_remote_oid: String,
+    pub set_upstream: bool,
     pub ahead: u32,
     pub behind: u32,
     pub commits_to_push: Vec<PushCommit>,
@@ -36,6 +37,7 @@ impl From<&PushPreflight> for RemotePushCommand {
             remote_branch: preflight.remote_branch.clone(),
             local_oid: preflight.local_oid.clone(),
             expected_remote_oid: preflight.expected_remote_oid.clone(),
+            set_upstream: preflight.set_upstream,
         }
     }
 }
@@ -50,7 +52,7 @@ pub struct PushCommit {
 #[derive(Debug, PartialEq, Eq)]
 pub enum PushError {
     NoCurrentBranch,
-    NoUpstream,
+    NoRemote,
     InvalidUpstream,
     UpstreamGone,
     GitUnavailable,
@@ -99,6 +101,11 @@ pub async fn read_push_preflight_for_target(
     {
         return Err(PushError::NoCurrentBranch);
     }
+    let upstream = remote_git
+        .read_branch_upstream(repository_path, local_branch)
+        .await
+        .map_err(map_remote_git_error)?;
+    let set_upstream = upstream.remote_name.is_empty() && upstream.remote_ref.is_empty();
     let (local_oid, remote_name, remote_branch) = if let Some((remote_name, remote_branch)) = target
     {
         crate::features::remotes::validate_remote_name_with_git(
@@ -136,24 +143,32 @@ pub async fn read_push_preflight_for_target(
             .map_err(map_remote_git_error)?;
         (local_oid, remote_name.to_owned(), remote_branch.to_owned())
     } else {
-        let upstream = remote_git
-            .read_branch_upstream(repository_path, local_branch)
-            .await
-            .map_err(map_remote_git_error)?;
         let local_oid = upstream.local_oid;
         let remote_name = upstream.remote_name;
         let remote_ref = upstream.remote_ref;
-        if remote_name.is_empty() || remote_ref.is_empty() {
-            return Err(PushError::NoUpstream);
+        if set_upstream {
+            let snapshot = crate::features::remotes::read_remotes_with_git(
+                repo_id.clone(),
+                repository_path,
+                remote_git,
+            )
+            .await
+            .map_err(|_| PushError::GitFailed)?;
+            let remote_name = snapshot
+                .default_remote
+                .or_else(|| (snapshot.remotes.len() == 1).then(|| snapshot.remotes[0].name.clone()))
+                .ok_or(PushError::NoRemote)?;
+            (local_oid, remote_name, local_branch.to_owned())
+        } else {
+            if remote_name == "." || !remote_ref.starts_with("refs/heads/") {
+                return Err(PushError::InvalidUpstream);
+            }
+            let remote_branch = remote_ref
+                .strip_prefix("refs/heads/")
+                .filter(|name| !name.is_empty())
+                .ok_or(PushError::InvalidUpstream)?;
+            (local_oid, remote_name, remote_branch.to_owned())
         }
-        if remote_name == "." || !remote_ref.starts_with("refs/heads/") {
-            return Err(PushError::InvalidUpstream);
-        }
-        let remote_branch = remote_ref
-            .strip_prefix("refs/heads/")
-            .filter(|name| !name.is_empty())
-            .ok_or(PushError::InvalidUpstream)?;
-        (local_oid, remote_name, remote_branch.to_owned())
     };
     crate::features::remotes::validate_remote_name_with_git(
         repository_path,
@@ -177,7 +192,7 @@ pub async fn read_push_preflight_for_target(
             GitAdapterError::Failed => PushError::UpstreamGone,
             other => map_remote_git_error(other),
         })?
-        .ok_or(PushError::UpstreamGone)?;
+        .unwrap_or_default();
     let divergence = remote_git
         .compare_tracking_branch(repository_path, local_branch, &remote_name, &remote_branch)
         .await
@@ -209,6 +224,7 @@ pub async fn read_push_preflight_for_target(
         remote_branch,
         local_oid,
         expected_remote_oid,
+        set_upstream,
         ahead: divergence.ahead,
         behind: divergence.behind,
         commits_to_push,
@@ -252,6 +268,73 @@ mod tests {
         std::fs::write(path.join(file), content).unwrap();
         git(path, &["add", file]);
         git(path, &["commit", "--quiet", "-m", subject]);
+    }
+
+    #[tokio::test]
+    async fn unpublished_branch_uses_default_origin_or_only_remote() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path();
+        git(path, &["init", "--quiet", "--initial-branch=feature/local"]);
+        git(path, &["config", "user.name", "Publish Test"]);
+        git(path, &["config", "user.email", "publish@example.invalid"]);
+        commit(path, "seed.txt", "seed\n", "seed");
+        assert!(matches!(
+            read_push_preflight("repo".into(), path, Some("feature/local"), false).await,
+            Err(PushError::NoRemote)
+        ));
+        git(
+            path,
+            &[
+                "remote",
+                "add",
+                "backup",
+                "https://example.invalid/backup.git",
+            ],
+        );
+        let preview = read_push_preflight("repo".into(), path, Some("feature/local"), false)
+            .await
+            .unwrap();
+        assert_eq!(preview.remote_name, "backup");
+        assert_eq!(preview.remote_branch, "feature/local");
+        assert!(preview.set_upstream);
+        assert!(preview.expected_remote_oid.is_empty());
+        git(
+            path,
+            &[
+                "remote",
+                "add",
+                "other",
+                "https://example.invalid/other.git",
+            ],
+        );
+        assert!(matches!(
+            read_push_preflight("repo".into(), path, Some("feature/local"), false).await,
+            Err(PushError::NoRemote)
+        ));
+        git(
+            path,
+            &[
+                "remote",
+                "add",
+                "origin",
+                "https://example.invalid/origin.git",
+            ],
+        );
+        assert_eq!(
+            read_push_preflight("repo".into(), path, Some("feature/local"), false)
+                .await
+                .unwrap()
+                .remote_name,
+            "origin"
+        );
+        git(path, &["config", "gitcrest.defaultRemote", "other"]);
+        assert_eq!(
+            read_push_preflight("repo".into(), path, Some("feature/local"), false)
+                .await
+                .unwrap()
+                .remote_name,
+            "other"
+        );
     }
 
     #[tokio::test]

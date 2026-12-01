@@ -114,10 +114,10 @@ export function newPipelineRule(ruleId: string): PipelineRule {
 }
 
 /** A rule id that is unused in `rules`. */
-export function nextRuleId(rules: readonly PipelineRule[]): string {
+export function nextRuleId(rules: readonly PipelineRule[], prefix = "r"): string {
   const used = new Set(rules.map((rule) => rule.ruleId));
   for (let index = rules.length + 1; ; index += 1) {
-    const id = `r_${String(index).padStart(2, "0")}`;
+    const id = `${prefix}_${String(index).padStart(2, "0")}`;
     if (!used.has(id)) return id;
   }
 }
