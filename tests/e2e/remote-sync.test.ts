@@ -189,7 +189,7 @@ describe("remote sync E2E", () => {
     }
   }, 60_000);
 
-  it("pulls directly without shelving worktree changes when no preservation is needed", async () => {
+  it("keeps an up-to-date pull non-blocking without shelving worktree changes", async () => {
     const fixture = await createTempGitRepository();
     const bareRemotePath = await mkdtemp(resolve(tmpdir(), "gitcrest-e2e-dirty-pull-remote-"));
     const appDataPath = await mkdtemp(resolve(tmpdir(), "gitcrest-dirty-pull-e2e-app-data-"));
@@ -235,20 +235,15 @@ describe("remote sync E2E", () => {
       await window.locator(".workspaceToolbar").waitFor();
       await window.getByRole("button", { name: "Pull", exact: true }).click();
 
-      const pullDialog = window.getByRole("dialog", { name: "Pull current branch" });
-      const localChanges = pullDialog.locator('details[aria-label="Local changes to preserve"]');
-      await localChanges.locator("summary").click();
-      await localChanges.getByText("src/dirty-pull.ts").waitFor();
-      expect(await pullDialog.getByRole("button", { name: "Pull with merge" }).isEnabled()).toBe(true);
-      await pullDialog.getByRole("button", { name: "Pull with merge" }).click();
+      await window.getByText("Already up to date. No incoming commits.", { exact: true }).waitFor();
+      expect(await window.getByRole("dialog", { name: "Pull current branch" }).count()).toBe(0);
       const readTaskReport = () => window.evaluate(async () => {
         const connection = await globalThis.window.gitcrest!.getSidecarConnection();
         const response = await fetch(new URL("/api/v1/tasks", connection.baseUrl), { headers: { Authorization: `Bearer ${connection.token}`, "X-GitCrest-API-Version": "1" } });
         const tasks = await response.json() as { operation: string; status: string; message?: string }[];
         return tasks.map((task) => `${task.operation}:${task.status}:${task.message || ""}`).join("\n");
       });
-      await expect.poll(readTaskReport, { timeout: 20_000 }).toMatch(/pullMerge:succeeded:/);
-      expect(await readTaskReport()).not.toMatch(/shelf(?:Create|Apply):/);
+      expect(await readTaskReport()).not.toMatch(/(?:pullMerge|shelfCreate|shelfApply):/);
       await expect.poll(async () => (await readFile(filePath, "utf8")).replace(/\r\n/g, "\n"), { timeout: 20_000 }).toBe(localEdit);
 
       expect(await window.getByRole("dialog", { name: "Tasks" }).count()).toBe(0);

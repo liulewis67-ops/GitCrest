@@ -82,9 +82,7 @@ describe("post-push pipeline E2E", () => {
         await window.locator(".repositoryRowOpen").click();
         await window.locator(".workspaceToolbar").waitFor();
         await window.getByRole("button", { name: "Push", exact: true }).click();
-        const pushDialog = window.getByRole("dialog", { name: "Push current branch" });
-        await pushDialog.getByText("origin/feature/1", { exact: true }).waitFor();
-        await pushDialog.getByRole("button", { name: "Push", exact: true }).click();
+        expect(await window.getByRole("dialog", { name: "Push current branch" }).count()).toBe(0);
 
         // The pipeline follows the push in the background; wait for its run to finish.
         let status = "";
