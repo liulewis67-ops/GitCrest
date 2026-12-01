@@ -59,7 +59,7 @@ it("groups every shortcut once and searches both action names and current bindin
 
 function cancellableApi(methods: Record<string, unknown>, signals: AbortSignal[] = []) {
   let api: Record<string, unknown>;
-  api = { getTaskSettings: vi.fn().mockResolvedValue({ retentionDays: 15 }), listAccounts: vi.fn().mockResolvedValue({ accounts: [] }), getPipelineAppSettings: vi.fn().mockResolvedValue({ executionMode: "temporaryWorktree", inPlaceDirtyPolicy: "shelve" }), ...methods, withSignal: vi.fn((signal: AbortSignal) => { signals.push(signal); return api; }) };
+  api = { getTaskSettings: vi.fn().mockResolvedValue({ retentionDays: 15 }), listAccounts: vi.fn().mockResolvedValue({ accounts: [] }), getPipelineAppSettings: vi.fn().mockResolvedValue({ executionMode: "temporaryWorktree", inPlaceDirtyPolicy: "shelve" }), listGlobalPipelineRules: vi.fn().mockResolvedValue([]), ...methods, withSignal: vi.fn((signal: AbortSignal) => { signals.push(signal); return api; }) };
   return api as unknown as GitCrestApiClient;
 }
 
