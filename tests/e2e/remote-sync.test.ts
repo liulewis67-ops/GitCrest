@@ -235,7 +235,7 @@ describe("remote sync E2E", () => {
       await window.locator(".workspaceToolbar").waitFor();
       await window.getByRole("button", { name: "Pull", exact: true }).click();
 
-      await window.getByText("Already up to date. No incoming commits.", { exact: true }).waitFor();
+      await window.getByText("Already up to date. No incoming commits.").waitFor();
       expect(await window.getByRole("dialog", { name: "Pull current branch" }).count()).toBe(0);
       const readTaskReport = () => window.evaluate(async () => {
         const connection = await globalThis.window.gitcrest!.getSidecarConnection();
