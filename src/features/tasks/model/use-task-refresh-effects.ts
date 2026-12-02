@@ -8,6 +8,8 @@ interface TaskRefreshEffectsOptions {
   tasks: TaskSnapshotResponse[];
   getApi: () => GitCrestApiClient | undefined;
   refreshRepositoryStatus: (repoId: string) => Promise<void>;
+  refreshRepositoryStatusScope?: (repoId: string, full: boolean, paths?: string[]) => Promise<void>;
+  getIncrementalStatusPaths?: (task: TaskSnapshotResponse) => readonly string[] | undefined;
   refreshRepositoryBranches: (repoId: string) => Promise<void>;
   refreshRepositoryRemotes: (repoId: string) => Promise<void>;
   refreshHistory: () => void;
@@ -65,7 +67,14 @@ export function useTaskRefreshEffects(options: TaskRefreshEffectsOptions): void 
           });
         }
       }
-      if (plan.repoId && plan.refreshStatus) void current.refreshRepositoryStatus(plan.repoId);
+      if (plan.repoId && plan.refreshStatus) {
+        const incrementalPaths = task.status === "succeeded" ? current.getIncrementalStatusPaths?.(task) : undefined;
+        if (incrementalPaths && incrementalPaths.length > 0 && current.refreshRepositoryStatusScope) {
+          void current.refreshRepositoryStatusScope(plan.repoId, false, [...incrementalPaths]);
+        } else {
+          void current.refreshRepositoryStatus(plan.repoId);
+        }
+      }
       void branchesRead;
       if (plan.repoId && plan.refreshRemotes) void current.refreshRepositoryRemotes(plan.repoId);
       if (plan.refreshHistory) current.refreshHistory();

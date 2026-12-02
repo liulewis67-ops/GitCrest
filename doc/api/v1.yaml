@@ -7393,6 +7393,7 @@ components:
           type: string
           enum:
             - repository.updated
+            - repository.commit.completed
             - status.changed
             - log.refsChanged
             - task.started

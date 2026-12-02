@@ -124,11 +124,15 @@ export function useCommitSubmission({
     }
   }
 
+  function peekTaskContext(taskId: string): CommitTaskContext | undefined {
+    return taskContextsRef.current.get(taskId);
+  }
+
   function takeTaskContext(taskId: string): CommitTaskContext | undefined {
     const context = taskContextsRef.current.get(taskId);
     taskContextsRef.current.delete(taskId);
     return context;
   }
 
-  return { busy, submit, takeTaskContext };
+  return { busy, submit, peekTaskContext, takeTaskContext };
 }

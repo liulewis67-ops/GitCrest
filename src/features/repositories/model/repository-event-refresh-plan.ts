@@ -72,6 +72,23 @@ export function getRepositoryEventRefreshPlan(
     };
   }
 
+  if (event.type === "repository.commit.completed") {
+    if (!event.repoId) return undefined;
+    const affectedPaths = Array.isArray(event.payload.affectedPaths)
+      ? event.payload.affectedPaths.filter((path): path is string => typeof path === "string")
+      : [];
+    const needsFullResync = event.payload.needsFullResync === true || affectedPaths.length === 0;
+    return {
+      refreshRepositories: false,
+      reportRepositoryRefreshError: false,
+      repoId: event.repoId,
+      status: { full: needsFullResync, paths: affectedPaths },
+      refreshBranches: false,
+      refreshRemotes: false,
+      refreshHistory: isRepositoryOpen(event.repoId),
+    };
+  }
+
   if (["task.started", "task.progress", "task.completed", "task.failed"].includes(event.type)) return undefined;
   // Account changes are read by the Accounts settings; they say nothing about repository state.
   if (event.type.startsWith("accounts.")) return undefined;

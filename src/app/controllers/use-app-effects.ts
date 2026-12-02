@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { reconcileWorkingSelection } from "../../features/changes";
+import { markCommitTerminal } from "../../features/commits";
 import { useCredentialFetchRetry, useTaskRefreshEffects } from "../../features/tasks";
 import { httpsHostFromRemote } from "../../shared/lib/https-remote-host";
 import type { Shell } from "./use-app-shell";
@@ -9,7 +10,7 @@ import type { DiffArea } from "./use-app-diff";
 import type { Work } from "./use-app-work";
 
 export function useAppEffects(ctx: Shell & Connection & Repositories & DiffArea & Work) {
-  const { activeStatus, apiRef, clearCommittedDraft, commitSubmission, continueCommitPush, diffQuery, historyRequests, prependTask, refreshRepositoryBranches, refreshRepositoryRemotes, refreshRepositoryStatus, remoteSnapshots, reviewableFiles, selectedFilePath, selectedFileScope, selectedRepository, setCommitPanelTab, setFocusMode, setOverlayInspectorFor, setRepositories, setSelectedRepository, setTasksError, tasks, windowSizeClass, workspaceSessionActions } = ctx;
+  const { activeStatus, apiRef, clearCommittedDraft, commitSubmission, continueCommitPush, diffQuery, historyRequests, prependTask, refreshRepositoryBranches, refreshRepositoryRemotes, refreshRepositoryStatus, refreshRepositoryStatusScope, remoteSnapshots, reviewableFiles, selectedFilePath, selectedFileScope, selectedRepository, setCommitPanelTab, setFocusMode, setOverlayInspectorFor, setRepositories, setSelectedRepository, setTasksError, tasks, windowSizeClass, workspaceSessionActions } = ctx;
 
   // Saving a credential offers each credential-failed fetch one new try, bounded per task.
   useCredentialFetchRetry({
@@ -23,6 +24,11 @@ export function useAppEffects(ctx: Shell & Connection & Repositories & DiffArea 
     tasks,
     getApi: () => apiRef.current,
     refreshRepositoryStatus,
+    refreshRepositoryStatusScope,
+    getIncrementalStatusPaths: (task) => {
+      if (task.operation !== "commit") return undefined;
+      return commitSubmission.peekTaskContext(task.taskId)?.committedPaths;
+    },
     refreshRepositoryBranches,
     refreshRepositoryRemotes,
     refreshHistory: historyRequests.refresh,
@@ -36,9 +42,19 @@ export function useAppEffects(ctx: Shell & Connection & Repositories & DiffArea 
       if (plan.kind === "staging" && task.status === "succeeded" && task.repoId === selectedRepository?.repoId) diffQuery.retry();
       if (plan.kind !== "commit") return;
       const commitContext = commitSubmission.takeTaskContext(task.taskId);
+      if (commitContext?.requestId) markCommitTerminal(commitContext.requestId);
+      // Only reload the open diff when the committed paths actually touched it.
+      if (
+        task.status === "succeeded"
+        && task.repoId === selectedRepository?.repoId
+        && selectedFilePath
+        && (!commitContext || commitContext.committedPaths.includes(selectedFilePath))
+      ) {
+        diffQuery.retry();
+      }
       // The commit may finish after the user switched tabs, so it clears its own repository's draft.
       if (task.status === "succeeded" && task.repoId && commitContext) {
-        clearCommittedDraft(task.repoId, commitContext.message, commitContext.selections);
+        clearCommittedDraft(task.repoId, commitContext.message, commitContext.selections, commitContext.committedPaths);
       }
       const intent = commitContext?.intent;
       if (task.status === "succeeded" && task.repoId && intent && intent.action !== "commit") {

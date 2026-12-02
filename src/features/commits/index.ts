@@ -13,6 +13,6 @@ export {
   type PartialCommitMode,
   type RepoCommitSelectionState,
 } from "./model/commit-selection";
-export { getCommitPerfSamples, markCommitInteraction, markCommitSubmitStart } from "./model/commit-perf";
+export { getCommitPerfSamples, markCommitInteraction, markCommitSubmitStart, markCommitTerminal } from "./model/commit-perf";
 export type { CommitAction } from "./model/commit-action";
 export { isComposerVisible } from "./model/composer-visibility";

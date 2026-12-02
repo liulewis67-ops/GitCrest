@@ -52,6 +52,20 @@ export function markCommitSubmitStart(requestId: string, fileCount: number): voi
   }
 }
 
+export function markCommitTerminal(requestId: string): void {
+  if (!canMeasure()) return;
+  try {
+    performance.mark?.(`gitcrest:commit-submit:${requestId}:terminal`);
+    performance.measure?.(
+      "gitcrest:commit-submit",
+      `gitcrest:commit-submit:${requestId}:start`,
+      `gitcrest:commit-submit:${requestId}:terminal`,
+    );
+  } catch {
+    // Ignore measure errors if start mark was absent.
+  }
+}
+
 export function getCommitPerfSamples(): readonly CommitPerfSample[] {
   return recentSamples;
 }

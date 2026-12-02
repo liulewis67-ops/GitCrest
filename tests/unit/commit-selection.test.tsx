@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
-import type { StatusSnapshotResponse } from "../../src/api/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { GitCrestApiClient, StatusSnapshotResponse, TaskSnapshotResponse } from "../../src/api/client";
 import {
   EMPTY_SELECTION_STATE,
   getSensitiveCommitPaths,
   resolveCommitFileIntents,
   useCommitDraft,
+  useCommitSubmission,
 } from "../../src/features/commits";
+import { getRepositoryEventRefreshPlan } from "../../src/features/repositories";
 
 afterEach(cleanup);
 
@@ -97,5 +99,118 @@ describe("local commit selection model", () => {
     };
     const intents = resolveCommitFileIntents(shrunk, result.current.fileSelection);
     expect(intents.some((item) => item.path === "a.txt")).toBe(false);
+  });
+
+  it("plans incremental status refresh for repository.commit.completed events and falls back when resync is needed", () => {
+    const incremental = getRepositoryEventRefreshPlan(
+      {
+        eventId: "1",
+        protocolVersion: 1,
+        repoId: "repo-a",
+        type: "repository.commit.completed",
+        occurredAtMs: 10,
+        payload: {
+          taskId: "t-1",
+          repoId: "repo-a",
+          requestId: "req-1",
+          commitOid: "a".repeat(40),
+          affectedPaths: ["a.txt", "b.txt"],
+          needsFullResync: false,
+        },
+      },
+      false,
+      "repo-a",
+      (id) => id === "repo-a",
+    );
+    expect(incremental).toEqual({
+      refreshRepositories: false,
+      reportRepositoryRefreshError: false,
+      repoId: "repo-a",
+      status: { full: false, paths: ["a.txt", "b.txt"] },
+      refreshBranches: false,
+      refreshRemotes: false,
+      refreshHistory: true,
+    });
+
+    const full = getRepositoryEventRefreshPlan(
+      {
+        eventId: "2",
+        protocolVersion: 1,
+        repoId: "repo-a",
+        type: "repository.commit.completed",
+        occurredAtMs: 20,
+        payload: {
+          taskId: "t-2",
+          repoId: "repo-a",
+          requestId: "req-2",
+          commitOid: "b".repeat(40),
+          affectedPaths: [],
+          needsFullResync: true,
+        },
+      },
+      false,
+      "repo-a",
+      (id) => id === "repo-a",
+    );
+    expect(full?.status).toEqual({ full: true, paths: [] });
+  });
+
+  it("freezes selection commit intent and requestId at submit time and returns it via peek/takeTaskContext", async () => {
+    const fakeTask: TaskSnapshotResponse = {
+      taskId: "task-commit-1",
+      repoId: "repo-a",
+      targetPath: null,
+      resultRepoId: null,
+      operation: "commit",
+      status: "queued",
+      phase: "Queued",
+      progress: null,
+      message: null,
+      errorCategory: null,
+      logs: [],
+      createdAtMs: 1,
+      updatedAtMs: 1,
+      cancelRequested: false,
+      diagnosticsTruncated: false,
+    };
+    const commitRepository = vi.fn().mockResolvedValue(fakeTask);
+    const api = { commitRepository } as unknown as GitCrestApiClient;
+    const appendTask = vi.fn();
+
+    const { result } = renderHook(() => useCommitSubmission({
+      getApi: () => api,
+      repoId: "repo-a",
+      expectedHead: "c".repeat(40),
+      message: "feat: direct commit",
+      selections: [],
+      fileIntents: [{ path: "a.txt", source: "workingTree", kind: "whole" }],
+      amend: false,
+      signOff: false,
+      sign: false,
+      setSelections: vi.fn(),
+      appendTask,
+      setTaskError: vi.fn(),
+      openPushTargetPicker: vi.fn(),
+      refreshRepositoryStatus: vi.fn(),
+      retryDiff: vi.fn(),
+    }));
+
+    await act(async () => {
+      await result.current.submit("commit", true);
+    });
+
+    expect(commitRepository).toHaveBeenCalledOnce();
+    const [calledRepoId, calledMessage, calledOptions] = commitRepository.mock.calls[0];
+    expect(calledRepoId).toBe("repo-a");
+    expect(calledMessage).toBe("feat: direct commit");
+    expect(calledOptions.intent.mode).toBe("selection");
+    expect(calledOptions.intent.expectedHead).toBe("c".repeat(40));
+    expect(calledOptions.intent.files).toEqual([{ path: "a.txt", source: "workingTree", kind: "whole" }]);
+    expect(typeof calledOptions.intent.requestId).toBe("string");
+    expect(calledOptions.intent.requestId.length).toBeGreaterThan(0);
+
+    expect(result.current.peekTaskContext("task-commit-1")?.committedPaths).toEqual(["a.txt"]);
+    expect(result.current.takeTaskContext("task-commit-1")?.committedPaths).toEqual(["a.txt"]);
+    expect(result.current.peekTaskContext("task-commit-1")).toBeUndefined();
   });
 });
