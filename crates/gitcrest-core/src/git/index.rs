@@ -58,7 +58,7 @@ const INDEX_LOCK_POLL: Duration = Duration::from_millis(50);
 const INDEX_LOCK_POLLS: u32 = 40;
 
 /// The directory holding this working tree's index: `.git` itself, or what a linked worktree's `.git` file points to.
-fn git_dir(repository_path: &Path) -> Option<PathBuf> {
+pub(crate) fn git_dir(repository_path: &Path) -> Option<PathBuf> {
     let dot_git = repository_path.join(".git");
     if dot_git.is_dir() {
         return Some(dot_git);

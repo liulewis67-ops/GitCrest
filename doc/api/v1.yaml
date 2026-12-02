@@ -7048,7 +7048,7 @@ components:
         selections:
           type: array
           maxItems: 512
-          description: Optional staged diff selections; when present, only these staged rows are included in the commit.
+          description: Optional legacy staged diff selections; when present, only these staged rows are included in the commit.
           items:
             type: object
             additionalProperties: false
@@ -7067,6 +7067,65 @@ components:
                     hunkIndex: { type: integer, minimum: 0 }
                     rowIndex: { type: integer, minimum: 0 }
                     side: { type: string, enum: [old, new], description: "With rowIndex, selects only the deleted (old) or added (new) line of a row that has both." }
+        intent:
+          $ref: "#/components/schemas/SelectionCommitIntent"
+    CommitDiffSelection:
+      type: object
+      additionalProperties: false
+      required: [hunkIndex]
+      properties:
+        hunkIndex: { type: integer, minimum: 0 }
+        rowIndex: { type: integer, minimum: 0 }
+        side: { type: string, enum: [old, new], description: "With rowIndex, selects only the deleted (old) or added (new) line of a row that has both." }
+    CommitWholeFileIntent:
+      type: object
+      additionalProperties: false
+      required: [path, source, kind]
+      properties:
+        path: { type: string, minLength: 1 }
+        source: { type: string, enum: [index, workingTree] }
+        kind: { type: string, enum: [whole] }
+        expectedRevision: { type: string, minLength: 1 }
+    CommitHunksFileIntent:
+      type: object
+      additionalProperties: false
+      required: [path, source, kind, revision, selections]
+      properties:
+        path: { type: string, minLength: 1 }
+        source: { type: string, enum: [index, workingTree] }
+        kind: { type: string, enum: [hunks] }
+        revision: { type: string, minLength: 1 }
+        selections:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/CommitDiffSelection"
+    CommitFileIntent:
+      oneOf:
+        - $ref: "#/components/schemas/CommitWholeFileIntent"
+        - $ref: "#/components/schemas/CommitHunksFileIntent"
+    SelectionCommitIntent:
+      type: object
+      additionalProperties: false
+      required: [mode, files, requestId]
+      properties:
+        mode:
+          type: string
+          enum: [selection]
+        files:
+          type: array
+          maxItems: 10000
+          items:
+            $ref: "#/components/schemas/CommitFileIntent"
+        expectedHead:
+          type: string
+          nullable: true
+          description: Optional expected HEAD commit OID (or null for an unborn branch).
+        requestId:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: Client-generated idempotency key for deduplicating commit requests.
     StagingPatchRequest:
       type: object
       additionalProperties: false

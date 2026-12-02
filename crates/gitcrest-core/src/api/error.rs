@@ -512,6 +512,21 @@ impl ApiError {
                 ApiErrorCode::ResourceVersionStale,
                 "The staged diff changed. Refresh it and select changes again.",
             ),
+            commits::CommitError::EmptySelection => Self::new(
+                StatusCode::BAD_REQUEST,
+                ApiErrorCode::RequestInvalid,
+                "Select at least one change before committing.",
+            ),
+            commits::CommitError::InvalidRequestId => Self::new(
+                StatusCode::BAD_REQUEST,
+                ApiErrorCode::RequestInvalid,
+                "A valid commit request ID is required.",
+            ),
+            commits::CommitError::ConflictingRequestId => Self::new(
+                StatusCode::CONFLICT,
+                ApiErrorCode::CommitConflict,
+                "This commit request ID was already used with a different commit intent.",
+            ),
         }
     }
 

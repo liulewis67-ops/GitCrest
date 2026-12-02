@@ -62,5 +62,6 @@ pub(crate) struct AppState {
     pub(crate) clones: CloneService,
     pub(crate) credentials: credentials::CredentialManager,
     pub(crate) accounts: crate::features::accounts::AccountService,
+    pub(crate) commit_requests: crate::features::commits::CommitRequestRegistry,
     pub(crate) events: EventBus,
 }

@@ -2717,6 +2717,526 @@ impl GitCommandService {
         )
         .await
     }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn execute_selection_commit(
+        &self,
+        repository_path: &Path,
+        message: String,
+        amend: bool,
+        sign_off: bool,
+        sign: bool,
+        base_head: Option<String>,
+        actions: Vec<PlannedCommitAction>,
+        task: TaskContext,
+    ) -> Result<SelectionCommitOutcome, TaskFailure> {
+        if task.cancellation_requested() {
+            return Err(TaskFailure::Cancelled);
+        }
+        task.progress("Preparing commit index", Some(25)).await;
+
+        let pre_commit_index_fingerprint = read_real_index_fingerprint(repository_path);
+        let temporary = TemporaryIndex::create()?;
+        let temp_env = vec![(
+            OsString::from("GIT_INDEX_FILE"),
+            temporary.index.as_os_str().to_owned(),
+        )];
+
+        // Initialize the isolated temporary index from HEAD (or empty tree on unborn HEAD).
+        let read_tree = base_head.as_ref().map_or_else(
+            || vec!["read-tree".into(), "--empty".into()],
+            |head| vec!["read-tree".into(), head.into()],
+        );
+        run_command(
+            &self.git_program,
+            read_tree,
+            Some("read-tree <base> (temporary commit index)".into()),
+            None,
+            Vec::new(),
+            temp_env.clone(),
+            Some(repository_path),
+            "Preparing commit index",
+            task.clone(),
+        )
+        .await?;
+
+        // Collect batched updates for the temporary index.
+        let mut index_whole_paths: Vec<String> = Vec::new();
+        let mut index_whole_removals: Vec<String> = Vec::new();
+        let mut wt_add_paths: Vec<String> = Vec::new();
+        let mut wt_remove_paths: Vec<String> = Vec::new();
+        let mut patches_to_apply: Vec<Vec<u8>> = Vec::new();
+
+        let mut reconcile_wt_whole: Vec<(String, Option<String>)> = Vec::new();
+        let mut reconcile_wt_hunks: Vec<Vec<u8>> = Vec::new();
+        let mut affected_paths: Vec<String> = Vec::new();
+
+        for action in actions {
+            match action {
+                PlannedCommitAction::IndexWhole {
+                    path,
+                    original_path,
+                } => {
+                    affected_paths.push(path.clone());
+                    index_whole_paths.push(path);
+                    if let Some(orig) = original_path {
+                        affected_paths.push(orig.clone());
+                        index_whole_removals.push(orig);
+                    }
+                }
+                PlannedCommitAction::WorkingTreeWhole {
+                    path,
+                    original_path,
+                    deleted,
+                } => {
+                    affected_paths.push(path.clone());
+                    reconcile_wt_whole.push((path.clone(), original_path.clone()));
+                    if deleted {
+                        wt_remove_paths.push(path);
+                    } else {
+                        wt_add_paths.push(path);
+                    }
+                    if let Some(orig) = original_path {
+                        affected_paths.push(orig.clone());
+                        wt_remove_paths.push(orig);
+                    }
+                }
+                PlannedCommitAction::IndexHunks { path, patch } => {
+                    affected_paths.push(path);
+                    patches_to_apply.push(patch);
+                }
+                PlannedCommitAction::WorkingTreeHunks { path, patch } => {
+                    affected_paths.push(path);
+                    patches_to_apply.push(patch.clone());
+                    reconcile_wt_hunks.push(patch);
+                }
+            }
+        }
+        affected_paths.sort();
+        affected_paths.dedup();
+
+        // 1. Copy exact (mode, blob) entries from real index for IndexWhole selections.
+        if !index_whole_paths.is_empty() || !index_whole_removals.is_empty() {
+            let mut query_paths = index_whole_paths.clone();
+            query_paths.extend(index_whole_removals.iter().cloned());
+            let real_entries =
+                read_real_index_entries(&self.git_program, repository_path, &query_paths).await?;
+            let mut index_info = Vec::new();
+            for path in &index_whole_paths {
+                if let Some((mode, oid)) = real_entries.get(path) {
+                    index_info.extend_from_slice(format!("{mode} {oid}\t{path}\0").as_bytes());
+                } else {
+                    index_info.extend_from_slice(
+                        format!("0 0000000000000000000000000000000000000000\t{path}\0").as_bytes(),
+                    );
+                }
+            }
+            for orig in &index_whole_removals {
+                if !real_entries.contains_key(orig) {
+                    index_info.extend_from_slice(
+                        format!("0 0000000000000000000000000000000000000000\t{orig}\0").as_bytes(),
+                    );
+                }
+            }
+            if !index_info.is_empty() {
+                run_command(
+                    &self.git_program,
+                    vec!["update-index".into(), "-z".into(), "--index-info".into()],
+                    Some("update-index -z --index-info (temporary commit index)".into()),
+                    Some(index_info),
+                    Vec::new(),
+                    temp_env.clone(),
+                    Some(repository_path),
+                    "Preparing commit index",
+                    task.clone(),
+                )
+                .await?;
+            }
+        }
+
+        // 2. Stage selected WorkingTreeWhole files into the isolated temporary index only.
+        if !wt_add_paths.is_empty() {
+            let input = super::index::nul_separated(wt_add_paths);
+            run_command(
+                &self.git_program,
+                vec![
+                    "--literal-pathspecs".into(),
+                    "add".into(),
+                    "--all".into(),
+                    "--pathspec-from-file=-".into(),
+                    "--pathspec-file-nul".into(),
+                ],
+                Some("add --all <selected working tree paths> (temporary commit index)".into()),
+                Some(input),
+                Vec::new(),
+                temp_env.clone(),
+                Some(repository_path),
+                "Preparing commit index",
+                task.clone(),
+            )
+            .await?;
+        }
+        if !wt_remove_paths.is_empty() {
+            let mut remove_info = Vec::new();
+            for path in &wt_remove_paths {
+                remove_info.extend_from_slice(
+                    format!("0 0000000000000000000000000000000000000000\t{path}\0").as_bytes(),
+                );
+            }
+            run_command(
+                &self.git_program,
+                vec!["update-index".into(), "-z".into(), "--index-info".into()],
+                Some("remove deleted paths (temporary commit index)".into()),
+                Some(remove_info),
+                Vec::new(),
+                temp_env.clone(),
+                Some(repository_path),
+                "Preparing commit index",
+                task.clone(),
+            )
+            .await?;
+        }
+
+        // 3. Apply validated hunk patches to the isolated temporary index.
+        for patch in patches_to_apply {
+            run_command(
+                &self.git_program,
+                vec!["apply".into(), "--cached".into(), "--unidiff-zero".into()],
+                Some("apply selected patch (temporary commit index)".into()),
+                Some(patch),
+                Vec::new(),
+                temp_env.clone(),
+                Some(repository_path),
+                "Preparing commit index",
+                task.clone(),
+            )
+            .await?;
+        }
+
+        if task.cancellation_requested() {
+            return Err(TaskFailure::Cancelled);
+        }
+
+        // 4. Execute standard `git commit` against the isolated temporary index so hooks, signing, amend, and sign-off work natively.
+        task.progress("Committing", Some(55)).await;
+        let expected_tree_oid = capture_git_output_args_with_env(
+            &self.git_program,
+            repository_path,
+            vec!["write-tree".into()],
+            &temp_env,
+            256,
+        )
+        .await
+        .ok()
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .map(|s| s.trim().to_owned());
+
+        let redactions = message
+            .lines()
+            .filter(|line| !line.is_empty())
+            .map(str::to_owned)
+            .collect();
+        let mut arguments = vec!["commit".into(), "--file=-".into()];
+        if amend {
+            arguments.push("--amend".into());
+        }
+        if sign_off {
+            arguments.push("--signoff".into());
+        }
+        if sign {
+            arguments.push("-S".into());
+        } else {
+            arguments.push("--no-gpg-sign".into());
+        }
+        let commit_result = run_command(
+            &self.git_program,
+            arguments,
+            Some("commit --file=-".into()),
+            Some(message.into_bytes()),
+            redactions,
+            temp_env,
+            Some(repository_path),
+            "Committing",
+            task.clone(),
+        )
+        .await;
+
+        let after_head = read_head_oid(&self.git_program, repository_path).await;
+        if let Err(commit_err) = commit_result {
+            // Check whether HEAD actually moved to our commit (e.g. post-commit hook failed after creating commit).
+            let head_moved = after_head.is_some() && after_head != base_head;
+            if !head_moved {
+                return Err(commit_err);
+            }
+            // Verify the new HEAD's tree matches what we prepared so an external HEAD change is never misattributed.
+            let new_oid = after_head.as_deref().unwrap_or_default();
+            let actual_tree =
+                read_commit_tree_oid(&self.git_program, repository_path, new_oid).await;
+            if expected_tree_oid.is_none() || actual_tree != expected_tree_oid {
+                return Err(TaskFailure::diagnosed(
+                    GitFailureCode::OutcomeUnknown,
+                    "Repository HEAD changed unexpectedly during commit. Refresh repository status before retrying.",
+                ));
+            }
+        }
+
+        let new_head = after_head.ok_or_else(|| {
+            TaskFailure::diagnosed(
+                GitFailureCode::OutcomeUnknown,
+                "Commit completed but HEAD could not be verified.",
+            )
+        })?;
+
+        // 5. Reconcile real `.git/index` ONLY for workingTree actions; unselected staged entries remain intact.
+        let needs_reconcile = !reconcile_wt_whole.is_empty() || !reconcile_wt_hunks.is_empty();
+        if needs_reconcile {
+            task.progress("Reconciling index", Some(80)).await;
+            super::index::wait_for_index_lock(repository_path).await;
+
+            // Detect external concurrent modification of the real index before mutating it.
+            let current_index_fingerprint = read_real_index_fingerprint(repository_path);
+            if current_index_fingerprint != pre_commit_index_fingerprint {
+                let short_oid = &new_head[..new_head.len().min(8)];
+                return Err(TaskFailure::diagnosed(
+                    GitFailureCode::OutcomeUnknown,
+                    format!(
+                        "Commit {short_oid} was created, but the Git index changed externally during commit. Refresh repository status before committing again."
+                    ),
+                ));
+            }
+
+            if !reconcile_wt_whole.is_empty() {
+                let mut query_paths: Vec<String> = Vec::new();
+                for (path, orig) in &reconcile_wt_whole {
+                    query_paths.push(path.clone());
+                    if let Some(orig) = orig {
+                        query_paths.push(orig.clone());
+                    }
+                }
+                let head_entries =
+                    read_tree_entries(&self.git_program, repository_path, &new_head, &query_paths)
+                        .await
+                        .map_err(|_| reconcile_failure(&new_head))?;
+
+                let mut update_info = Vec::new();
+                for (path, orig) in &reconcile_wt_whole {
+                    if let Some((mode, oid)) = head_entries.get(path) {
+                        update_info.extend_from_slice(format!("{mode} {oid}\t{path}\0").as_bytes());
+                    } else {
+                        update_info.extend_from_slice(
+                            format!("0 0000000000000000000000000000000000000000\t{path}\0")
+                                .as_bytes(),
+                        );
+                    }
+                    if let Some(orig) = orig {
+                        if !head_entries.contains_key(orig) {
+                            update_info.extend_from_slice(
+                                format!("0 0000000000000000000000000000000000000000\t{orig}\0")
+                                    .as_bytes(),
+                            );
+                        }
+                    }
+                }
+                if !update_info.is_empty() {
+                    run_command(
+                        &self.git_program,
+                        vec!["update-index".into(), "-z".into(), "--index-info".into()],
+                        Some("reconcile real index with committed paths".into()),
+                        Some(update_info),
+                        Vec::new(),
+                        Vec::new(),
+                        Some(repository_path),
+                        "Reconciling index",
+                        task.clone(),
+                    )
+                    .await
+                    .map_err(|_| reconcile_failure(&new_head))?;
+                }
+            }
+
+            for patch in reconcile_wt_hunks {
+                run_command(
+                    &self.git_program,
+                    vec!["apply".into(), "--cached".into(), "--unidiff-zero".into()],
+                    Some("reconcile real index with committed hunks".into()),
+                    Some(patch),
+                    Vec::new(),
+                    Vec::new(),
+                    Some(repository_path),
+                    "Reconciling index",
+                    task.clone(),
+                )
+                .await
+                .map_err(|_| reconcile_failure(&new_head))?;
+            }
+
+            // Refresh stat cache in real index (exit code 1 simply means modified files exist).
+            let _ = capture_git_output_args(
+                &self.git_program,
+                repository_path,
+                vec!["update-index".into(), "--refresh".into(), "-q".into()],
+                4096,
+            )
+            .await;
+        }
+
+        Ok(SelectionCommitOutcome {
+            commit_oid: new_head,
+            affected_paths,
+            needs_full_resync: false,
+        })
+    }
+}
+
+pub(crate) enum PlannedCommitAction {
+    IndexWhole {
+        path: String,
+        original_path: Option<String>,
+    },
+    WorkingTreeWhole {
+        path: String,
+        original_path: Option<String>,
+        deleted: bool,
+    },
+    IndexHunks {
+        path: String,
+        patch: Vec<u8>,
+    },
+    WorkingTreeHunks {
+        path: String,
+        patch: Vec<u8>,
+    },
+}
+
+pub(crate) struct SelectionCommitOutcome {
+    pub(crate) commit_oid: String,
+    pub(crate) affected_paths: Vec<String>,
+    pub(crate) needs_full_resync: bool,
+}
+
+fn reconcile_failure(commit_oid: &str) -> TaskFailure {
+    let short_oid = &commit_oid[..commit_oid.len().min(8)];
+    TaskFailure::diagnosed(
+        GitFailureCode::OutcomeUnknown,
+        format!(
+            "Commit {short_oid} was created, but reconciling the Git index failed. Refresh repository status before retrying."
+        ),
+    )
+}
+
+fn read_real_index_fingerprint(repository_path: &Path) -> Option<[u8; 32]> {
+    use sha2::{Digest, Sha256};
+    let index_path = super::index::git_dir(repository_path)?.join("index");
+    let bytes = std::fs::read(index_path).ok()?;
+    let digest = Sha256::digest(&bytes);
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&digest);
+    Some(out)
+}
+
+async fn read_head_oid(git_program: &str, repository_path: &Path) -> Option<String> {
+    let bytes = capture_git_output_args(
+        git_program,
+        repository_path,
+        vec!["rev-parse".into(), "--verify".into(), "HEAD".into()],
+        256,
+    )
+    .await
+    .ok()?;
+    let oid = String::from_utf8(bytes).ok()?.trim().to_owned();
+    (!oid.is_empty()).then_some(oid)
+}
+
+async fn read_commit_tree_oid(
+    git_program: &str,
+    repository_path: &Path,
+    commit_oid: &str,
+) -> Option<String> {
+    let bytes = capture_git_output_args(
+        git_program,
+        repository_path,
+        vec![
+            "rev-parse".into(),
+            "--verify".into(),
+            format!("{commit_oid}^{{tree}}").into(),
+        ],
+        256,
+    )
+    .await
+    .ok()?;
+    let oid = String::from_utf8(bytes).ok()?.trim().to_owned();
+    (!oid.is_empty()).then_some(oid)
+}
+
+async fn read_real_index_entries(
+    git_program: &str,
+    repository_path: &Path,
+    paths: &[String],
+) -> Result<std::collections::HashMap<String, (String, String)>, TaskFailure> {
+    let mut entries = std::collections::HashMap::new();
+    for chunk in paths.chunks(200) {
+        let mut args: Vec<OsString> = vec![
+            "--literal-pathspecs".into(),
+            "ls-files".into(),
+            "--stage".into(),
+            "-z".into(),
+            "--".into(),
+        ];
+        args.extend(chunk.iter().map(OsString::from));
+        let output =
+            capture_git_output_args(git_program, repository_path, args, 8 * 1024 * 1024).await?;
+        for record in output.split(|&b| b == 0).filter(|r| !r.is_empty()) {
+            let Some(tab) = record.iter().position(|&b| b == b'\t') else {
+                continue;
+            };
+            let meta = std::str::from_utf8(&record[..tab]).unwrap_or_default();
+            let path = String::from_utf8_lossy(&record[tab + 1..]).into_owned();
+            let mut parts = meta.split_whitespace();
+            let (Some(mode), Some(oid), Some(stage)) = (parts.next(), parts.next(), parts.next())
+            else {
+                continue;
+            };
+            if stage == "0" {
+                entries.insert(path, (mode.to_owned(), oid.to_owned()));
+            }
+        }
+    }
+    Ok(entries)
+}
+
+async fn read_tree_entries(
+    git_program: &str,
+    repository_path: &Path,
+    tree_ish: &str,
+    paths: &[String],
+) -> Result<std::collections::HashMap<String, (String, String)>, TaskFailure> {
+    let mut entries = std::collections::HashMap::new();
+    for chunk in paths.chunks(200) {
+        let mut args: Vec<OsString> = vec![
+            "--literal-pathspecs".into(),
+            "ls-tree".into(),
+            "-z".into(),
+            tree_ish.into(),
+            "--".into(),
+        ];
+        args.extend(chunk.iter().map(OsString::from));
+        let output =
+            capture_git_output_args(git_program, repository_path, args, 8 * 1024 * 1024).await?;
+        for record in output.split(|&b| b == 0).filter(|r| !r.is_empty()) {
+            let Some(tab) = record.iter().position(|&b| b == b'\t') else {
+                continue;
+            };
+            let meta = std::str::from_utf8(&record[..tab]).unwrap_or_default();
+            let path = String::from_utf8_lossy(&record[tab + 1..]).into_owned();
+            let mut parts = meta.split_whitespace();
+            let (Some(mode), Some(_kind), Some(oid)) = (parts.next(), parts.next(), parts.next())
+            else {
+                continue;
+            };
+            entries.insert(path, (mode.to_owned(), oid.to_owned()));
+        }
+    }
+    Ok(entries)
 }
 
 impl RemoteCommandPort for GitCommandService {

@@ -119,6 +119,7 @@ fn test_state() -> AppState {
         conflict_token: Some(Arc::new(CONFLICT_TOKEN.to_string())),
         credentials: test_credentials(),
         accounts: test_accounts(),
+        commit_requests: crate::features::commits::CommitRequestRegistry::default(),
         events: EventBus::default(),
         shelf_store: Arc::new(repositories.store()),
         operation_creation: None,
@@ -300,6 +301,7 @@ async fn remote_api_manages_remotes_defaults_and_branch_upstream_without_logging
             conflict_token: None,
             credentials: test_credentials(),
             accounts: test_accounts(),
+            commit_requests: crate::features::commits::CommitRequestRegistry::default(),
             events: EventBus::default(),
             shelf_store: Arc::new(repositories.store()),
             operation_creation: None,
@@ -1051,6 +1053,7 @@ async fn ai_request_sends_only_reviewed_current_file_scopes_and_rejects_stale_re
             ),
             credentials: test_credentials(),
             accounts: test_accounts(),
+            commit_requests: crate::features::commits::CommitRequestRegistry::default(),
             events: EventBus::default(),
         },
         None,
@@ -2030,6 +2033,7 @@ async fn queued_discard_cancellation_does_not_change_the_working_tree() {
             conflict_token: Some(Arc::new(CONFLICT_TOKEN.to_string())),
             credentials: test_credentials(),
             accounts: test_accounts(),
+            commit_requests: crate::features::commits::CommitRequestRegistry::default(),
             events: EventBus::default(),
             shelf_store: Arc::new(repositories.store()),
             operation_creation: None,
@@ -3463,6 +3467,7 @@ async fn task_api_lists_progress_and_cancels_with_write_capability() {
             conflict_token: None,
             credentials: test_credentials(),
             accounts: test_accounts(),
+            commit_requests: crate::features::commits::CommitRequestRegistry::default(),
             events: EventBus::default(),
             shelf_store: Arc::new(repositories.store()),
             operation_creation: None,
@@ -3618,6 +3623,7 @@ async fn fetch_api_accepts_a_task_and_runs_git_against_the_registered_repository
             conflict_token: None,
             credentials: test_credentials(),
             accounts: test_accounts(),
+            commit_requests: crate::features::commits::CommitRequestRegistry::default(),
             events: EventBus::default(),
             shelf_store: Arc::new(repositories.store()),
             operation_creation: None,
@@ -11228,4 +11234,440 @@ async fn pipeline_rules_sharing_api_exports_reviews_and_applies_imports() {
         .await
         .unwrap();
     assert_eq!(blocked.status(), StatusCode::CONFLICT);
+}
+
+async fn init_selection_commit_repo() -> (tempfile::TempDir, std::path::PathBuf, Router, String) {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("repo");
+    std::fs::create_dir(&root).unwrap();
+    for args in [
+        &["init"][..],
+        &["config", "user.name", "GitCrest Test"][..],
+        &["config", "user.email", "test@gitcrest.local"][..],
+        &["config", "core.autocrlf", "false"][..],
+    ] {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+    }
+    let app = test_app(None);
+    let opened = app
+        .clone()
+        .oneshot(json_request(
+            Method::POST,
+            "/api/v1/repositories",
+            &serde_json::json!({ "path": root }).to_string(),
+        ))
+        .await
+        .unwrap();
+    let repo_id = json_body(opened).await["repoId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    (temp, root, app, repo_id)
+}
+
+#[tokio::test]
+async fn selection_commit_matrix_protects_unselected_index_and_reconciles_working_tree() {
+    let (_temp, root, app, repo_id) = init_selection_commit_repo().await;
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {:?} failed: {}",
+            args,
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+
+    // Seed initial commit with A, B, C, D, P_idx, P_wt, del_wt.txt
+    std::fs::write(root.join("a.txt"), "a-base\n").unwrap();
+    std::fs::write(root.join("b.txt"), "b-base\n").unwrap();
+    std::fs::write(root.join("c.txt"), "c-base\n").unwrap();
+    std::fs::write(root.join("d.txt"), "d-base\n").unwrap();
+    std::fs::write(root.join("partial_idx.txt"), "p1-base\n").unwrap();
+    std::fs::write(root.join("partial_wt.txt"), "p2-base\n").unwrap();
+    std::fs::write(root.join("del_wt.txt"), "bye\n").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-m", "base"]);
+    let base_head = git_output(&root, &["rev-parse", "HEAD"]).trim().to_owned();
+
+    // A: unstaged modified (selected workingTree)
+    std::fs::write(root.join("a.txt"), "a-worktree\n").unwrap();
+    // B: staged modified (selected index)
+    std::fs::write(root.join("b.txt"), "b-staged\n").unwrap();
+    git(&["add", "b.txt"]);
+    // C: staged modified (UNSELECTED - must remain staged and NOT enter commit)
+    std::fs::write(root.join("c.txt"), "c-staged\n").unwrap();
+    git(&["add", "c.txt"]);
+    // D: unstaged modified (UNSELECTED - must remain unstaged and NOT enter commit)
+    std::fs::write(root.join("d.txt"), "d-worktree\n").unwrap();
+    // U: untracked with unicode + spaces + brackets (selected workingTree)
+    std::fs::create_dir_all(root.join("目录")).unwrap();
+    let unicode_path = "目录/hello world [1].txt";
+    std::fs::write(root.join(unicode_path), "line1\r\nline2\r\n").unwrap();
+    // P_idx: partially staged, selected source=index -> only staged content enters commit
+    std::fs::write(root.join("partial_idx.txt"), "p1-staged\n").unwrap();
+    git(&["add", "partial_idx.txt"]);
+    std::fs::write(root.join("partial_idx.txt"), "p1-worktree\n").unwrap();
+    // P_wt: partially staged, selected source=workingTree -> full worktree enters commit
+    std::fs::write(root.join("partial_wt.txt"), "p2-staged\n").unwrap();
+    git(&["add", "partial_wt.txt"]);
+    std::fs::write(root.join("partial_wt.txt"), "p2-worktree\n").unwrap();
+    // del_wt.txt: deleted in workingTree (selected workingTree)
+    std::fs::remove_file(root.join("del_wt.txt")).unwrap();
+
+    let payload = serde_json::json!({
+        "message": "feat: selective commit matrix",
+        "signOff": true,
+        "intent": {
+            "mode": "selection",
+            "expectedHead": base_head,
+            "requestId": "req-matrix-1",
+            "files": [
+                { "path": "a.txt", "source": "workingTree", "kind": "whole" },
+                { "path": "b.txt", "source": "index", "kind": "whole" },
+                { "path": unicode_path, "source": "workingTree", "kind": "whole" },
+                { "path": "partial_idx.txt", "source": "index", "kind": "whole" },
+                { "path": "partial_wt.txt", "source": "workingTree", "kind": "whole" },
+                { "path": "del_wt.txt", "source": "workingTree", "kind": "whole" }
+            ]
+        }
+    });
+
+    // Submit once
+    let response = app
+        .clone()
+        .oneshot(json_request(
+            Method::POST,
+            &format!("/api/v1/repositories/{repo_id}/commits"),
+            &payload.to_string(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::ACCEPTED);
+    let task = json_body(response).await;
+    let task_id = task["taskId"].as_str().unwrap().to_owned();
+
+    // Duplicate requestId with identical payload deduplicates to the exact same taskId
+    let dup_response = app
+        .clone()
+        .oneshot(json_request(
+            Method::POST,
+            &format!("/api/v1/repositories/{repo_id}/commits"),
+            &payload.to_string(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(dup_response.status(), StatusCode::ACCEPTED);
+    let dup_task = json_body(dup_response).await;
+    assert_eq!(dup_task["taskId"].as_str().unwrap(), task_id);
+
+    // Same requestId with different payload is rejected with 409
+    let conflict_payload = serde_json::json!({
+        "message": "different message",
+        "intent": {
+            "mode": "selection",
+            "requestId": "req-matrix-1",
+            "files": [{ "path": "a.txt", "source": "workingTree", "kind": "whole" }]
+        }
+    });
+    let conflict_response = app
+        .clone()
+        .oneshot(json_request(
+            Method::POST,
+            &format!("/api/v1/repositories/{repo_id}/commits"),
+            &conflict_payload.to_string(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(conflict_response.status(), StatusCode::CONFLICT);
+
+    let completed = wait_for_task(&app, &task_id).await;
+    assert_eq!(completed["status"], "succeeded", "{completed}");
+
+    // Verify commit tree oracle
+    assert_eq!(git_output(&root, &["show", "HEAD:a.txt"]), "a-worktree\n");
+    assert_eq!(git_output(&root, &["show", "HEAD:b.txt"]), "b-staged\n");
+    assert_eq!(git_output(&root, &["show", "HEAD:c.txt"]), "c-base\n");
+    assert_eq!(git_output(&root, &["show", "HEAD:d.txt"]), "d-base\n");
+    assert_eq!(
+        git_output(&root, &["show", &format!("HEAD:{unicode_path}")]),
+        "line1\r\nline2\r\n"
+    );
+    assert_eq!(
+        git_output(&root, &["show", "HEAD:partial_idx.txt"]),
+        "p1-staged\n"
+    );
+    assert_eq!(
+        git_output(&root, &["show", "HEAD:partial_wt.txt"]),
+        "p2-worktree\n"
+    );
+    assert!(
+        !std::process::Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args(["cat-file", "-e", "HEAD:del_wt.txt"])
+            .status()
+            .unwrap()
+            .success(),
+        "del_wt.txt should be deleted in HEAD"
+    );
+    assert!(git_output(&root, &["log", "-1", "--format=%B"]).contains("Signed-off-by:"));
+
+    // Verify real index & working tree oracle after reconciliation
+    let status = features::status::read(repo_id.clone(), &root)
+        .await
+        .unwrap();
+    let by_path: std::collections::HashMap<_, _> =
+        status.files.iter().map(|f| (f.path.as_str(), f)).collect();
+
+    // A, B, U, partial_wt, del_wt should all be completely clean!
+    assert!(
+        !by_path.contains_key("a.txt"),
+        "a.txt should be clean: {by_path:?}"
+    );
+    assert!(
+        !by_path.contains_key("b.txt"),
+        "b.txt should be clean: {by_path:?}"
+    );
+    assert!(
+        !by_path.contains_key(unicode_path),
+        "unicode file should be clean"
+    );
+    assert!(
+        !by_path.contains_key("partial_wt.txt"),
+        "partial_wt.txt should be clean"
+    );
+    assert!(
+        !by_path.contains_key("del_wt.txt"),
+        "del_wt.txt should be clean"
+    );
+
+    // C must STILL be staged with its exact staged content!
+    let c_entry = by_path.get("c.txt").expect("c.txt must remain staged");
+    assert!(c_entry
+        .categories
+        .contains(&crate::domain::status::ChangeCategory::Staged));
+    assert_eq!(git_output(&root, &["show", ":c.txt"]), "c-staged\n");
+
+    // D must STILL be unstaged with its exact working tree content!
+    let d_entry = by_path.get("d.txt").expect("d.txt must remain unstaged");
+    assert!(d_entry
+        .categories
+        .contains(&crate::domain::status::ChangeCategory::Unstaged));
+    assert!(!d_entry
+        .categories
+        .contains(&crate::domain::status::ChangeCategory::Staged));
+    assert_eq!(
+        std::fs::read_to_string(root.join("d.txt")).unwrap(),
+        "d-worktree\n"
+    );
+
+    // partial_idx.txt must remain unstaged with p1-worktree on disk and p1-staged in index/HEAD!
+    let p1_entry = by_path
+        .get("partial_idx.txt")
+        .expect("partial_idx.txt must retain unstaged diff");
+    assert!(p1_entry
+        .categories
+        .contains(&crate::domain::status::ChangeCategory::Unstaged));
+    assert!(!p1_entry
+        .categories
+        .contains(&crate::domain::status::ChangeCategory::Staged));
+    assert_eq!(
+        std::fs::read_to_string(root.join("partial_idx.txt")).unwrap(),
+        "p1-worktree\n"
+    );
+
+    // Message-only amend with empty files array succeeds and preserves C staged!
+    let amend_payload = serde_json::json!({
+        "message": "feat: amended selective commit",
+        "amend": true,
+        "intent": {
+            "mode": "selection",
+            "requestId": "req-amend-1",
+            "files": []
+        }
+    });
+    let amend_resp = app
+        .clone()
+        .oneshot(json_request(
+            Method::POST,
+            &format!("/api/v1/repositories/{repo_id}/commits"),
+            &amend_payload.to_string(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(amend_resp.status(), StatusCode::ACCEPTED);
+    let amend_task = json_body(amend_resp).await;
+    let amend_done = wait_for_task(&app, amend_task["taskId"].as_str().unwrap()).await;
+    assert_eq!(amend_done["status"], "succeeded", "{amend_done}");
+    assert_eq!(
+        git_output(&root, &["log", "-1", "--format=%s"]).trim(),
+        "feat: amended selective commit"
+    );
+    assert_eq!(git_output(&root, &["show", ":c.txt"]), "c-staged\n");
+}
+
+#[tokio::test]
+async fn selection_commit_unborn_head_hunks_and_hook_failure_preserve_index() {
+    let (_temp, root, app, repo_id) = init_selection_commit_repo().await;
+    std::fs::write(root.join("unborn.txt"), "hello unborn\n").unwrap();
+    std::fs::write(root.join("kept_untracked.txt"), "keep me\n").unwrap();
+
+    // 1. Unborn HEAD commit directly from workingTree (no manual stage)
+    let unborn_payload = serde_json::json!({
+        "message": "initial commit",
+        "intent": {
+            "mode": "selection",
+            "expectedHead": null,
+            "requestId": "req-unborn-1",
+            "files": [{ "path": "unborn.txt", "source": "workingTree", "kind": "whole" }]
+        }
+    });
+    let resp = app
+        .clone()
+        .oneshot(json_request(
+            Method::POST,
+            &format!("/api/v1/repositories/{repo_id}/commits"),
+            &unborn_payload.to_string(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::ACCEPTED);
+    let task = json_body(resp).await;
+    let done = wait_for_task(&app, task["taskId"].as_str().unwrap()).await;
+    assert_eq!(done["status"], "succeeded", "{done}");
+    assert_eq!(
+        git_output(&root, &["show", "HEAD:unborn.txt"]),
+        "hello unborn\n"
+    );
+    let status = features::status::read(repo_id.clone(), &root)
+        .await
+        .unwrap();
+    assert!(!status.files.iter().any(|f| f.path == "unborn.txt"));
+    assert!(status.files.iter().any(|f| f.path == "kept_untracked.txt"));
+
+    // 2. WorkingTree hunk commit + real index reconciliation
+    std::fs::write(
+        root.join("unborn.txt"),
+        "line1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9\nline10\n",
+    )
+    .unwrap();
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+    };
+    git(&["add", "unborn.txt"]);
+    git(&["commit", "-m", "ten lines"]);
+    std::fs::write(
+        root.join("unborn.txt"),
+        "LINE1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9\nLINE10\n",
+    )
+    .unwrap();
+    let wt_diff = json_body(
+        app.clone()
+            .oneshot(request(
+                &format!("/api/v1/repositories/{repo_id}/diff?path=unborn.txt&scope=workingTree"),
+                Some(WRITE_TOKEN),
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let hunk_payload = serde_json::json!({
+        "message": "commit first hunk only",
+        "intent": {
+            "mode": "selection",
+            "requestId": "req-hunk-1",
+            "files": [{
+                "path": "unborn.txt",
+                "source": "workingTree",
+                "kind": "hunks",
+                "revision": wt_diff["revision"],
+                "selections": [{ "hunkIndex": 0 }]
+            }]
+        }
+    });
+    let resp = app
+        .clone()
+        .oneshot(json_request(
+            Method::POST,
+            &format!("/api/v1/repositories/{repo_id}/commits"),
+            &hunk_payload.to_string(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::ACCEPTED);
+    let task = json_body(resp).await;
+    let done = wait_for_task(&app, task["taskId"].as_str().unwrap()).await;
+    assert_eq!(done["status"], "succeeded", "{done}");
+    let head_content = git_output(&root, &["show", "HEAD:unborn.txt"]);
+    assert!(head_content.starts_with("LINE1\n"));
+    assert!(head_content.ends_with("line10\n"));
+    // Real index matches HEAD; only LINE10 remains unstaged!
+    assert_eq!(git_output(&root, &["show", ":unborn.txt"]), head_content);
+    let status = features::status::read(repo_id.clone(), &root)
+        .await
+        .unwrap();
+    let entry = status
+        .files
+        .iter()
+        .find(|f| f.path == "unborn.txt")
+        .unwrap();
+    assert!(!entry
+        .categories
+        .contains(&crate::domain::status::ChangeCategory::Staged));
+    assert!(entry
+        .categories
+        .contains(&crate::domain::status::ChangeCategory::Unstaged));
+
+    // 3. Stale expectedHead fails without moving HEAD or touching staged files
+    std::fs::write(root.join("staged_keep.txt"), "keep staged\n").unwrap();
+    git(&["add", "staged_keep.txt"]);
+    let head_before = git_output(&root, &["rev-parse", "HEAD"]).trim().to_owned();
+    let stale_payload = serde_json::json!({
+        "message": "should fail stale head",
+        "intent": {
+            "mode": "selection",
+            "expectedHead": "0".repeat(40),
+            "requestId": "req-stale-head",
+            "files": [{ "path": "unborn.txt", "source": "workingTree", "kind": "whole" }]
+        }
+    });
+    let resp = app
+        .clone()
+        .oneshot(json_request(
+            Method::POST,
+            &format!("/api/v1/repositories/{repo_id}/commits"),
+            &stale_payload.to_string(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::ACCEPTED);
+    let task = json_body(resp).await;
+    let failed = wait_for_task(&app, task["taskId"].as_str().unwrap()).await;
+    assert_eq!(failed["status"], "failed");
+    assert_eq!(
+        git_output(&root, &["rev-parse", "HEAD"]).trim(),
+        head_before
+    );
+    assert_eq!(
+        git_output(&root, &["show", ":staged_keep.txt"]),
+        "keep staged\n"
+    );
 }

@@ -4059,7 +4059,7 @@ export interface components {
             signOff?: boolean;
             /** @description Sign the commit using the signing key configured in Git. */
             sign?: boolean;
-            /** @description Optional staged diff selections; when present, only these staged rows are included in the commit. */
+            /** @description Optional legacy staged diff selections; when present, only these staged rows are included in the commit. */
             selections?: {
                 path: string;
                 revision: string;
@@ -4073,6 +4073,43 @@ export interface components {
                     side?: "old" | "new";
                 }[];
             }[];
+            intent?: components["schemas"]["SelectionCommitIntent"];
+        };
+        CommitDiffSelection: {
+            hunkIndex: number;
+            rowIndex?: number;
+            /**
+             * @description With rowIndex, selects only the deleted (old) or added (new) line of a row that has both.
+             * @enum {string}
+             */
+            side?: "old" | "new";
+        };
+        CommitWholeFileIntent: {
+            path: string;
+            /** @enum {string} */
+            source: "index" | "workingTree";
+            /** @enum {string} */
+            kind: "whole";
+            expectedRevision?: string;
+        };
+        CommitHunksFileIntent: {
+            path: string;
+            /** @enum {string} */
+            source: "index" | "workingTree";
+            /** @enum {string} */
+            kind: "hunks";
+            revision: string;
+            selections: components["schemas"]["CommitDiffSelection"][];
+        };
+        CommitFileIntent: components["schemas"]["CommitWholeFileIntent"] | components["schemas"]["CommitHunksFileIntent"];
+        SelectionCommitIntent: {
+            /** @enum {string} */
+            mode: "selection";
+            files: components["schemas"]["CommitFileIntent"][];
+            /** @description Optional expected HEAD commit OID (or null for an unborn branch). */
+            expectedHead?: string | null;
+            /** @description Client-generated idempotency key for deduplicating commit requests. */
+            requestId: string;
         };
         StagingPatchRequest: {
             /** @enum {string} */

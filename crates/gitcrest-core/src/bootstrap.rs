@@ -240,6 +240,7 @@ async fn run_server() -> Result<(), Box<dyn std::error::Error>> {
         clones,
         credentials: credentials::CredentialManager::system(),
         accounts,
+        commit_requests: crate::features::commits::CommitRequestRegistry::default(),
         events: events.clone(),
     };
     // Unfinished pipeline runs are looked at before triggers can start new ones.
