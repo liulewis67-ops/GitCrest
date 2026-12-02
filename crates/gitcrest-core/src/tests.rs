@@ -423,10 +423,13 @@ async fn remote_api_manages_remotes_defaults_and_branch_upstream_without_logging
         .unwrap();
     let body = to_bytes(branches.into_body(), usize::MAX).await.unwrap();
     let branches: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(
-        branches["branches"][0]["upstream"],
-        format!("team/{branch}")
-    );
+    let current_branch = branches["branches"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|candidate| candidate["kind"] == "local" && candidate["isCurrent"] == true)
+        .expect("the current local branch is present");
+    assert_eq!(current_branch["upstream"], format!("team/{branch}"));
 
     let accepted = app
         .clone()

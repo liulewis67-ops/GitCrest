@@ -236,6 +236,7 @@ describe("desktop startup E2E", () => {
       const fullFileDiff = window.locator(".monacoFileDiff");
       await fullFileDiff.locator(".view-lines").first().waitFor({ state: "visible", timeout: 15_000 });
       await window.getByText("Difference 1 of 1").waitFor();
+      await expect.poll(() => fullFileDiff.innerText(), { timeout: 10_000 }).toContain("welcome");
       const fullFileText = await fullFileDiff.innerText();
       expect(fullFileText).toContain("hello");
       expect(fullFileText).toContain("welcome");
