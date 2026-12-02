@@ -172,8 +172,9 @@ describe("desktop startup E2E", () => {
       await execFileAsync("git", ["-C", fixture.path, "add", "src/commit-ai.ts"]);
       await writeFile(resolve(fixture.path, "src/commit-ai.ts"), "export const reviewedTitle = 'unstaged';\n");
       await window.getByRole("button", { name: "Refresh working tree status" }).click();
-      // Staged, then edited again: the Commit panel shows the file as partly staged.
-      await expect.poll(() => window.getByRole("checkbox", { name: "Stage src/commit-ai.ts", exact: true }).evaluate((box) => (box as HTMLInputElement).indeterminate), { timeout: 15_000 }).toBe(true);
+      // Staged, then edited again: the Commit panel shows the file as partly staged and selected.
+      await expect.poll(() => window.getByRole("checkbox", { name: "Select src/commit-ai.ts", exact: true }).isChecked(), { timeout: 15_000 }).toBe(true);
+      await window.locator(".changeTreeRow", { hasText: "commit-ai.ts" }).getByText("partly staged", { exact: true }).waitFor();
       await window.keyboard.press("Control+g");
       const commitAssistant = window.getByRole("region", { name: "AI commit message suggestion" });
       await reviewStagedRequest(commitAssistant);
@@ -463,7 +464,7 @@ describe("desktop startup E2E", () => {
       }, undefined, { timeout: 5000 });
       await stageAllButton.click();
       await expect.poll(async () => (await execFileAsync("git", ["-C", fixture.path, "diff", "--cached", "--name-only", "--", "src/undo-me.ts"])).stdout.trim(), { timeout: 10_000 }).toBe("src/undo-me.ts");
-      await expect.poll(() => window.getByRole("checkbox", { name: "Stage src/undo-me.ts", exact: true }).isChecked(), { timeout: 15_000 }).toBe(true);
+      await expect.poll(() => window.getByRole("checkbox", { name: "Select src/undo-me.ts", exact: true }).isChecked(), { timeout: 15_000 }).toBe(true);
       // Undo is refused while the staging task still counts as running.
       await window.getByRole("button", { name: "Background tasks, 0 active" }).waitFor({ timeout: 10_000 });
       // Successful staging reports through the titlebar; the Tasks dialog stays closed.

@@ -59,7 +59,7 @@ describe("shortcut settings E2E", () => {
       await window.keyboard.press("ArrowDown");
       expect(await rows.nth(1).evaluate((node) => node === document.activeElement)).toBe(true);
       const stagedPath = await rows.nth(1).getAttribute("aria-label");
-      const checkbox = window.getByRole("checkbox", { name: `Stage ${stagedPath!.replace(/^modified /, "")}`, exact: true });
+      const checkbox = window.getByRole("checkbox", { name: `Select ${stagedPath!.replace(/^modified /, "")}`, exact: true });
       await window.keyboard.press("Space");
       await expect.poll(() => checkbox.isChecked(), { timeout: 10_000 }).toBe(true);
       await expect.poll(() => checkbox.isEnabled(), { timeout: 10_000 }).toBe(true);

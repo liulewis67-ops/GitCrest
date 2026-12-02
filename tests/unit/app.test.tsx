@@ -310,10 +310,10 @@ describe("App", () => {
     expect(screen.getByRole("region", { name: "Merge Conflicts" })).toBeDefined();
     expect(screen.getByRole("region", { name: "Ignored Files" })).toBeDefined();
     expect(within(changes).getByText("3 files")).toBeDefined();
-    const readme = within(changes).getByRole("checkbox", { name: "Stage README.md" }) as HTMLInputElement;
-    expect(readme.indeterminate).toBe(true);
-    expect((within(changes).getByRole("checkbox", { name: "Stage src/new-name.ts" }) as HTMLInputElement).checked).toBe(true);
-    expect((within(changes).getByRole("checkbox", { name: "Stage scripts/tool.sh" }) as HTMLInputElement).checked).toBe(false);
+    const readme = within(changes).getByRole("checkbox", { name: "Select README.md" }) as HTMLInputElement;
+    expect(readme.checked).toBe(true);
+    expect((within(changes).getByRole("checkbox", { name: "Select src/new-name.ts" }) as HTMLInputElement).checked).toBe(true);
+    expect((within(changes).getByRole("checkbox", { name: "Select scripts/tool.sh" }) as HTMLInputElement).checked).toBe(false);
     // Ignored files are folded away, and conflicts cannot be staged from a checkbox.
     expect(screen.queryByRole("button", { name: "ignored ignored.log" })).toBeNull();
     expect(within(screen.getByRole("region", { name: "Merge Conflicts" })).queryByRole("checkbox")).toBeNull();
@@ -914,7 +914,12 @@ describe("App", () => {
     expect(request?.[1]?.method).toBe("POST");
     expect(JSON.parse(String(request?.[1]?.body))).toEqual({
       message: "feat: add environment config\n\nLoads local overrides before defaults.", amend: true, signOff: true, sign: false,
-      selections: [{ path: ".env.local", revision: "sha256:staged-fixture", selections: [{ hunkIndex: 0 }] }],
+      intent: {
+        mode: "selection",
+        expectedHead: "abc123",
+        requestId: expect.any(String),
+        files: [{ path: ".env.local", source: "index", kind: "hunks", revision: "sha256:staged-fixture", selections: [{ hunkIndex: 0 }] }],
+      },
     });
     expect(screen.queryByRole("dialog", { name: "Tasks" })).toBeNull();
   });
