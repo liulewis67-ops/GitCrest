@@ -14,7 +14,7 @@ import type { Repositories } from "./use-app-repositories";
 import type { DiffArea } from "./use-app-diff";
 
 export function useAppWork(ctx: Shell & Connection & Repositories & DiffArea) {
-  const { repositoryReadable, activateRepository, activeCommitAction, activeRemotes, activeStatus, amendCommit, apiRef, appendTask, commitMessage, commitSelectionRepoId, commitSelections, commitSummary, connected, diffQuery, diffState, hasConflicts, historyRequests, identityMissing, isRepositoryTabOpen, page, prependTask, refreshRepositoryBranches, refreshRepositoryStatus, refreshTasks, repositories, repositoryCacheLifecycle, repositoryListRefresh, selectedRepository, setCommitSelections, setPushTargetDialogOpen, setRemoteError, setTasksError, setTasksOpen, signCommit, signOffCommit, stagedCount, t, tasks, tasksOpen } = ctx;
+  const { repositoryReadable, activateRepository, activeCommitAction, activeRemotes, activeStatus, amendCommit, apiRef, appendTask, commitMessage, commitSelectionRepoId, commitSelections, commitSummary, connected, diffQuery, diffState, hasConflicts, historyRequests, identityMissing, isRepositoryTabOpen, page, prependTask, refreshRepositoryBranches, refreshRepositoryStatus, refreshTasks, repositories, repositoryCacheLifecycle, repositoryListRefresh, selectedCommitFiles, selectedRepository, setCommitSelections, setPushTargetDialogOpen, setRemoteError, setTasksError, setTasksOpen, signCommit, signOffCommit, t, tasks, tasksOpen } = ctx;
 
   const hasActiveTasks = tasks.some((task) => task.status === "queued" || task.status === "running");
 
@@ -51,8 +51,10 @@ export function useAppWork(ctx: Shell & Connection & Repositories & DiffArea) {
   const commitSubmission = useCommitSubmission({
     getApi: () => apiRef.current,
     repoId: selectedRepository?.repoId,
+    expectedHead: selectedRepository?.head ?? null,
     message: commitMessage,
     selections: commitSelections,
+    fileIntents: selectedCommitFiles,
     amend: amendCommit,
     signOff: signOffCommit,
     sign: signCommit,
@@ -90,7 +92,18 @@ export function useAppWork(ctx: Shell & Connection & Repositories & DiffArea) {
     setTaskError: setTasksError,
   });
 
-  const canCommit = Boolean(selectedRepository && activeStatus && stagedCount > 0 && !hasConflicts && commitSummary.trim() && !identityMissing && connected && !commitBusy && !stagingBusy && !hasActiveRepositoryTask && (!commitSelections.length || commitSelectionRepoId === selectedRepository.repoId));
+  const canCommit = Boolean(
+    selectedRepository
+    && activeStatus
+    && (selectedCommitFiles.length > 0 || (amendCommit && selectedRepository.head))
+    && !hasConflicts
+    && commitSummary.trim()
+    && !identityMissing
+    && connected
+    && !commitBusy
+    && !hasActiveRepositoryTask
+    && (!commitSelections.length || commitSelectionRepoId === selectedRepository.repoId),
+  );
 
   useTaskRefreshLifecycle({
     taskCenterOpen: tasksOpen,

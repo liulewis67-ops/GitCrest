@@ -31,6 +31,7 @@ export const commits = {
   "cw.tConnect": ["Connect to the Git engine to commit", "请先连接 Git 引擎再提交"],
   "cw.tConflicts": ["Resolve conflicts before committing", "提交之前请先解决冲突"],
   "cw.tStage": ["Stage changes before committing", "提交之前请先暂存变更"],
+  "cw.tSelect": ["Select changes before committing", "提交之前请先选择变更"],
   "cw.tMessage": ["Enter a commit message", "请输入提交说明"],
   "cw.tWait": ["Wait for the current repository task", "请等待当前仓库任务完成"],
   "cw.tDanger": ["Commit, then review the force-with-lease target and overwrite scope", "提交后，请检查 force-with-lease 的目标和覆盖范围"],

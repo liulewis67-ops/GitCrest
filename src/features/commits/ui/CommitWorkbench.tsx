@@ -19,6 +19,7 @@ interface CommitWorkbenchProps {
   status: {
     snapshot?: StatusSnapshotResponse;
     stagedCount: number;
+    selectedCount?: number;
     workingCount?: number;
     hasConflicts: boolean;
     sensitiveStagedPaths: string[];
@@ -116,8 +117,15 @@ export function CommitWorkbench({
   const summaryLength = commit.summary.trim().length;
   const summaryTooLong = summaryLength > SUMMARY_SOFT_LIMIT;
   const target = repository?.detached ? t("cmp.titleDetached") : t("cmp.title", { branch: repository?.branch || t("page.unbornBranch") });
-  const stagedLabel = status.stagedCount === 0 ? t("cmp.nothingStaged") : t(status.stagedCount === 1 ? "cmp.stagedOne" : "cmp.stagedMany", { count: status.stagedCount });
-  const disabledReason = !connected ? t("cw.tConnect") : identityMissing ? t("id.blockedReason") : status.hasConflicts ? t("cw.tConflicts") : status.stagedCount === 0 ? t("cw.tStage") : !commit.summary.trim() ? t("cw.tMessage") : hasActiveRepositoryTask ? t("cw.tWait") : undefined;
+  const selectedCount = status.selectedCount ?? status.stagedCount;
+  const selectionLabel = selectedCount === 0
+    ? (status.stagedCount === 0 ? t("cmp.nothingSelected") : t("cmp.selectedAndStaged", { selected: 0, staged: status.stagedCount }))
+    : status.stagedCount > 0 && status.stagedCount !== selectedCount
+      ? t("cmp.selectedAndStaged", { selected: selectedCount, staged: status.stagedCount })
+      : status.stagedCount === selectedCount && status.selectedCount === undefined
+        ? t(status.stagedCount === 1 ? "cmp.stagedOne" : "cmp.stagedMany", { count: status.stagedCount })
+        : t(selectedCount === 1 ? "cmp.selectedOne" : "cmp.selectedMany", { count: selectedCount });
+  const disabledReason = !connected ? t("cw.tConnect") : identityMissing ? t("id.blockedReason") : status.hasConflicts ? t("cw.tConflicts") : (selectedCount === 0 && !(commit.amend && repository?.head)) ? t("cw.tSelect") : !commit.summary.trim() ? t("cw.tMessage") : hasActiveRepositoryTask ? t("cw.tWait") : undefined;
 
   function handleSubmitShortcut(event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>): boolean {
     if (event.nativeEvent.isComposing) return false;
@@ -192,8 +200,8 @@ export function CommitWorkbench({
         {!connected ? <span>{t("cw.tConnect")}</span>
           : hasActiveRepositoryTask ? <span>{t("cw.tWait")}</span>
           : status.hasConflicts ? onResolveConflicts ? <button type="button" className="textButton" onClick={onResolveConflicts}>{t("ux.conflictsNext")}</button> : <span>{t("cw.tConflicts")}</span>
-          : !identityMissing && status.stagedCount === 0 && Boolean(status.workingCount) && onStageAll ? <><span>{t("ux.stageNext")}</span><button type="button" className="textButton" onClick={onStageAll}>{t("ux.stageAll")}</button></>
-          : !identityMissing && status.stagedCount > 0 && !commit.summary.trim() ? <button type="button" className="textButton" onClick={() => document.getElementById("commit-message")?.focus()}>{t("ux.writeSummary")}</button>
+          : !identityMissing && selectedCount === 0 && Boolean(status.workingCount) && onStageAll ? <><span>{t("ux.stageNext")}</span><button type="button" className="textButton" onClick={onStageAll}>{t("ux.stageAll")}</button></>
+          : !identityMissing && selectedCount > 0 && !commit.summary.trim() ? <button type="button" className="textButton" onClick={() => document.getElementById("commit-message")?.focus()}>{t("ux.writeSummary")}</button>
           : null}
       </div>}
       <div className="composerActions">
@@ -209,7 +217,7 @@ export function CommitWorkbench({
         </div>
       </div>
       <div className="composerFooter">
-        <p className="composerStatus"><span title={target}>{target}</span><span className={status.stagedCount === 0 ? "empty" : undefined}>{stagedLabel}</span></p>
+        <p className="composerStatus"><span title={target}>{target}</span><span className={selectedCount === 0 ? "empty" : undefined}>{selectionLabel}</span></p>
           <label className="srOnly" htmlFor="commit-template">{t("cw.template")}</label>
           <SearchableSelect id="commit-template" className="composerTemplate" aria-label={t("cw.template")} value={commit.template} disabled={!repository || !connected || commit.busy} onChange={(event) => onChangeTemplate(event.target.value)}>
             <option value="plain">{t("cw.plain")}</option>

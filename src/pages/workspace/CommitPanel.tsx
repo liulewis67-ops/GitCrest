@@ -1,8 +1,16 @@
 import { ErrorMessage } from "../../shared/ui/ErrorMessage";
 import { type DisplayError } from "../../shared/i18n/api-errors";
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { GitCrestApiClient, RepositoryResponse, StagingRequest, StatusSnapshotResponse, TaskSnapshotResponse } from "../../api/client";
 import type { ChangeTreeFile, ChangeTreeGroup, IgnoreMode } from "../../features/changes";
+import {
+  EMPTY_SELECTION_STATE,
+  getPartialCommitMode,
+  isFileSelectedForCommit,
+  markCommitInteraction,
+  type PartialCommitMode,
+  type RepoCommitSelectionState,
+} from "../../features/commits";
 import { ariaShortcut, displayShortcut, type ShortcutPreferences } from "../../features/settings";
 import { useI18n } from "../../shared/i18n";
 import { ContextMenu, type ContextMenuItem } from "../../shared/ui/ContextMenu";
@@ -79,6 +87,87 @@ export function absoluteFilePath(repositoryPath: string, path: string): string {
   return windows ? `${root}/${path}`.replace(/\//g, "\\") : `${root}/${path}`;
 }
 
+interface CommitFileRowProps {
+  group: ChangeTreeGroup["id"];
+  entry: ChangeTreeFile;
+  checked: boolean;
+  partialMode: PartialCommitMode;
+  selected: boolean;
+  menuOpen: boolean;
+  openScope: DiffScope;
+  onToggleFile: (path: string, defaultSelected: boolean) => void;
+  onOpenFileDiff: (path: string, scope: DiffScope) => void;
+  onContextMenu: (event: MouseEvent<HTMLElement>, group: ChangeTreeGroup["id"], entry: ChangeTreeFile) => void;
+}
+
+const CommitFileRow = memo(function CommitFileRow({
+  group,
+  entry,
+  checked,
+  partialMode,
+  selected,
+  menuOpen,
+  openScope,
+  onToggleFile,
+  onOpenFileDiff,
+  onContextMenu,
+}: CommitFileRowProps) {
+  const { t } = useI18n();
+  const { file, stage } = entry;
+  const slash = file.path.lastIndexOf("/");
+  const checkable = group === "changes" || group === "unversioned";
+  const defaultSelected = stage !== "unstaged";
+  const onToggle = () => onToggleFile(file.path, defaultSelected);
+  const checkboxTitle = stage === "partial"
+    ? partialMode === "workingTree" ? t("cp.partialAll") : t("cp.partial")
+    : t("cp.selectForCommit", { path: file.path });
+
+  return (
+    <li className={`changeTreeRow${selected ? " selected" : ""}${menuOpen ? " menuOpen" : ""}`} onContextMenu={(event) => onContextMenu(event, group, entry)}>
+      {checkable ? <Checkbox
+        checked={checked}
+        label={t("cp.selectFile", { path: file.path })}
+        title={checkboxTitle}
+        onToggle={onToggle}
+      /> : <span className="treeCheckboxSpacer" aria-hidden="true" />}
+      <button
+        className="changeTreeFile"
+        type="button"
+        aria-label={`${file.kind} ${file.path}`}
+        aria-pressed={selected}
+        aria-keyshortcuts={checkable ? "Space Enter" : "Enter"}
+        title={file.originalPath ? `${file.originalPath} → ${file.path}` : t("nav.review", { path: file.path })}
+        onClick={() => onOpenFileDiff(file.path, openScope)}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          const rows = [...(event.currentTarget.closest(".changeTree")?.querySelectorAll<HTMLButtonElement>(".changeTreeFile") ?? [])];
+          const index = rows.indexOf(event.currentTarget);
+          const target = event.key === "ArrowDown" ? rows[Math.min(index + 1, rows.length - 1)]
+            : event.key === "ArrowUp" ? rows[Math.max(0, index - 1)]
+              : event.key === "Home" ? rows[0] : event.key === "End" ? rows[rows.length - 1] : undefined;
+          if (target) {
+            event.preventDefault();
+            event.stopPropagation();
+            target.focus();
+            target.scrollIntoView?.({ block: "nearest" });
+          } else if (event.key === " " && checkable) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!event.repeat) onToggle();
+          }
+        }}
+      >
+        <span className={`statusFileCode status-${file.kind}`} aria-label={file.kind}>{changeCode(file.kind)}</span>
+        <span className={`changeTreeName status-${file.kind}`}>{file.path.slice(slash + 1)}</span>
+        {slash >= 0 && <span className="changeTreeDirectory">{file.path.slice(0, slash)}</span>}
+        {stage === "staged" && <span className="changeTreeTag">{t("cp.stagedTag")}</span>}
+        {stage === "partial" && <span className="changeTreeTag">{partialMode === "workingTree" ? t("cp.partialAllTag") : t("cp.partialTag")}</span>}
+        {file.modeChanged && <span className="modeChangedTag" title={t("nav.modeChanged")}>{t("nav.mode")}</span>}
+      </button>
+    </li>
+  );
+});
+
 interface CommitPanelProps {
   repository: RepositoryResponse;
   api?: GitCrestApiClient;
@@ -89,6 +178,10 @@ interface CommitPanelProps {
   workingCount: number;
   stagedCount: number;
   hasConflicts: boolean;
+  commitSelection?: RepoCommitSelectionState;
+  onToggleCommitFile?: (path: string, defaultSelected: boolean) => void;
+  onToggleCommitGroup?: (entries: ReadonlyArray<{ path: string; defaultSelected: boolean }>) => void;
+  onSetPartialCommitMode?: (path: string, mode: PartialCommitMode) => void;
   stagingBusy: boolean;
   hasActiveStagingTask: boolean;
   selectedFilePath?: string;
@@ -131,11 +224,13 @@ interface CommitPanelProps {
 
 /**
  * The Commit tool window of the Changes view: tracked changes and unversioned files in one
- * tree, a checkbox per file that stages or unstages it, and the commit form underneath.
+ * tree, a local checkbox per file selecting what to include in the commit, explicit staging
+ * controls in the toolbar and context menu, and the commit form underneath.
  * The other tabs hold saved shelves and Git stashes.
  */
 export function CommitPanel({
   repository, api, status, statusError, statusLoading, tree, workingCount, stagedCount, hasConflicts,
+  commitSelection, onToggleCommitFile, onToggleCommitGroup, onSetPartialCommitMode,
   stagingBusy, hasActiveStagingTask, selectedFilePath, selectedFileScope, connected, hasActiveRepositoryTask,
   shortcuts, isMacPlatform, tab, historyRefreshKey, shelfComposerRequest, shelfComposerPreselect, shelfComposerAfterSwitch, composer,
   onTabChange, onStageChanges, onRefreshStatus, onOpenFileDiff, onOpenStashFile, onStashTaskSubmitted, onOpenDiffWindow, onShelveFiles, onRollbackFile, onShowFileHistory, onOpenInEditor, onIgnorePath, onRevealFile, onShelve, onShelfTaskSubmitted, onShelfComposerClosed, onShelfComposerRequestHandled,
@@ -152,36 +247,63 @@ export function CommitPanel({
   const [fileMenu, setFileMenu] = useState<FileMenu>();
   const changeTreeRef = useRef<HTMLDivElement>(null);
   const changeTreeScroll = useRef(0);
-  const [checkedUnversioned, setCheckedUnversioned] = useState<ReadonlySet<string>>(() => new Set());
+  const [localSelection, setLocalSelection] = useState<RepoCommitSelectionState>(EMPTY_SELECTION_STATE);
+  const activeSelection = commitSelection ?? localSelection;
   const unversioned = tree.find((group) => group.id === "unversioned")?.files;
-  const checkedPaths = unversioned?.filter(({ file }) => checkedUnversioned.has(file.path)).map(({ file }) => file.path) ?? [];
+  const checkedUnversionedPaths = unversioned?.filter(({ file }) => isFileSelectedForCommit(file, activeSelection)).map(({ file }) => file.path) ?? [];
   const shelveBlocked = !connected || repository.availability !== "available" || hasActiveRepositoryTask;
 
   useLayoutEffect(() => {
     if (tab === "commit" && changeTreeRef.current) changeTreeRef.current.scrollTop = changeTreeScroll.current;
   }, [tab]);
 
-  useEffect(() => {
-    // Keep the selection during refreshes and failed staging. Drop paths once Git reports them staged or gone.
-    if (!status) return;
-    setCheckedUnversioned((current) => {
-      if (!current.size) return current;
-      const next = new Set(unversioned?.filter(({ file }) => current.has(file.path)).map(({ file }) => file.path));
-      return next.size === current.size ? current : next;
+  const handleToggleCommitFile = useCallback((path: string, defaultSelected: boolean) => {
+    markCommitInteraction("checkbox-toggle", 1);
+    if (onToggleCommitFile) {
+      onToggleCommitFile(path, defaultSelected);
+      return;
+    }
+    setLocalSelection((current) => {
+      const currentlySelected = current.overrides.get(path) ?? defaultSelected;
+      const nextOverrides = new Map(current.overrides);
+      if (!currentlySelected === defaultSelected) nextOverrides.delete(path);
+      else nextOverrides.set(path, !currentlySelected);
+      return { ...current, overrides: nextOverrides };
     });
-  }, [status, unversioned]);
+  }, [onToggleCommitFile]);
 
-  function toggleUnversioned(paths: string[]) {
-    setCheckedUnversioned((current) => {
-      const next = new Set(current);
-      const clear = paths.every((path) => current.has(path));
-      for (const path of paths) {
-        if (clear) next.delete(path);
-        else next.add(path);
+  const handleToggleCommitGroup = useCallback((files: ChangeTreeFile[]) => {
+    const entries = files.map(({ file, stage }) => ({ path: file.path, defaultSelected: stage !== "unstaged" }));
+    markCommitInteraction("group-toggle", entries.length);
+    if (onToggleCommitGroup) {
+      onToggleCommitGroup(entries);
+      return;
+    }
+    setLocalSelection((current) => {
+      const allSelected = entries.every(({ path, defaultSelected }) => (current.overrides.get(path) ?? defaultSelected));
+      const nextOverrides = new Map(current.overrides);
+      for (const { path, defaultSelected } of entries) {
+        if (!allSelected === defaultSelected) nextOverrides.delete(path);
+        else nextOverrides.set(path, !allSelected);
       }
-      return next;
+      return { ...current, overrides: nextOverrides };
     });
-  }
+  }, [onToggleCommitGroup]);
+
+  const handleSetPartialMode = useCallback((path: string, mode: PartialCommitMode) => {
+    if (onSetPartialCommitMode) {
+      onSetPartialCommitMode(path, mode);
+      return;
+    }
+    setLocalSelection((current) => {
+      const nextModes = new Map(current.partialModes);
+      if (mode === "index") nextModes.delete(path);
+      else nextModes.set(path, mode);
+      const nextOverrides = new Map(current.overrides);
+      nextOverrides.set(path, true);
+      return { overrides: nextOverrides, partialModes: nextModes };
+    });
+  }, [onSetPartialCommitMode]);
 
   function addUnversioned(paths: string[]) {
     if (paths.length === 1) onStageChanges("stageFile", paths[0]);
@@ -201,33 +323,21 @@ export function CommitPanel({
     onTabChange(next);
   }
 
-  function toggleFile({ file, stage }: ChangeTreeFile) {
-    onStageChanges(stage === "staged" ? "unstageFile" : "stageFile", file.path);
-  }
-
-  function toggleGroupFiles(files: ChangeTreeFile[]) {
-    if (files.every(({ stage }) => stage === "staged")) {
-      onStageChanges("unstagePaths", files.map(({ file }) => file.path));
-    } else {
-      onStageChanges("stagePaths", files.filter(({ stage }) => stage !== "staged").map(({ file }) => file.path));
-    }
-  }
-
-  function openFileMenu(event: MouseEvent<HTMLElement>, group: ChangeTreeGroup["id"], entry: ChangeTreeFile) {
+  const openFileMenu = useCallback((event: MouseEvent<HTMLElement>, group: ChangeTreeGroup["id"], entry: ChangeTreeFile) => {
     event.preventDefault();
     const anchor = event.currentTarget.querySelector<HTMLElement>(".changeTreeFile") ?? event.currentTarget;
     // The context-menu key reports no pointer position, so the menu then opens under the row.
     const fromKeyboard = event.clientX === 0 && event.clientY === 0;
     const rect = anchor.getBoundingClientRect();
     setFileMenu({ group, entry, anchor, x: fromKeyboard ? rect.left + 24 : event.clientX, y: fromKeyboard ? rect.bottom : event.clientY });
-  }
+  }, []);
 
   // Streamlined from IntelliJ's VCS menu to the everyday actions: review, add or stage, shelve, roll back,
   // history, and getting at the file on disk.
   function fileMenuItems({ group, entry }: FileMenu): ContextMenuItem[] {
     const { file, stage, scopes } = entry;
     const tracked = group === "changes";
-    const targetPaths = group === "unversioned" && checkedPaths.includes(file.path) ? checkedPaths : [file.path];
+    const targetPaths = group === "unversioned" && checkedUnversionedPaths.includes(file.path) ? checkedUnversionedPaths : [file.path];
     const items: ContextMenuItem[] = [];
     const add = (item: ContextMenuItem) => items.push(items.length === 0 ? { ...item, separatorBefore: false } : item);
     if (!file.path.endsWith("/")) {
@@ -239,6 +349,14 @@ export function CommitPanel({
     } else if (tracked) {
       add({ id: "stage", label: t("ctx.stage"), icon: <MenuIcon name="add" />, separatorBefore: true, disabled: stagingBlocked || stage === "staged", onSelect: () => onStageChanges("stageFile", file.path) });
       add({ id: "unstage", label: t("ctx.unstage"), icon: <MenuIcon name="remove" />, disabled: stagingBlocked || stage === "unstaged", onSelect: () => onStageChanges("unstageFile", file.path) });
+      if (stage === "partial") {
+        const mode = getPartialCommitMode(file.path, activeSelection);
+        add({
+          id: "partial-commit-mode",
+          label: mode === "workingTree" ? t("ctx.commitStagedOnly") : t("ctx.commitIncludeWorkingTree"),
+          onSelect: () => handleSetPartialMode(file.path, mode === "workingTree" ? "index" : "workingTree"),
+        });
+      }
     }
     if (onShelveFiles && (tracked || group === "unversioned")) {
       const scope: DiffScope = scopes.includes("workingTree") ? "workingTree" : "index";
@@ -275,57 +393,23 @@ export function CommitPanel({
   }
 
   function fileRow(group: ChangeTreeGroup["id"], entry: ChangeTreeFile) {
-    const { file, stage, scopes } = entry;
+    const { file, scopes } = entry;
     const selected = selectedFilePath === file.path;
-    const slash = file.path.lastIndexOf("/");
-    const checkable = group === "changes" || group === "unversioned";
-    const isUnversioned = group === "unversioned";
-    const onToggle = () => isUnversioned ? toggleUnversioned([file.path]) : toggleFile(entry);
     const openScope = selected && selectedFileScope && scopes.includes(selectedFileScope) ? selectedFileScope : scopes[0];
     return (
-      <li className={`changeTreeRow${selected ? " selected" : ""}${fileMenu?.entry.file.path === file.path ? " menuOpen" : ""}`} key={file.path} onContextMenu={(event) => openFileMenu(event, group, entry)}>
-        {checkable ? <Checkbox
-          checked={isUnversioned ? checkedUnversioned.has(file.path) : stage === "staged"}
-          indeterminate={stage === "partial"}
-          disabled={!isUnversioned && stagingBlocked}
-          label={t(isUnversioned ? "cp.selectFile" : "nav.stageFile", { path: file.path })}
-          title={isUnversioned ? t("cp.selectFile", { path: file.path }) : stage === "partial" ? t("cp.partial") : stage === "staged" ? t("nav.unstageThis") : t("nav.stageThis")}
-          onToggle={onToggle}
-        /> : <span className="treeCheckboxSpacer" aria-hidden="true" />}
-        <button
-          className="changeTreeFile"
-          type="button"
-          aria-label={`${file.kind} ${file.path}`}
-          aria-pressed={selected}
-          aria-keyshortcuts={checkable ? "Space Enter" : "Enter"}
-          title={file.originalPath ? `${file.originalPath} → ${file.path}` : t("nav.review", { path: file.path })}
-          onClick={() => onOpenFileDiff(file.path, openScope)}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return;
-            const rows = [...(event.currentTarget.closest(".changeTree")?.querySelectorAll<HTMLButtonElement>(".changeTreeFile") ?? [])];
-            const index = rows.indexOf(event.currentTarget);
-            const target = event.key === "ArrowDown" ? rows[Math.min(index + 1, rows.length - 1)]
-              : event.key === "ArrowUp" ? rows[Math.max(0, index - 1)]
-                : event.key === "Home" ? rows[0] : event.key === "End" ? rows[rows.length - 1] : undefined;
-            if (target) {
-              event.preventDefault();
-              event.stopPropagation();
-              target.focus();
-              target.scrollIntoView?.({ block: "nearest" });
-            } else if (event.key === " " && checkable) {
-              event.preventDefault();
-              event.stopPropagation();
-              if (!event.repeat && (isUnversioned || !stagingBlocked)) onToggle();
-            }
-          }}
-        >
-          <span className={`statusFileCode status-${file.kind}`} aria-label={file.kind}>{changeCode(file.kind)}</span>
-          <span className={`changeTreeName status-${file.kind}`}>{file.path.slice(slash + 1)}</span>
-          {slash >= 0 && <span className="changeTreeDirectory">{file.path.slice(0, slash)}</span>}
-          {stage === "partial" && <span className="changeTreeTag">{t("cp.partialTag")}</span>}
-          {file.modeChanged && <span className="modeChangedTag" title={t("nav.modeChanged")}>{t("nav.mode")}</span>}
-        </button>
-      </li>
+      <CommitFileRow
+        key={file.path}
+        group={group}
+        entry={entry}
+        checked={isFileSelectedForCommit(file, activeSelection)}
+        partialMode={getPartialCommitMode(file.path, activeSelection)}
+        selected={selected}
+        menuOpen={fileMenu?.entry.file.path === file.path}
+        openScope={openScope}
+        onToggleFile={handleToggleCommitFile}
+        onOpenFileDiff={onOpenFileDiff}
+        onContextMenu={openFileMenu}
+      />
     );
   }
 
@@ -335,11 +419,11 @@ export function CommitPanel({
         <div className="commitPanelToolbar" role="toolbar" aria-label={t("cp.toolbar")}>
           <button className="quietButton compact iconButton" type="button" disabled={statusLoading} onClick={() => onRefreshStatus(repository.repoId, true)} aria-keyshortcuts={ariaShortcut(shortcuts.refreshStatus, isMacPlatform)} aria-label={statusLoading ? t("main.refreshingLabel") : t("main.refreshLabel")} title={statusLoading ? t("main.refreshingLabel") : t("main.refreshTitle", { shortcut: displayShortcut(shortcuts.refreshStatus, isMacPlatform) })}><span className={statusLoading ? "spinGlyph" : undefined}><Icon name="refresh" /></span></button>
           <button className="quietButton compact iconButton" type="button"
-            disabled={checkedPaths.length ? stagingBlocked : workingCount === 0 || bulkBlocked}
-            aria-keyshortcuts={checkedPaths.length ? undefined : ariaShortcut(shortcuts.stageAll, isMacPlatform)}
-            aria-label={checkedPaths.length ? t("cp.stageSelected", { count: checkedPaths.length }) : t("nav.stageAll")}
-            title={checkedPaths.length ? t("cp.stageSelected", { count: checkedPaths.length }) : t("nav.stageAllTitle", { shortcut: displayShortcut(shortcuts.stageAll, isMacPlatform) })}
-            onClick={() => checkedPaths.length ? addUnversioned(checkedPaths) : onStageChanges("stageAll")}><Icon name="stageAll" /></button>
+            disabled={checkedUnversionedPaths.length ? stagingBlocked : workingCount === 0 || bulkBlocked}
+            aria-keyshortcuts={checkedUnversionedPaths.length ? undefined : ariaShortcut(shortcuts.stageAll, isMacPlatform)}
+            aria-label={checkedUnversionedPaths.length ? t("cp.stageSelected", { count: checkedUnversionedPaths.length }) : t("nav.stageAll")}
+            title={checkedUnversionedPaths.length ? t("cp.stageSelected", { count: checkedUnversionedPaths.length }) : t("nav.stageAllTitle", { shortcut: displayShortcut(shortcuts.stageAll, isMacPlatform) })}
+            onClick={() => checkedUnversionedPaths.length ? addUnversioned(checkedUnversionedPaths) : onStageChanges("stageAll")}><Icon name="stageAll" /></button>
           <button className="quietButton compact iconButton" type="button" disabled={!status || stagedCount === 0 || bulkBlocked} aria-label={t("nav.unstageAll")} title={t("nav.unstageAll")} onClick={() => onStageChanges("unstageAll")}><Icon name="unstageAll" /></button>
           <button className="quietButton compact iconButton" type="button" disabled={!connected || repository.availability !== "available" || hasActiveRepositoryTask} aria-keyshortcuts={ariaShortcut(shortcuts.shelve, isMacPlatform)} aria-label={t("cp.shelve")} title={t("cp.shelveTitle", { shortcut: displayShortcut(shortcuts.shelve, isMacPlatform) })} onClick={onShelve}><Icon name="shelve" /></button>
           <span className="toolbarDivider" aria-hidden="true" />
@@ -355,9 +439,14 @@ export function CommitPanel({
             const label = t(GROUP_LABEL[group.id]);
             const open = !collapsed.has(group.id);
             const checkable = group.id === "changes" || group.id === "unversioned";
-            const isUnversioned = group.id === "unversioned";
-            const allChecked = isUnversioned ? checkedPaths.length === group.files.length : group.files.every(({ stage }) => stage === "staged");
-            const someChecked = isUnversioned ? checkedPaths.length > 0 : group.files.some(({ stage }) => stage !== "unstaged");
+            let checkedCount = 0;
+            if (checkable) {
+              for (const { file } of group.files) {
+                if (isFileSelectedForCommit(file, activeSelection)) checkedCount += 1;
+              }
+            }
+            const allChecked = checkable && checkedCount === group.files.length;
+            const someChecked = checkable && checkedCount > 0;
             return (
               <section className={`changeTreeGroup group-${group.id}`} key={group.id} aria-label={label}>
                 <div className="changeTreeGroupRow">
@@ -365,9 +454,8 @@ export function CommitPanel({
                   {checkable ? <Checkbox
                     checked={allChecked}
                     indeterminate={someChecked && !allChecked}
-                    disabled={!isUnversioned && stagingBlocked}
-                    label={t(isUnversioned ? "cp.groupSelect" : "cp.groupCheck", { group: label })}
-                    onToggle={() => isUnversioned ? toggleUnversioned(group.files.map(({ file }) => file.path)) : toggleGroupFiles(group.files)}
+                    label={t("cp.groupSelect", { group: label })}
+                    onToggle={() => handleToggleCommitGroup(group.files)}
                   /> : <span className="treeCheckboxSpacer" aria-hidden="true" />}
                   <button className="changeTreeGroupName" type="button" tabIndex={-1} onClick={() => toggleGroup(group.id)}>{label}</button>
                   <span className="changeTreeGroupCount" title={filesLabel(group.files.length)}><span aria-hidden="true">{group.files.length}</span><span className="srOnly">{filesLabel(group.files.length)}</span></span>

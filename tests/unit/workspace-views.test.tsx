@@ -301,53 +301,58 @@ describe("CommitPanel", () => {
     expect(onShelve).toHaveBeenCalledOnce();
   });
 
-  it("lists unversioned files separately and stages or unstages tracked files via their checkboxes", () => {
+  it("lists unversioned files separately and toggles local commit selection via checkboxes without staging", () => {
     const { onStageChanges } = renderPanel();
     expect(screen.getByRole("tab", { name: "Commit" }).getAttribute("aria-selected")).toBe("true");
     const changes = screen.getByRole("region", { name: "Changes" });
     expect(within(changes).getByText("3 files")).toBeDefined();
     expect(within(screen.getByRole("region", { name: "Unversioned Files" })).getByText("1 file")).toBeDefined();
-    fireEvent.click(within(changes).getByRole("checkbox", { name: "Stage src/a.ts" }));
-    expect(onStageChanges).toHaveBeenLastCalledWith("stageFile", "src/a.ts");
-    fireEvent.click(within(changes).getByRole("checkbox", { name: "Stage src/b.ts" }));
-    expect(onStageChanges).toHaveBeenLastCalledWith("stageFile", "src/b.ts");
-    fireEvent.click(within(changes).getByRole("checkbox", { name: "Stage c.ts" }));
-    expect(onStageChanges).toHaveBeenLastCalledWith("unstageFile", "c.ts");
+    const boxA = within(changes).getByRole("checkbox", { name: "Select src/a.ts" }) as HTMLInputElement;
+    const boxB = within(changes).getByRole("checkbox", { name: "Select src/b.ts" }) as HTMLInputElement;
+    const boxC = within(changes).getByRole("checkbox", { name: "Select c.ts" }) as HTMLInputElement;
+    expect(boxA.checked).toBe(false);
+    expect(boxB.checked).toBe(true);
+    expect(boxC.checked).toBe(true);
+    fireEvent.click(boxA);
+    expect(boxA.checked).toBe(true);
+    fireEvent.click(boxB);
+    expect(boxB.checked).toBe(false);
+    fireEvent.click(boxC);
+    expect(boxC.checked).toBe(false);
+    expect(onStageChanges).not.toHaveBeenCalled();
     expect(screen.getByText("composer")).toBeDefined();
   });
 
-  it("moves through file rows with arrows and stages or unstages the focused row with Space", () => {
+  it("moves through file rows with arrows and toggles local selection with Space", () => {
     const { onStageChanges } = renderPanel();
     const rows = [...document.querySelectorAll<HTMLButtonElement>(".changeTreeFile")];
+    const boxB = screen.getByRole("checkbox", { name: "Select src/b.ts" }) as HTMLInputElement;
+    const boxC = screen.getByRole("checkbox", { name: "Select c.ts" }) as HTMLInputElement;
     rows[0].focus();
     fireEvent.keyDown(rows[0], { key: "ArrowDown" });
     expect(document.activeElement).toBe(rows[1]);
     fireEvent.keyDown(rows[1], { key: " " });
-    expect(onStageChanges).toHaveBeenLastCalledWith("stageFile", "src/b.ts");
+    expect(boxB.checked).toBe(false);
     fireEvent.keyDown(rows[1], { key: "ArrowDown" });
     fireEvent.keyDown(rows[2], { key: " " });
-    expect(onStageChanges).toHaveBeenLastCalledWith("unstageFile", "c.ts");
+    expect(boxC.checked).toBe(false);
     fireEvent.keyDown(rows[2], { key: "End" });
     expect(document.activeElement).toBe(rows[rows.length - 1]);
     fireEvent.keyDown(rows[rows.length - 1], { key: "Home" });
     expect(document.activeElement).toBe(rows[0]);
-    cleanup();
-    const blocked = renderPanel({ stagingBusy: true });
-    fireEvent.keyDown(screen.getByRole("button", { name: "modified src/a.ts" }), { key: " " });
-    expect(blocked.onStageChanges).not.toHaveBeenCalled();
+    expect(onStageChanges).not.toHaveBeenCalled();
   });
 
-  it("stages a whole group in one request, and unstages it once every file is staged", () => {
+  it("selects or deselects a whole group locally in one update without calling staging APIs", () => {
     const { onStageChanges } = renderPanel();
-    const groupBox = screen.getByRole("checkbox", { name: "Stage every file in Changes" }) as HTMLInputElement;
+    const groupBox = screen.getByRole("checkbox", { name: "Select every file in Changes" }) as HTMLInputElement;
     expect(groupBox.indeterminate).toBe(true);
     fireEvent.click(groupBox);
-    expect(onStageChanges).toHaveBeenLastCalledWith("stagePaths", ["src/a.ts", "src/b.ts"]);
-    cleanup();
-    const staged = { ...status, files: status.files.filter((file) => file.path === "c.ts") } as StatusSnapshotResponse;
-    const second = renderPanel({ status: staged, tree: buildChangeTree(staged) });
-    fireEvent.click(screen.getByRole("checkbox", { name: "Stage every file in Changes" }));
-    expect(second.onStageChanges).toHaveBeenLastCalledWith("unstagePaths", ["c.ts"]);
+    expect(groupBox.checked).toBe(true);
+    expect(groupBox.indeterminate).toBe(false);
+    fireEvent.click(groupBox);
+    expect(groupBox.checked).toBe(false);
+    expect(onStageChanges).not.toHaveBeenCalled();
   });
 
   it("opens the diff a file has, and folds groups", () => {

@@ -9,7 +9,7 @@ import { CommitWorkbench } from "./lazy-views";
 import type { AppContext } from "./app-context";
 
 export function ChangesView({ ctx }: { ctx: AppContext }) {
-  const { activeCommitAction, activeStatus, activeStatusError, activeStatusLoading, amendCommit, apiRef, branchSwitchShelfFlow, canCommit, changeTree, changeWorkspaceMode, changesIndex, chooseCommitAction, chooseCommitTemplate, commitActionIsDanger, commitActionLabel, commitActionMenuOpen, commitAssistantOpen, commitBusy, commitDescription, commitMessage, commitPanelTab, commitSelectionRepoId, commitSelections, commitSummary, commitTemplate, composerVisible, connected, diffTarget, gitIdentity, hasActiveRepositoryTask, hasActiveStagingTask, hasConflicts, historyRequests, identityMissing, inspectorSize, isMacPlatform, mode, openStashFile, openDiffWindow, openExternally, openFileDiff, openReviewableFile, prependTask, refreshRepositoryStatus, refreshTasks, renderDiffPanel, requestShelfComposer, revealFile, reviewableFiles, rollbackFile, runCommitAction, selectedDiffFile, selectedFilePath, selectedFileScope, selectedRepository, selectedReviewable, sensitiveStagedPaths, setAmendCommit, setCommitActionMenuOpen, setCommitAssistantOpen, setCommitDescription, setCommitMessage, setCommitPanelTab, setCommitSelections, setCommitSummary, setIgnoreRequest, setShelfComposerRequest, setSidebarWidth, setSignCommit, setSignOffCommit, shelfComposerRequest, shortcuts, showFileHistory, sidebarVisible, sidebarWidth, signCommit, signOffCommit, stageChanges, stagedCount, stagingBusy, t, workingCount } = ctx;
+  const { activeCommitAction, activeStatus, activeStatusError, activeStatusLoading, amendCommit, apiRef, branchSwitchShelfFlow, canCommit, changeTree, changeWorkspaceMode, changesIndex, chooseCommitAction, chooseCommitTemplate, commitActionIsDanger, commitActionLabel, commitActionMenuOpen, commitAssistantOpen, commitBusy, commitDescription, commitFileSelection, commitMessage, commitPanelTab, commitSelectionRepoId, commitSelections, commitSummary, commitTemplate, composerVisible, connected, diffTarget, gitIdentity, hasActiveRepositoryTask, hasActiveStagingTask, hasConflicts, historyRequests, identityMissing, inspectorSize, isMacPlatform, mode, openStashFile, openDiffWindow, openExternally, openFileDiff, openReviewableFile, prependTask, refreshRepositoryStatus, refreshTasks, renderDiffPanel, requestShelfComposer, revealFile, reviewableFiles, rollbackFile, runCommitAction, selectedCommitCount, selectedDiffFile, selectedFilePath, selectedFileScope, selectedRepository, selectedReviewable, sensitiveStagedPaths, setAmendCommit, setCommitActionMenuOpen, setCommitAssistantOpen, setCommitDescription, setCommitMessage, setCommitPanelTab, setCommitSelections, setCommitSummary, setIgnoreRequest, setPartialCommitMode, setShelfComposerRequest, setSidebarWidth, setSignCommit, setSignOffCommit, shelfComposerRequest, shortcuts, showFileHistory, sidebarVisible, sidebarWidth, signCommit, signOffCommit, stageChanges, stagedCount, stagingBusy, t, toggleCommitFile, toggleCommitGroup, workingCount } = ctx;
   return (
     <>
             {selectedRepository && mode === "changes" && <ViewLayout
@@ -25,6 +25,10 @@ export function ChangesView({ ctx }: { ctx: AppContext }) {
                 workingCount={workingCount}
                 stagedCount={stagedCount}
                 hasConflicts={hasConflicts}
+                commitSelection={commitFileSelection}
+                onToggleCommitFile={toggleCommitFile}
+                onToggleCommitGroup={toggleCommitGroup}
+                onSetPartialCommitMode={setPartialCommitMode}
                 stagingBusy={stagingBusy}
                 hasActiveStagingTask={hasActiveStagingTask}
                 selectedFilePath={selectedFilePath}
@@ -41,7 +45,7 @@ export function ChangesView({ ctx }: { ctx: AppContext }) {
                 composer={composerVisible ? <Suspense fallback={null}>
                   <CommitWorkbench
                     repository={selectedRepository}
-                    status={{ snapshot: activeStatus, stagedCount, workingCount, hasConflicts, sensitiveStagedPaths }}
+                    status={{ snapshot: activeStatus, stagedCount, selectedCount: selectedCommitCount, workingCount, hasConflicts, sensitiveStagedPaths }}
                     commit={{ message: commitMessage, summary: commitSummary, description: commitDescription, template: commitTemplate, selections: commitSelections, selectionRepoId: commitSelectionRepoId, activeAction: activeCommitAction, actionLabel: commitActionLabel, actionIsDanger: commitActionIsDanger, actionMenuOpen: commitActionMenuOpen, assistantOpen: commitAssistantOpen, amend: amendCommit, signOff: signOffCommit, sign: signCommit, busy: commitBusy, canCommit }}
                     shortcuts={shortcuts}
                     isMacPlatform={isMacPlatform}

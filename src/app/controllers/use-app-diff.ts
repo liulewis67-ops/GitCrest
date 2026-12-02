@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { getSensitiveStagedPaths, type CommitAction } from "../../features/commits";
+import { getSensitiveCommitPaths, resolveCommitFileIntents, type CommitAction } from "../../features/commits";
 import { buildChangeTree, listReviewableFiles, summarizeRepositoryStatus } from "../../features/changes";
 import { isFullGitObjectId } from "../../features/history";
 import { hasCodeStructureSupport, useDiffViewPreferences, useRepositoryDiffQuery } from "../../features/diff";
@@ -12,7 +12,7 @@ import type { Repositories } from "./use-app-repositories";
 type DiffTarget = { path: string; scope: "workingTree" | "index" | "commit"; commitOid?: string; shelfId?: string };
 
 export function useAppDiff(ctx: Shell & Connection & Repositories) {
-  const { activeStatus, activeTabState, apiRef, commitPanelTab, mode, selectedCommit, selectedRepository } = ctx;
+  const { activeStatus, activeTabState, apiRef, commitFileSelection, commitPanelTab, commitSelections, mode, selectedCommit, selectedRepository } = ctx;
   const [savedFile, setSavedFile] = useState<{ repoId: string; path: string } & (
     { tab: "stash"; commitOid: string; shelfId?: never } |
     { tab: "shelves"; shelfId: string; commitOid?: never }
@@ -119,8 +119,16 @@ export function useAppDiff(ctx: Shell & Connection & Repositories) {
     refreshKey: hunksDocument?.revision,
   });
 
-  const sensitiveStagedPaths = useMemo(() => getSensitiveStagedPaths(activeStatus), [activeStatus]);
-  return { activeCommitAction, selectedFilePath, selectedFileScope, historyFilePath, historyFileOid, selectedDiffFile, diffViewPreferences, updateDiffViewPreferences, stagedCount, hasConflicts, conflictCount, workingCount, changeTree, reviewableFiles, openStashFile, openShelfFile, closeSavedFile, openedSavedFile, diffTarget, diffQuery, diffState, activeDiffKey, structureQuery, sensitiveStagedPaths };
+  const selectedCommitFiles = useMemo(
+    () => resolveCommitFileIntents(activeStatus, commitFileSelection, commitSelections),
+    [activeStatus, commitFileSelection, commitSelections],
+  );
+  const selectedCommitCount = selectedCommitFiles.length;
+  const sensitiveStagedPaths = useMemo(
+    () => getSensitiveCommitPaths(selectedCommitFiles.map((item) => item.path)),
+    [selectedCommitFiles],
+  );
+  return { activeCommitAction, selectedFilePath, selectedFileScope, historyFilePath, historyFileOid, selectedDiffFile, diffViewPreferences, updateDiffViewPreferences, stagedCount, hasConflicts, conflictCount, workingCount, changeTree, reviewableFiles, openStashFile, openShelfFile, closeSavedFile, openedSavedFile, diffTarget, diffQuery, diffState, activeDiffKey, structureQuery, selectedCommitFiles, selectedCommitCount, sensitiveStagedPaths };
 }
 
 export type DiffArea = ReturnType<typeof useAppDiff>;

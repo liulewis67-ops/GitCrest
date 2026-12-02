@@ -3,18 +3,23 @@ import { t } from "../../../shared/i18n";
 import { useRef, useState } from "react";
 import {
   GitCrestApiError,
+  type CommitFileIntent,
   type CommitRequest,
   type GitCrestApiClient,
   type TaskSnapshotResponse,
 } from "../../../api/client";
 import type { CommitAction } from "./commit-action";
 import type { PushTarget } from "../../remotes";
+import { markCommitSubmitStart } from "./commit-perf";
 
 type CommitSelections = NonNullable<CommitRequest["selections"]>;
 type CommitIntent = { action: CommitAction; target?: PushTarget; forceWithLease: boolean };
 
-interface CommitTaskContext {
+export interface CommitTaskContext {
+  repoId: string;
+  requestId: string;
   selections: string;
+  committedPaths: string[];
   message: string;
   intent: CommitIntent;
 }
@@ -22,8 +27,10 @@ interface CommitTaskContext {
 interface CommitSubmissionOptions {
   getApi: () => GitCrestApiClient | undefined;
   repoId?: string;
+  expectedHead?: string | null;
   message: string;
   selections: CommitSelections;
+  fileIntents: CommitFileIntent[];
   amend: boolean;
   signOff: boolean;
   sign: boolean;
@@ -35,11 +42,20 @@ interface CommitSubmissionOptions {
   retryDiff: () => void;
 }
 
+function createCommitRequestId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `commit-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 export function useCommitSubmission({
   getApi,
   repoId,
+  expectedHead,
   message,
   selections,
+  fileIntents,
   amend,
   signOff,
   sign,
@@ -60,19 +76,36 @@ export function useCommitSubmission({
       openPushTargetPicker();
       return;
     }
+    // Freeze submission inputs at click time so edits while waiting never mutate this commit.
+    const frozenRepoId = repoId;
+    const frozenMessage = message;
+    const frozenSelections = JSON.stringify(selections);
+    const frozenFiles = fileIntents.map((item) => ({ ...item }));
+    const frozenPaths = frozenFiles.map((item) => item.path);
+    const requestId = createCommitRequestId();
+
     setBusy(true);
     setTaskError("");
+    markCommitSubmitStart(requestId, frozenFiles.length);
     try {
-      const task = await api.commitRepository(repoId, message, {
+      const task = await api.commitRepository(frozenRepoId, frozenMessage, {
         amend,
         signOff,
         sign,
-        ...(selections.length > 0 ? { selections } : {}),
+        intent: {
+          mode: "selection",
+          files: frozenFiles,
+          expectedHead: expectedHead ?? null,
+          requestId,
+        },
       });
       appendTask(task);
       taskContextsRef.current.set(task.taskId, {
-        selections: JSON.stringify(selections),
-        message,
+        repoId: frozenRepoId,
+        requestId,
+        selections: frozenSelections,
+        committedPaths: frozenPaths,
+        message: frozenMessage,
         intent: {
           action,
           ...(target ? { target } : {}),
@@ -83,7 +116,7 @@ export function useCommitSubmission({
       if (error instanceof GitCrestApiError && error.body.error.code === "RESOURCE_VERSION_STALE") {
         setSelections([]);
         retryDiff();
-        refreshRepositoryStatus(repoId);
+        refreshRepositoryStatus(frozenRepoId);
       }
       setTaskError(describeApiError(error, t("err.commitStart")));
     } finally {

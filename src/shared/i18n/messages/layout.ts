@@ -70,6 +70,10 @@ export const layout = {
   "cmp.titleDetached": ["Commit on detached HEAD", "在游离 HEAD 上提交"],
   "cmp.stagedOne": ["{count} staged file", "{count} 个已暂存文件"],
   "cmp.stagedMany": ["{count} staged files", "{count} 个已暂存文件"],
+  "cmp.selectedOne": ["{count} selected file", "已选 {count} 个文件"],
+  "cmp.selectedMany": ["{count} selected files", "已选 {count} 个文件"],
+  "cmp.selectedAndStaged": ["{selected} selected ({staged} staged)", "已选 {selected} 个（{staged} 个已暂存）"],
+  "cmp.nothingSelected": ["Nothing selected", "尚未选择任何变更"],
   "cmp.nothingStaged": ["Nothing staged yet", "尚未暂存任何内容"],
   "cmp.commitAndPushTitle": ["Commit the staged changes, then choose where to push them", "提交已暂存的变更，然后选择推送目标"],
 
@@ -94,8 +98,12 @@ export const layout = {
   "cp.collapseAll": ["Collapse all", "全部折叠"],
   "cp.shelve": ["Shelve changes", "搁置变更"],
   "cp.shelveTitle": ["Shelve selected changes ({shortcut})", "搁置所选变更（{shortcut}）"],
-  "cp.partial": ["Partly staged: some changes are in the commit, some are not. Check to stage the rest.", "部分暂存：部分变更会被提交，其余不会。勾选以暂存剩余部分。"],
+  "cp.partial": ["Partly staged: committing staged changes only. Use the menu to include all working tree changes.", "部分暂存：默认仅提交已暂存部分。可在菜单中选择包含工作树全部变更。"],
+  "cp.partialAll": ["Partly staged: committing all working tree changes.", "部分暂存：将提交工作树全部变更。"],
   "cp.partialTag": ["partly staged", "部分暂存"],
+  "cp.partialAllTag": ["all changes", "全部变更"],
+  "cp.stagedTag": ["staged", "已暂存"],
+  "cp.selectForCommit": ["Include {path} in commit", "将 {path} 包含在提交中"],
   "cp.diffScopeAria": ["Which part of the file to compare", "要比较文件的哪一部分"],
 
   // Right-click menu on a file in the Commit panel
@@ -106,6 +114,8 @@ export const layout = {
   "ctx.addSelected": ["Add selected files to Git ({count})", "将选中的文件添加到 Git（{count}）"],
   "ctx.stage": ["Stage", "暂存"],
   "ctx.unstage": ["Unstage", "取消暂存"],
+  "ctx.commitIncludeWorkingTree": ["Include all working tree changes in commit", "提交时包含工作树全部变更"],
+  "ctx.commitStagedOnly": ["Commit staged changes only", "仅提交已暂存的变更"],
   "ctx.shelve": ["Shelve Changes…", "搁置变更…"],
   "ctx.shelveTitle": ["Set this file's changes aside in a shelf and restore it to the last commit", "将此文件的变更存入搁置区，并将文件恢复到上次提交的状态"],
   "ctx.rollback": ["Rollback…", "回滚…"],
