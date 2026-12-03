@@ -1,6 +1,6 @@
 import { ErrorMessage } from "../../shared/ui/ErrorMessage";
 import { type DisplayError } from "../../shared/i18n/api-errors";
-import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { GitCrestApiClient, RepositoryResponse, StagingRequest, StatusSnapshotResponse, TaskSnapshotResponse } from "../../api/client";
 import type { ChangeTreeFile, ChangeTreeGroup, IgnoreMode } from "../../features/changes";
 import {
@@ -13,8 +13,13 @@ import {
 } from "../../features/commits";
 import { ariaShortcut, displayShortcut, type ShortcutPreferences } from "../../features/settings";
 import { useI18n } from "../../shared/i18n";
+import { computeVirtualWindow } from "../../shared/lib/virtual-window";
 import { ContextMenu, type ContextMenuItem } from "../../shared/ui/ContextMenu";
 import { InlineHint } from "../../shared/ui/InlineHint";
+
+const VIRTUALIZE_CHANGE_TREE_THRESHOLD = 120;
+const CHANGE_TREE_ROW_HEIGHT = 28;
+const CHANGE_TREE_OVERSCAN = 12;
 
 const ShelfCenter = lazy(() => import("../../features/shelves").then(({ ShelfCenter }) => ({ default: ShelfCenter })));
 const StashList = lazy(() => import("../../features/shelves").then(({ StashList }) => ({ default: StashList })));
@@ -413,6 +418,85 @@ export function CommitPanel({
     );
   }
 
+  const [treeViewport, setTreeViewport] = useState({ top: 0, height: 480 });
+  const treeWindowRef = useRef({ first: 0, height: 480 });
+  const totalOpenFiles = useMemo(
+    () => visibleGroups.reduce((sum, group) => sum + (collapsed.has(group.id) ? 0 : group.files.length), 0),
+    [collapsed, visibleGroups],
+  );
+  const virtualizeTree = totalOpenFiles > VIRTUALIZE_CHANGE_TREE_THRESHOLD;
+
+  useEffect(() => {
+    const node = changeTreeRef.current;
+    if (!node || !virtualizeTree || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      const nextHeight = entry.contentRect.height || 480;
+      if (nextHeight !== treeWindowRef.current.height) {
+        treeWindowRef.current = { ...treeWindowRef.current, height: nextHeight };
+        setTreeViewport((current) => ({ ...current, height: nextHeight }));
+      }
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [virtualizeTree]);
+
+  const virtualTreeRows = useMemo(() => {
+    if (!virtualizeTree) return [];
+    const rows: Array<
+      | { kind: "group"; group: ChangeTreeGroup; open: boolean }
+      | { kind: "file"; groupId: ChangeTreeGroup["id"]; entry: ChangeTreeFile }
+    > = [];
+    for (const group of visibleGroups) {
+      const open = !collapsed.has(group.id);
+      rows.push({ kind: "group", group, open });
+      if (open) {
+        for (const entry of group.files) {
+          rows.push({ kind: "file", groupId: group.id, entry });
+        }
+      }
+    }
+    return rows;
+  }, [collapsed, virtualizeTree, visibleGroups]);
+
+  const virtualTreeWindow = useMemo(
+    () => (virtualizeTree
+      ? computeVirtualWindow({
+        totalCount: virtualTreeRows.length,
+        rowHeight: CHANGE_TREE_ROW_HEIGHT,
+        scrollTop: treeViewport.top,
+        viewportHeight: treeViewport.height,
+        overscan: CHANGE_TREE_OVERSCAN,
+      })
+      : undefined),
+    [treeViewport.height, treeViewport.top, virtualTreeRows.length, virtualizeTree],
+  );
+
+  function renderGroupHeader(group: ChangeTreeGroup, open: boolean) {
+    const label = t(GROUP_LABEL[group.id]);
+    const checkable = group.id === "changes" || group.id === "unversioned";
+    let checkedCount = 0;
+    if (checkable) {
+      for (const { file } of group.files) {
+        if (isFileSelectedForCommit(file, activeSelection)) checkedCount += 1;
+      }
+    }
+    const allChecked = checkable && checkedCount === group.files.length;
+    const someChecked = checkable && checkedCount > 0;
+    return (
+      <div className="changeTreeGroupRow">
+        <button className="treeToggle" type="button" aria-expanded={open} aria-label={open ? t("cp.collapseGroup", { group: label }) : t("cp.expandGroup", { group: label })} onClick={() => toggleGroup(group.id)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4" /></svg></button>
+        {checkable ? <Checkbox
+          checked={allChecked}
+          indeterminate={someChecked && !allChecked}
+          label={t("cp.groupSelect", { group: label })}
+          onToggle={() => handleToggleCommitGroup(group.files)}
+        /> : <span className="treeCheckboxSpacer" aria-hidden="true" />}
+        <button className="changeTreeGroupName" type="button" tabIndex={-1} onClick={() => toggleGroup(group.id)}>{label}</button>
+        <span className="changeTreeGroupCount" title={filesLabel(group.files.length)}><span aria-hidden="true">{group.files.length}</span><span className="srOnly">{filesLabel(group.files.length)}</span></span>
+      </div>
+    );
+  }
+
   const panels = {
     commit: tab === "commit" && <>
         <InlineHint id="changes" label={t("hint.changesTitle")}>{t("hint.changes")}</InlineHint>
@@ -430,36 +514,37 @@ export function CommitPanel({
           <button className="quietButton compact iconButton" type="button" disabled={visibleGroups.length === 0} aria-label={t("cp.expandAll")} title={t("cp.expandAll")} onClick={() => setCollapsed(new Set())}><Icon name="expand" /></button>
           <button className="quietButton compact iconButton" type="button" disabled={visibleGroups.length === 0} aria-label={t("cp.collapseAll")} title={t("cp.collapseAll")} onClick={() => setCollapsed(new Set(tree.map((group) => group.id)))}><Icon name="collapse" /></button>
         </div>
-        <div className="changeTree" ref={changeTreeRef} onScroll={(event) => { changeTreeScroll.current = event.currentTarget.scrollTop; }}>
+        <div className="changeTree" ref={changeTreeRef} onScroll={(event) => {
+          const node = event.currentTarget;
+          changeTreeScroll.current = node.scrollTop;
+          if (!virtualizeTree) return;
+          const height = node.clientHeight || treeWindowRef.current.height || 480;
+          const first = Math.max(0, Math.floor(node.scrollTop / CHANGE_TREE_ROW_HEIGHT) - CHANGE_TREE_OVERSCAN);
+          if (first !== treeWindowRef.current.first || height !== treeWindowRef.current.height) {
+            treeWindowRef.current = { first, height };
+            setTreeViewport({ top: node.scrollTop, height });
+          }
+        }}>
           {!status && statusLoading && <p className="sidebarNotice" role="status">{t("nav.loadingStatus")}</p>}
           {!status && statusError && <div className="statusLoadError" role="alert"><span><ErrorMessage error={statusError} /></span><button type="button" onClick={() => onRefreshStatus(repository.repoId, true)}>{t("nav.retry")}</button></div>}
           {status && statusError && <div className="statusStaleNotice" role="status">{t("nav.staleStatus")}</div>}
           {status && visibleGroups.length === 0 && <p className="sidebarNotice">{t("cp.noChanges")}</p>}
-          {visibleGroups.map((group) => {
+          {virtualizeTree && virtualTreeWindow ? (
+            <div className="changeTreeVirtual" data-virtualized="true">
+              {virtualTreeWindow.topSpacer > 0 && <div aria-hidden="true" style={{ height: virtualTreeWindow.topSpacer }} />}
+              <ul className="changeTreeVirtualList">
+                {virtualTreeRows.slice(virtualTreeWindow.first, virtualTreeWindow.last).map((row) => row.kind === "group"
+                  ? <li key={`group:${row.group.id}`} className={`changeTreeGroup group-${row.group.id}`} role="presentation">{renderGroupHeader(row.group, row.open)}</li>
+                  : fileRow(row.groupId, row.entry))}
+              </ul>
+              {virtualTreeWindow.bottomSpacer > 0 && <div aria-hidden="true" style={{ height: virtualTreeWindow.bottomSpacer }} />}
+            </div>
+          ) : visibleGroups.map((group) => {
             const label = t(GROUP_LABEL[group.id]);
             const open = !collapsed.has(group.id);
-            const checkable = group.id === "changes" || group.id === "unversioned";
-            let checkedCount = 0;
-            if (checkable) {
-              for (const { file } of group.files) {
-                if (isFileSelectedForCommit(file, activeSelection)) checkedCount += 1;
-              }
-            }
-            const allChecked = checkable && checkedCount === group.files.length;
-            const someChecked = checkable && checkedCount > 0;
             return (
               <section className={`changeTreeGroup group-${group.id}`} key={group.id} aria-label={label}>
-                <div className="changeTreeGroupRow">
-                  <button className="treeToggle" type="button" aria-expanded={open} aria-label={open ? t("cp.collapseGroup", { group: label }) : t("cp.expandGroup", { group: label })} onClick={() => toggleGroup(group.id)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4" /></svg></button>
-                  {checkable ? <Checkbox
-                    checked={allChecked}
-                    indeterminate={someChecked && !allChecked}
-                    label={t("cp.groupSelect", { group: label })}
-                    onToggle={() => handleToggleCommitGroup(group.files)}
-                  /> : <span className="treeCheckboxSpacer" aria-hidden="true" />}
-                  <button className="changeTreeGroupName" type="button" tabIndex={-1} onClick={() => toggleGroup(group.id)}>{label}</button>
-                  <span className="changeTreeGroupCount" title={filesLabel(group.files.length)}><span aria-hidden="true">{group.files.length}</span><span className="srOnly">{filesLabel(group.files.length)}</span></span>
-                </div>
+                {renderGroupHeader(group, open)}
                 {open && <ul>{group.files.map((entry) => fileRow(group.id, entry))}</ul>}
               </section>
             );

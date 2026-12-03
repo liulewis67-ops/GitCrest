@@ -2,16 +2,20 @@ import { compareBranchActivity } from "../../shared/lib/branch-order";
 import { Icon as UiIcon } from "../../shared/ui/Icon";
 import { ErrorMessage } from "../../shared/ui/ErrorMessage";
 import { type DisplayError } from "../../shared/i18n/api-errors";
-import { lazy, Suspense, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import type { BranchSnapshotResponse, GitCrestApiClient, RemoteSnapshotResponse, RepositoryResponse, TaskSnapshotResponse } from "../../api/client";
 import { loadRemoteManager } from "../../features/remotes";
 import { BranchRowMenu, BranchSyncBadge, WorktreeList, useBranchMenuItems } from "../../features/branches";
 import { TagList } from "../../features/history";
 import { displayShortcut, type ShortcutPreferences } from "../../features/settings";
 import { useI18n } from "../../shared/i18n";
+import { computeVirtualWindow } from "../../shared/lib/virtual-window";
 import { ContextMenu } from "../../shared/ui/ContextMenu";
 
 const RemoteManager = lazy(() => loadRemoteManager().then(({ RemoteManager }) => ({ default: RemoteManager })));
+const VIRTUALIZE_BRANCH_THRESHOLD = 120;
+const BRANCH_ROW_HEIGHT = 28;
+const BRANCH_OVERSCAN = 12;
 
 type Branch = BranchSnapshotResponse["branches"][number];
 
@@ -93,7 +97,7 @@ interface BranchesSidebarProps {
 }
 
 /** Branch browser for the Branches view: filterable local and remote branches, worktrees, and remotes. */
-export function BranchesSidebar(props: BranchesSidebarProps) {
+export const BranchesSidebar = memo(function BranchesSidebar(props: BranchesSidebarProps) {
   const { t } = useI18n();
   const {
     repository, api, branches, orderedBranches, branchError, branchesLoading, remotes, remoteError, remotesLoading,
@@ -107,19 +111,80 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
   const [branchMenu, setBranchMenu] = useState<BranchMenu>();
   const [localGroupOpen, setLocalGroupOpen] = useState(true);
   const [remoteGroupOpen, setRemoteGroupOpen] = useState(true);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const [scrollViewport, setScrollViewport] = useState({ top: 0, height: 480 });
+  const scrollWindowRef = useRef({ first: 0, height: 480 });
   const hasSnapshot = Boolean(branches && Array.isArray(branches.branches));
   const needle = query.trim().toLowerCase();
   // A remote's symbolic HEAD only points at one of its branches; it is not a branch of its own.
-  const listedBranches = orderedBranches.filter((branch) => !(branch.kind === "remote" && branch.fullName.endsWith("/HEAD"))).sort(compareBranchActivity);
-  const matching = needle ? listedBranches.filter((branch) => branch.fullName.toLowerCase().includes(needle)) : listedBranches;
-  const localBranches = matching.filter((branch) => branch.kind === "local");
-  const remoteBranches = matching.filter((branch) => branch.kind === "remote");
+  const listedBranches = useMemo(
+    () => orderedBranches.filter((branch) => !(branch.kind === "remote" && branch.fullName.endsWith("/HEAD"))).sort(compareBranchActivity),
+    [orderedBranches],
+  );
+  const matching = useMemo(
+    () => (needle ? listedBranches.filter((branch) => branch.fullName.toLowerCase().includes(needle)) : listedBranches),
+    [listedBranches, needle],
+  );
+  const localBranches = useMemo(() => matching.filter((branch) => branch.kind === "local"), [matching]);
+  const remoteBranches = useMemo(() => matching.filter((branch) => branch.kind === "remote"), [matching]);
   const blocked = !connected || repository.availability !== "available" || hasActiveRepositoryTask;
   const branchMenuItems = useBranchMenuItems({ ...props, blocked });
   // A filter shows every match, whatever the groups' fold state.
   const showLocal = localGroupOpen || Boolean(needle);
   const showRemote = remoteGroupOpen || Boolean(needle);
-  const visibleRows = [...(showLocal ? localBranches : []), ...(showRemote ? remoteBranches : [])];
+  const visibleRows = useMemo(
+    () => [...(showLocal ? localBranches : []), ...(showRemote ? remoteBranches : [])],
+    [localBranches, remoteBranches, showLocal, showRemote],
+  );
+  const virtualizeBranches = visibleRows.length > VIRTUALIZE_BRANCH_THRESHOLD;
+
+  useEffect(() => {
+    const node = scrollContainerRef.current;
+    if (!node || !virtualizeBranches || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      const nextHeight = entry.contentRect.height || 480;
+      if (nextHeight !== scrollWindowRef.current.height) {
+        scrollWindowRef.current = { ...scrollWindowRef.current, height: nextHeight };
+        setScrollViewport((current) => ({ ...current, height: nextHeight }));
+      }
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [virtualizeBranches]);
+
+  const virtualBranchItems = useMemo(() => {
+    if (!virtualizeBranches) return [];
+    const items: Array<
+      | { kind: "group"; id: "local" | "remote"; count: number; open: boolean }
+      | { kind: "branch"; branch: Branch }
+    > = [];
+    if (localBranches.length > 0) {
+      items.push({ kind: "group", id: "local", count: localBranches.length, open: showLocal });
+      if (showLocal) {
+        for (const branch of localBranches) items.push({ kind: "branch", branch });
+      }
+    }
+    if (remoteBranches.length > 0) {
+      items.push({ kind: "group", id: "remote", count: remoteBranches.length, open: showRemote });
+      if (showRemote) {
+        for (const branch of remoteBranches) items.push({ kind: "branch", branch });
+      }
+    }
+    return items;
+  }, [localBranches, remoteBranches, showLocal, showRemote, virtualizeBranches]);
+
+  const virtualBranchWindow = useMemo(
+    () => (virtualizeBranches
+      ? computeVirtualWindow({
+        totalCount: virtualBranchItems.length,
+        rowHeight: BRANCH_ROW_HEIGHT,
+        scrollTop: scrollViewport.top,
+        viewportHeight: scrollViewport.height,
+        overscan: BRANCH_OVERSCAN,
+      })
+      : undefined),
+    [scrollViewport.height, scrollViewport.top, virtualBranchItems.length, virtualizeBranches],
+  );
   // One branch takes Tab focus; the arrow keys move between the others.
   const tabStop = visibleRows.find((branch) => branch.fullName === selectedBranch)
     ?? visibleRows.find((branch) => branch.isCurrent) ?? visibleRows[0];
@@ -157,8 +222,28 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
     if (!target) return;
     event.preventDefault();
     onSelectBranch(target);
-    const buttons = event.currentTarget.closest(".branchList")?.querySelectorAll<HTMLButtonElement>("[data-branch-ref]") ?? [];
-    [...buttons].find((button) => button.dataset.branchRef === target.fullName)?.focus();
+    const listRoot = event.currentTarget.closest(".branchList");
+    const focusTarget = () => {
+      const buttons = listRoot?.querySelectorAll<HTMLButtonElement>("[data-branch-ref]") ?? [];
+      [...buttons].find((button) => button.dataset.branchRef === target.fullName)?.focus();
+    };
+    if (virtualizeBranches && scrollContainerRef.current) {
+      const itemIndex = virtualBranchItems.findIndex((item) => item.kind === "branch" && item.branch.fullName === target.fullName);
+      if (itemIndex >= 0) {
+        const node = scrollContainerRef.current;
+        const targetTop = itemIndex * BRANCH_ROW_HEIGHT;
+        if (targetTop < node.scrollTop || targetTop + BRANCH_ROW_HEIGHT > node.scrollTop + node.clientHeight) {
+          node.scrollTop = Math.max(0, targetTop - node.clientHeight / 2);
+          const height = node.clientHeight || scrollWindowRef.current.height || 480;
+          const first = Math.max(0, Math.floor(node.scrollTop / BRANCH_ROW_HEIGHT) - BRANCH_OVERSCAN);
+          scrollWindowRef.current = { first, height };
+          setScrollViewport({ top: node.scrollTop, height });
+        }
+      }
+      requestAnimationFrame(focusTarget);
+    } else {
+      focusTarget();
+    }
   }
 
   // The actions that fit the branch: switching, starting work from it, combining it with the current branch, and
@@ -207,17 +292,44 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
       {hasSnapshot && listedBranches.length > 0 && <div className="sidePanelFilter">
         <input type="search" aria-label={t("bs.filter")} placeholder={t("bs.filterPlaceholder")} value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape" && query) { event.stopPropagation(); setQuery(""); } }} />
       </div>}
-      <div className="sidePanelScroll">
+      <div
+        ref={scrollContainerRef}
+        className="sidePanelScroll"
+        onScroll={(event) => {
+          if (!virtualizeBranches) return;
+          const node = event.currentTarget;
+          const height = node.clientHeight || scrollWindowRef.current.height || 480;
+          const first = Math.max(0, Math.floor(node.scrollTop / BRANCH_ROW_HEIGHT) - BRANCH_OVERSCAN);
+          if (first !== scrollWindowRef.current.first || height !== scrollWindowRef.current.height) {
+            scrollWindowRef.current = { first, height };
+            setScrollViewport({ top: node.scrollTop, height });
+          }
+        }}
+      >
         {branchesLoading && !branches && <p className="sidebarNotice" role="status">{t("nav.loadingBranches")}</p>}
         {branchError && <div className="statusLoadError" role="alert"><span><ErrorMessage error={branchError} /></span><button type="button" onClick={() => onRefreshBranches(repository.repoId)}>{t("nav.retry")}</button></div>}
         {hasSnapshot && listedBranches.length === 0 && <p className="sidebarNotice">{t("nav.noBranches")}</p>}
         {hasSnapshot && needle && matching.length === 0 && <p className="sidebarNotice" role="status">{t("bs.noMatch", { query: query.trim() })}</p>}
-        {hasSnapshot && matching.length > 0 && <ul className="branchList" aria-label={t("nav.branchListAria")}>
-          {localBranches.length > 0 && groupLabel(t("bs.local"), localBranches.length, showLocal, showLocal ? t("bs.hideLocal") : t("bs.showLocal"), () => setLocalGroupOpen((open) => !open))}
-          {showLocal && localBranches.map(branchRow)}
-          {remoteBranches.length > 0 && groupLabel(t("bs.remote"), remoteBranches.length, showRemote, showRemote ? t("bs.hideRemote") : t("bs.showRemote"), () => setRemoteGroupOpen((open) => !open))}
-          {showRemote && remoteBranches.map(branchRow)}
-        </ul>}
+        {hasSnapshot && matching.length > 0 && (
+          virtualizeBranches && virtualBranchWindow ? (
+            <ul className="branchList" aria-label={t("nav.branchListAria")} data-virtualized="true">
+              {virtualBranchWindow.topSpacer > 0 && <li aria-hidden="true" role="presentation" style={{ height: virtualBranchWindow.topSpacer }} />}
+              {virtualBranchItems.slice(virtualBranchWindow.first, virtualBranchWindow.last).map((item) => item.kind === "group"
+                ? (item.id === "local"
+                  ? <span key="group:local" style={{ display: "contents" }}>{groupLabel(t("bs.local"), item.count, item.open, item.open ? t("bs.hideLocal") : t("bs.showLocal"), () => setLocalGroupOpen((open) => !open))}</span>
+                  : <span key="group:remote" style={{ display: "contents" }}>{groupLabel(t("bs.remote"), item.count, item.open, item.open ? t("bs.hideRemote") : t("bs.showRemote"), () => setRemoteGroupOpen((open) => !open))}</span>)
+                : branchRow(item.branch))}
+              {virtualBranchWindow.bottomSpacer > 0 && <li aria-hidden="true" role="presentation" style={{ height: virtualBranchWindow.bottomSpacer }} />}
+            </ul>
+          ) : (
+            <ul className="branchList" aria-label={t("nav.branchListAria")}>
+              {localBranches.length > 0 && groupLabel(t("bs.local"), localBranches.length, showLocal, showLocal ? t("bs.hideLocal") : t("bs.showLocal"), () => setLocalGroupOpen((open) => !open))}
+              {showLocal && localBranches.map(branchRow)}
+              {remoteBranches.length > 0 && groupLabel(t("bs.remote"), remoteBranches.length, showRemote, showRemote ? t("bs.hideRemote") : t("bs.showRemote"), () => setRemoteGroupOpen((open) => !open))}
+              {showRemote && remoteBranches.map(branchRow)}
+            </ul>
+          )
+        )}
         {api && onSelectCommit && <TagList api={api} repoId={repository.repoId} refreshKey={historyRefreshKey} selectedOid={selectedCommit} remoteNames={remotes?.remotes.map((remote) => remote.name)} disabled={blocked} onSelectCommit={onSelectCommit} onCreateTag={onCreateTag} onCompare={onCompareRef} onTaskStarted={onTagTaskStarted} />}
         {api && <WorktreeList api={api} repoId={repository.repoId} refreshKey={historyRefreshKey} disabled={!connected || hasActiveRepositoryTask} onOpen={onOpenWorktree} onNewWorktreeFrom={onNewWorktreeFrom} onRemove={onRemoveWorktree} onReveal={onRevealPath} onPruneStarted={onWorktreePruneStarted} />}
         <Suspense fallback={<div className="navEmpty" role="status" aria-live="polite">{t("nav.loadingRemotes")}</div>}><RemoteManager
@@ -249,4 +361,4 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
       />}
     </aside>
   );
-}
+});
