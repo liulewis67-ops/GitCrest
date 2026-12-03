@@ -4,8 +4,9 @@ import { Button } from "../../../shared/ui/Button";
 import { type DisplayError } from "../../../shared/i18n/api-errors";
 import { useI18n } from "../../../shared/i18n";
 import type { DiffDocumentResponse } from "../../../api/client";
-import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { OTHER_STRUCTURE_ID, rowKey, structureSelection, type ReviewStructure, type SideLine } from "../model/code-review-analysis";
+import { buildHunkLogicalLayout, VIRTUALIZE_ROW_THRESHOLD, type LogicalDiffRow } from "../model/diff-layout";
 import { splitInlineDiff } from "../model/inline-diff";
 import { monacoLanguageForPath } from "../model/monaco-language";
 import { exceedsMonacoViewLimits } from "../model/monaco-view-limits";
@@ -15,6 +16,7 @@ import { useCodeReviewAnalysis } from "../model/use-code-review-analysis";
 import { DiffStatusNotice } from "./DiffStatusNotice";
 import { BlameAnnotation, blameGutterLabel, type BlameLookup } from "./BlameAnnotation";
 import { StructureOutline, structureDisplayName, type StructureSelectionControls } from "./StructureOutline";
+import { VirtualDiffRows, type VirtualDiffRowsHandle } from "./VirtualDiffRows";
 
 const MonacoDiffHunk = lazy(() => import("./MonacoDiffHunk").then((module) => ({ default: module.MonacoDiffHunk })));
 
@@ -61,6 +63,7 @@ export function SplitDiff({ document, onStageSelection, onDiscardSelection, onCo
   // What the last structure selection left out or split, shown under its buttons.
   const [selectionNote, setSelectionNote] = useState({ withheld: 0, halves: 0 });
   const hunkRefs = useRef<Array<HTMLElement | null>>([]);
+  const hunkVirtualRefs = useRef<Array<VirtualDiffRowsHandle | null>>([]);
   const rootRef = useRef<HTMLDivElement>(null);
   const activeStructureIndex = useRef(0);
   const readOnly = readOnlyOverride || document.scope === "commit" || document.changeKind === "ignored";
@@ -86,6 +89,15 @@ export function SplitDiff({ document, onStageSelection, onDiscardSelection, onCo
   const navigableHunks = useMemo(() => document.status === "text"
     ? document.hunks.flatMap((hunk, hunkIndex) => hunk.rows.some((row) => row.kind === "change") ? [hunkIndex] : [])
     : [], [document.hunks, document.status]);
+  const hunkLayouts = useMemo(
+    () => document.hunks.map((hunk, hunkIndex) => buildHunkLogicalLayout(document.revision, hunkIndex, hunk, layout)),
+    [document.hunks, document.revision, layout],
+  );
+  const totalLogicalRows = useMemo(
+    () => hunkLayouts.reduce((sum, item) => sum + item.rows.length, 0),
+    [hunkLayouts],
+  );
+  const virtualizeRows = totalLogicalRows > VIRTUALIZE_ROW_THRESHOLD;
   useEffect(() => {
     setSelection([]);
     setCollapsedHunks(new Set());
@@ -93,6 +105,7 @@ export function SplitDiff({ document, onStageSelection, onDiscardSelection, onCo
     setView("split");
     setSelectionNote({ withheld: 0, halves: 0 });
     hunkRefs.current = [];
+    hunkVirtualRefs.current = [];
   }, [document.revision]);
   useEffect(() => {
     setActiveStructureId(null);
@@ -114,8 +127,19 @@ export function SplitDiff({ document, onStageSelection, onDiscardSelection, onCo
     });
     setActiveHunk(hunkIndex);
     requestAnimationFrame(() => {
-      const row = rowIndex === null ? null : rootRef.current?.querySelector(`[data-row="${rowKey(hunkIndex, rowIndex)}"]`);
-      (row ?? hunkRefs.current[hunkIndex])?.scrollIntoView?.({ block: row ? "center" : "nearest" });
+      if (rowIndex !== null) {
+        const existing = rootRef.current?.querySelector(`[data-row="${rowKey(hunkIndex, rowIndex)}"]`);
+        if (existing) {
+          existing.scrollIntoView?.({ block: "center" });
+          return;
+        }
+        const virtualHandle = hunkVirtualRefs.current[hunkIndex];
+        if (virtualHandle) {
+          virtualHandle.scrollToRow(rowIndex);
+          return;
+        }
+      }
+      hunkRefs.current[hunkIndex]?.scrollIntoView?.({ block: "nearest" });
     });
   }, []);
 
@@ -342,106 +366,110 @@ export function SplitDiff({ document, onStageSelection, onDiscardSelection, onCo
               modifiedGutter={monacoGutters?.[hunkIndex]}
             />
           </Suspense>}
-          {!collapsedHunks.has(hunkIndex) && view === "split" && layout === "unified" && hunk.rows.map((row, rowIndex) => {
-            const state = row.kind === "change" ? rowState(selectedKeys, hunkIndex, rowIndex) : "none";
-            const paired = row.kind === "change" && !readOnly && row.oldText !== null && row.newText !== null;
-            if (row.kind === "context") {
-              return <div className="unifiedDiffRow unifiedSelectable" role="group" aria-label={t("sd.contextLine", { line: row.oldLine ?? row.newLine ?? t("sd.unknown"), text: row.oldText ?? row.newText ?? "" })} data-row={rowKey(hunkIndex, rowIndex)} key={`${hunkIndex}:${rowIndex}`}><span className="diffRowSelect" aria-hidden="true" /><span>{row.oldLine ?? ""}</span><span>{row.newLine ?? ""}</span><code>{row.oldText ?? row.newText ?? ""}</code></div>;
-            }
-            // One checkbox per line. A line that is half of a paired row selects only its own side.
-            const lineBox = (side: "old" | "new") => {
-              if (readOnly) return <span className="diffRowSelect" aria-hidden="true" />;
-              const checked = paired ? state === "all" || state === side : state === "all";
-              return <label className="diffRowSelect"><input
-                type="checkbox"
-                aria-label={side === "old" ? t("sd.selectDeletedLineAria", { hunk: hunkIndex + 1, row: rowIndex + 1 }) : t("sd.selectAddedLineAria", { hunk: hunkIndex + 1, row: rowIndex + 1 })}
-                checked={checked}
-                disabled={disabled}
-                onChange={(event) => paired ? toggleSide(hunkIndex, rowIndex, state, side) : setRowSelection(hunkIndex, rowIndex, event.target.checked ? "all" : "none")}
-              /></label>;
-            };
-            const atomIndex = analysis?.rowAtoms.get(rowKey(hunkIndex, rowIndex));
-            const inStructure = atomIndex !== undefined && highlightedAtoms.has(atomIndex);
-            return <Fragment key={`${hunkIndex}:${rowIndex}`}>
-              {row.oldText !== null && row.oldText !== undefined && <div className={`unifiedDiffRow unifiedDiffDeletion unifiedSelectable${inStructure ? " splitDiffRow-structure" : ""}`} role="group" aria-label={t("sd.deletedLine", { line: row.oldLine ?? t("sd.unknown"), text: row.oldText })} data-row={rowKey(hunkIndex, rowIndex)}>{lineBox("old")}<span>{row.oldLine ?? ""}</span><span /><code><span aria-hidden="true">- </span>{row.newText !== null && row.newText !== undefined ? <InlineDiffText text={row.oldText} counterpart={row.newText} /> : row.oldText}</code></div>}
-              {row.newText !== null && row.newText !== undefined && <div className={`unifiedDiffRow unifiedDiffAddition unifiedSelectable${inStructure ? " splitDiffRow-structure" : ""}`} role="group" aria-label={t("sd.addedLine", { line: row.newLine ?? t("sd.unknown"), text: row.newText })} data-row={row.oldText === null || row.oldText === undefined ? rowKey(hunkIndex, rowIndex) : undefined}>{lineBox("new")}<span /><span>{row.newLine ?? ""}</span><code><span aria-hidden="true">+ </span>{row.oldText !== null && row.oldText !== undefined ? <InlineDiffText text={row.newText} counterpart={row.oldText} /> : row.newText}</code></div>}
-            </Fragment>;
-          })}
-          {!collapsedHunks.has(hunkIndex) && view === "split" && layout === "split" && hunk.rows.map((row, rowIndex) => {
-            const state = row.kind === "change" ? rowState(selectedKeys, hunkIndex, rowIndex) : "none";
-            // Only a row with both a deleted and an added line can be selected one side at a time.
-            const paired = row.kind === "change" && !readOnly && row.oldText !== null && row.newText !== null;
-            const atomIndex = row.kind === "change" ? analysis?.rowAtoms.get(rowKey(hunkIndex, rowIndex)) : undefined;
-            const atom = atomIndex === undefined ? undefined : analysis?.atoms[atomIndex];
-            const inStructure = atomIndex !== undefined && highlightedAtoms.has(atomIndex);
-            const sharedWith = atom && atom.owners.length > 1 && inStructure
-              ? atom.owners.filter((owner) => owner !== activeStructureId).map((owner) => {
-                const structure = structuresById.get(owner);
-                return structure ? structureDisplayName(structure, t) : t("cr.other");
-              }).join(", ")
-              : "";
-            return (
-            <div
-              className={`splitDiffRow splitDiffRow-${row.kind}${blame ? " withBlame" : ""}${inStructure ? " splitDiffRow-structure" : ""}${sharedWith ? " splitDiffRow-shared" : ""}${atom?.debug ? " splitDiffRow-debug" : ""}`}
-              role="group"
-              aria-label={row.kind === "change" ? t("sd.changedLines") : t("sd.contextLines")}
-              title={sharedWith ? t("cr.sharedRowTitle", { names: sharedWith }) : atom?.debug ? t("cr.debugRowTitle") : undefined}
-              data-row={rowKey(hunkIndex, rowIndex)}
-              key={`${hunkIndex}:${rowIndex}`}
-            >
-              {row.kind === "change" && !readOnly ? <label className="diffRowSelect"><input
-                type="checkbox"
-                aria-label={t("sd.selectRowAria", { hunk: hunkIndex + 1, row: rowIndex + 1 })}
-                checked={state === "all"}
-                ref={(element) => { if (element) element.indeterminate = state === "old" || state === "new"; }}
-                disabled={disabled}
-                onChange={(event) => setRowSelection(hunkIndex, rowIndex, event.target.checked ? "all" : "none")}
-              /></label> : <span className="diffRowSelect" aria-hidden="true" />}
-              <div
-                className="splitDiffCell"
-                role="group"
-                aria-label={row.oldText === null
-                  ? t("sd.noPrevious")
-                  : row.kind === "change"
-                    ? t("sd.deletedLine", { line: row.oldLine ?? t("sd.unknown"), text: row.oldText })
-                    : t("sd.contextLine", { line: row.oldLine ?? t("sd.unknown"), text: row.oldText })}
-              >
-                <span className="splitDiffLineNumber">{paired && <input
-                  className="diffSideSelect"
-                  type="checkbox"
-                  aria-label={t("sd.selectOldSideAria", { line: row.oldLine ?? "" })}
-                  title={t("sd.selectSideTitle")}
-                  checked={state === "all" || state === "old"}
-                  disabled={disabled}
-                  onChange={() => toggleSide(hunkIndex, rowIndex, state, "old")}
-                />}{row.oldLine ?? ""}</span>
-                <code>{row.oldText !== null && row.oldText !== undefined && row.kind === "change" ? <InlineDiffText text={row.oldText} counterpart={row.newText ?? null} /> : row.oldText ?? ""}</code>
-              </div>
-              {blame && <BlameAnnotation line={blame(row.newLine, row.newText)} />}
-              <div
-                className="splitDiffCell"
-                role="group"
-                aria-label={row.newText === null
-                  ? t("sd.noAdded")
-                  : row.kind === "change"
-                    ? t("sd.addedLine", { line: row.newLine ?? t("sd.unknown"), text: row.newText })
-                    : t("sd.contextLine", { line: row.newLine ?? t("sd.unknown"), text: row.newText })}
-              >
-                <span className="splitDiffLineNumber">{paired && <input
-                  className="diffSideSelect"
-                  type="checkbox"
-                  aria-label={t("sd.selectNewSideAria", { line: row.newLine ?? "" })}
-                  title={t("sd.selectSideTitle")}
-                  checked={state === "all" || state === "new"}
-                  disabled={disabled}
-                  onChange={() => toggleSide(hunkIndex, rowIndex, state, "new")}
-                />}{row.newLine ?? ""}</span>
-                <code>{row.newText !== null && row.newText !== undefined && row.kind === "change" ? <InlineDiffText text={row.newText} counterpart={row.oldText ?? null} /> : row.newText ?? ""}</code>
-                {atom?.debug && <span className="debugBadge" aria-label={t("cr.debugRowTitle")}>{t("cr.debugBadge")}</span>}
-              </div>
-            </div>
-            );
-          })}
+          {!collapsedHunks.has(hunkIndex) && view === "split" && <VirtualDiffRows
+            ref={(handle) => { hunkVirtualRefs.current[hunkIndex] = handle; }}
+            layout={hunkLayouts[hunkIndex]}
+            virtualize={virtualizeRows}
+            renderRow={(item: LogicalDiffRow) => {
+              const { row, rowIndex } = item;
+              if (item.kind === "unified-context") {
+                return <div className="unifiedDiffRow unifiedSelectable" role="group" aria-label={t("sd.contextLine", { line: row.oldLine ?? row.newLine ?? t("sd.unknown"), text: row.oldText ?? row.newText ?? "" })} data-row={rowKey(hunkIndex, rowIndex)}><span className="diffRowSelect" aria-hidden="true" /><span>{row.oldLine ?? ""}</span><span>{row.newLine ?? ""}</span><code>{row.oldText ?? row.newText ?? ""}</code></div>;
+              }
+              if (item.kind === "unified-old" || item.kind === "unified-new") {
+                const state = rowState(selectedKeys, hunkIndex, rowIndex);
+                const paired = !readOnly && row.oldText !== null && row.newText !== null;
+                const side = item.kind === "unified-old" ? "old" : "new";
+                const checked = paired ? state === "all" || state === side : state === "all";
+                const lineBox = readOnly
+                  ? <span className="diffRowSelect" aria-hidden="true" />
+                  : <label className="diffRowSelect"><input
+                    type="checkbox"
+                    aria-label={side === "old" ? t("sd.selectDeletedLineAria", { hunk: hunkIndex + 1, row: rowIndex + 1 }) : t("sd.selectAddedLineAria", { hunk: hunkIndex + 1, row: rowIndex + 1 })}
+                    checked={checked}
+                    disabled={disabled}
+                    onChange={(event) => paired ? toggleSide(hunkIndex, rowIndex, state, side) : setRowSelection(hunkIndex, rowIndex, event.target.checked ? "all" : "none")}
+                  /></label>;
+                const atomIndex = analysis?.rowAtoms.get(rowKey(hunkIndex, rowIndex));
+                const inStructure = atomIndex !== undefined && highlightedAtoms.has(atomIndex);
+                if (item.kind === "unified-old") {
+                  return <div className={`unifiedDiffRow unifiedDiffDeletion unifiedSelectable${inStructure ? " splitDiffRow-structure" : ""}`} role="group" aria-label={t("sd.deletedLine", { line: row.oldLine ?? t("sd.unknown"), text: row.oldText ?? "" })} data-row={rowKey(hunkIndex, rowIndex)}>{lineBox}<span>{row.oldLine ?? ""}</span><span /><code><span aria-hidden="true">- </span>{row.newText !== null && row.newText !== undefined ? <InlineDiffText text={row.oldText ?? ""} counterpart={row.newText} /> : row.oldText}</code></div>;
+                }
+                return <div className={`unifiedDiffRow unifiedDiffAddition unifiedSelectable${inStructure ? " splitDiffRow-structure" : ""}`} role="group" aria-label={t("sd.addedLine", { line: row.newLine ?? t("sd.unknown"), text: row.newText ?? "" })} data-row={item.isPrimaryRow ? rowKey(hunkIndex, rowIndex) : undefined}>{lineBox}<span /><span>{row.newLine ?? ""}</span><code><span aria-hidden="true">+ </span>{row.oldText !== null && row.oldText !== undefined ? <InlineDiffText text={row.newText ?? ""} counterpart={row.oldText} /> : row.newText}</code></div>;
+              }
+              const state = row.kind === "change" ? rowState(selectedKeys, hunkIndex, rowIndex) : "none";
+              // Only a row with both a deleted and an added line can be selected one side at a time.
+              const paired = row.kind === "change" && !readOnly && row.oldText !== null && row.newText !== null;
+              const atomIndex = row.kind === "change" ? analysis?.rowAtoms.get(rowKey(hunkIndex, rowIndex)) : undefined;
+              const atom = atomIndex === undefined ? undefined : analysis?.atoms[atomIndex];
+              const inStructure = atomIndex !== undefined && highlightedAtoms.has(atomIndex);
+              const sharedWith = atom && atom.owners.length > 1 && inStructure
+                ? atom.owners.filter((owner) => owner !== activeStructureId).map((owner) => {
+                  const structure = structuresById.get(owner);
+                  return structure ? structureDisplayName(structure, t) : t("cr.other");
+                }).join(", ")
+                : "";
+              return (
+                <div
+                  className={`splitDiffRow splitDiffRow-${row.kind}${blame ? " withBlame" : ""}${inStructure ? " splitDiffRow-structure" : ""}${sharedWith ? " splitDiffRow-shared" : ""}${atom?.debug ? " splitDiffRow-debug" : ""}`}
+                  role="group"
+                  aria-label={row.kind === "change" ? t("sd.changedLines") : t("sd.contextLines")}
+                  title={sharedWith ? t("cr.sharedRowTitle", { names: sharedWith }) : atom?.debug ? t("cr.debugRowTitle") : undefined}
+                  data-row={rowKey(hunkIndex, rowIndex)}
+                >
+                  {row.kind === "change" && !readOnly ? <label className="diffRowSelect"><input
+                    type="checkbox"
+                    aria-label={t("sd.selectRowAria", { hunk: hunkIndex + 1, row: rowIndex + 1 })}
+                    checked={state === "all"}
+                    ref={(element) => { if (element) element.indeterminate = state === "old" || state === "new"; }}
+                    disabled={disabled}
+                    onChange={(event) => setRowSelection(hunkIndex, rowIndex, event.target.checked ? "all" : "none")}
+                  /></label> : <span className="diffRowSelect" aria-hidden="true" />}
+                  <div
+                    className="splitDiffCell"
+                    role="group"
+                    aria-label={row.oldText === null
+                      ? t("sd.noPrevious")
+                      : row.kind === "change"
+                        ? t("sd.deletedLine", { line: row.oldLine ?? t("sd.unknown"), text: row.oldText })
+                        : t("sd.contextLine", { line: row.oldLine ?? t("sd.unknown"), text: row.oldText })}
+                  >
+                    <span className="splitDiffLineNumber">{paired && <input
+                      className="diffSideSelect"
+                      type="checkbox"
+                      aria-label={t("sd.selectOldSideAria", { line: row.oldLine ?? "" })}
+                      title={t("sd.selectSideTitle")}
+                      checked={state === "all" || state === "old"}
+                      disabled={disabled}
+                      onChange={() => toggleSide(hunkIndex, rowIndex, state, "old")}
+                    />}{row.oldLine ?? ""}</span>
+                    <code>{row.oldText !== null && row.oldText !== undefined && row.kind === "change" ? <InlineDiffText text={row.oldText} counterpart={row.newText ?? null} /> : row.oldText ?? ""}</code>
+                  </div>
+                  {blame && <BlameAnnotation line={blame(row.newLine, row.newText)} />}
+                  <div
+                    className="splitDiffCell"
+                    role="group"
+                    aria-label={row.newText === null
+                      ? t("sd.noAdded")
+                      : row.kind === "change"
+                        ? t("sd.addedLine", { line: row.newLine ?? t("sd.unknown"), text: row.newText })
+                        : t("sd.contextLine", { line: row.newLine ?? t("sd.unknown"), text: row.newText })}
+                  >
+                    <span className="splitDiffLineNumber">{paired && <input
+                      className="diffSideSelect"
+                      type="checkbox"
+                      aria-label={t("sd.selectNewSideAria", { line: row.newLine ?? "" })}
+                      title={t("sd.selectSideTitle")}
+                      checked={state === "all" || state === "new"}
+                      disabled={disabled}
+                      onChange={() => toggleSide(hunkIndex, rowIndex, state, "new")}
+                    />}{row.newLine ?? ""}</span>
+                    <code>{row.newText !== null && row.newText !== undefined && row.kind === "change" ? <InlineDiffText text={row.newText} counterpart={row.oldText ?? null} /> : row.newText ?? ""}</code>
+                    {atom?.debug && <span className="debugBadge" aria-label={t("cr.debugRowTitle")}>{t("cr.debugBadge")}</span>}
+                  </div>
+                </div>
+              );
+            }}
+          />}
         </section>
         );
       })}
