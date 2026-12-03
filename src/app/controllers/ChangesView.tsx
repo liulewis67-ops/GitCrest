@@ -2,14 +2,14 @@ import { Icon as UiIcon } from "../../shared/ui/Icon";
 import { ErrorMessage } from "../../shared/ui/ErrorMessage";
 import { Suspense } from "react";
 import { getGitCrestBridge } from "../../api/bridge";
-import { CommitPanel, changeCode } from "../../pages/workspace/CommitPanel";
+import { CommitPanel } from "../../pages/workspace/CommitPanel";
 import { ViewLayout } from "../../pages/workspace/ViewLayout";
 import { SIDEBAR_WIDTH } from "../../features/repositories";
 import { CommitWorkbench } from "./lazy-views";
 import type { AppContext } from "./app-context";
 
 export function ChangesView({ ctx }: { ctx: AppContext }) {
-  const { activeCommitAction, activeStatus, activeStatusError, activeStatusLoading, amendCommit, apiRef, branchSwitchShelfFlow, canCommit, changeTree, changeWorkspaceMode, changesIndex, chooseCommitAction, chooseCommitTemplate, commitActionIsDanger, commitActionLabel, commitActionMenuOpen, commitAssistantOpen, commitBusy, commitDescription, commitFileSelection, commitMessage, commitPanelTab, commitSelectionRepoId, commitSelections, commitSummary, commitTemplate, composerVisible, connected, diffTarget, gitIdentity, hasActiveRepositoryTask, hasActiveStagingTask, hasConflicts, historyRequests, identityMissing, inspectorSize, isMacPlatform, mode, openStashFile, openDiffWindow, openExternally, openFileDiff, openReviewableFile, prependTask, refreshRepositoryStatus, refreshTasks, renderDiffPanel, requestShelfComposer, revealFile, reviewableFiles, rollbackFile, runCommitAction, selectedCommitCount, selectedDiffFile, selectedFilePath, selectedFileScope, selectedRepository, selectedReviewable, sensitiveStagedPaths, setAmendCommit, setCommitActionMenuOpen, setCommitAssistantOpen, setCommitDescription, setCommitMessage, setCommitPanelTab, setCommitSelections, setCommitSummary, setIgnoreRequest, setPartialCommitMode, setShelfComposerRequest, setSidebarWidth, setSignCommit, setSignOffCommit, shelfComposerRequest, shortcuts, showFileHistory, sidebarVisible, sidebarWidth, signCommit, signOffCommit, stageChanges, stagedCount, stagingBusy, t, toggleCommitFile, toggleCommitGroup, workingCount } = ctx;
+  const { activeCommitAction, activeStatus, activeStatusError, activeStatusLoading, amendCommit, apiRef, branchSwitchShelfFlow, canCommit, changeTree, changeWorkspaceMode, changesFileNavigation, changesStatusBadge, chooseCommitAction, chooseCommitTemplate, commitActionIsDanger, commitActionLabel, commitActionMenuOpen, commitAssistantOpen, commitBusy, commitDescription, commitFileSelection, commitMessage, commitPanelTab, commitSelectionRepoId, commitSelections, commitSummary, commitTemplate, composerVisible, connected, diffTarget, gitIdentity, hasActiveRepositoryTask, hasActiveStagingTask, hasConflicts, historyRequests, identityMissing, inspectorSize, isMacPlatform, mode, openStashFile, openDiffWindow, openExternally, openFileDiff, prependTask, refreshRepositoryStatus, refreshTasks, renderDiffPanel, requestShelfComposer, revealFile, reviewableFiles, rollbackFile, runCommitAction, selectedCommitCount, selectedDiffFile, selectedFilePath, selectedFileScope, selectedRepository, selectedReviewable, sensitiveStagedPaths, setAmendCommit, setCommitActionMenuOpen, setCommitAssistantOpen, setCommitDescription, setCommitMessage, setCommitPanelTab, setCommitSelections, setCommitSummary, setIgnoreRequest, setPartialCommitMode, setShelfComposerRequest, setSidebarWidth, setSignCommit, setSignOffCommit, shelfComposerRequest, shortcuts, showFileHistory, sidebarVisible, sidebarWidth, signCommit, signOffCommit, stageChanges, stagedCount, stagingBusy, t, toggleCommitFile, toggleCommitGroup, workingCount } = ctx;
   return (
     <>
             {selectedRepository && mode === "changes" && <ViewLayout
@@ -115,10 +115,10 @@ export function ChangesView({ ctx }: { ctx: AppContext }) {
                   <button className="secondaryButton" type="button" onClick={() => changeWorkspaceMode("history")}>{t("chg.browseHistory")}</button>
                 </div>
                   : diffTarget ? renderDiffPanel(diffTarget, {
-                    status: selectedReviewable ? { code: changeCode(selectedReviewable.kind), kind: selectedReviewable.kind } : undefined,
+                    status: changesStatusBadge,
                     fileMissing: !selectedDiffFile,
                     scopes: selectedReviewable?.scopes,
-                    fileNavigation: changesIndex >= 0 ? { index: changesIndex, total: reviewableFiles.length, onPrevious: () => openReviewableFile(changesIndex - 1), onNext: () => openReviewableFile(changesIndex + 1) } : undefined,
+                    fileNavigation: changesFileNavigation,
                   })
                     : <div className="viewEmpty"><h2>{t("chg.selectFile")}</h2><p>{t("chg.selectFileHint")}</p></div>}
             </ViewLayout>}

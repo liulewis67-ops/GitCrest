@@ -1,8 +1,8 @@
-import { Suspense, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import type { RepositoryResponse } from "../../api/client";
 import { isRepositoryReadFailure, RepositoryRecoveryPanel, RepositoryRemoveDialog } from "../../features/repositories";
 import { getGitCrestBridge, requireGitCrestBridge } from "../../api/bridge";
-import { AppTitlebar } from "../layouts/AppTitlebar";
+import { AppTitlebar, type AppPage } from "../layouts/AppTitlebar";
 import { CommandPalette } from "../layouts/CommandPalette";
 import { WelcomePage } from "../../pages/welcome/WelcomePage";
 import { WorkspacePage } from "../../pages/workspace/WorkspacePage";
@@ -11,6 +11,7 @@ import { isFullGitObjectId } from "../../features/history";
 import { WorktreeSwitcher } from "../../features/branches";
 import { SettingsPage, BranchSwitcherDialog } from "./lazy-views";
 import type { AppContext } from "./app-context";
+import { useStableCallback } from "./app-domains";
 import { AppDialogs } from "./AppDialogs";
 import { ChangesView } from "./ChangesView";
 import { HistoryView } from "./HistoryView";
@@ -21,13 +22,32 @@ export function AppView({ ctx }: { ctx: AppContext }) {
   const [removeCandidate, setRemoveCandidate] = useState<RepositoryResponse>();
   const showCoreHealthLog = getGitCrestBridge()?.showCoreHealthLog;
   const { repositoryReadable, repositoryReadError, repositoryReadErrors } = ctx;
+  const operationTaskToken = useMemo(
+    () => ctx.tasks.filter((task) => task.operation === "operationAction" && task.repoId === ctx.selectedRepository?.repoId).map((task) => `${task.taskId}:${task.status}`).join(","),
+    [ctx.selectedRepository?.repoId, ctx.tasks],
+  );
   // An operation waits between steps with no task running, so ask the core, and again whenever an operation task changes.
   const operationsNeedingAttention = useActiveOperationCount(
     () => ctx.apiRef.current,
     ctx.selectedRepository?.repoId,
-    ctx.tasks.filter((task) => task.operation === "operationAction" && task.repoId === ctx.selectedRepository?.repoId).map((task) => `${task.taskId}:${task.status}`).join(","),
+    operationTaskToken,
   );
   const { activeBranchError, activeBranchesLoading, activeRemotes, activeStatus, apiRef, branchSwitchShelfFlow, branchSwitcher, changeWorkspaceMode, checkForUpdates, cloneSubmission, closeRepositoryTab, closeSettings, commands, conflictCount, connected, connectionState, currentBranch, fetchRepository, fetchAllRemotes, focusMode, forgetRepository, hasActiveRepositoryTask, hasBranchSnapshot, historyRequests, inspectorVisible, installUpdate, isMacPlatform, mode, openError, openPullDialog, openPushDialog, orderedBranches, page, paletteContext, paletteOpen, paletteQuery, pullDisabledReason, pushDisabledReason, repositories, repositoryOpening, restartCore, reviewableFiles, selectedRepository, setCreateBranchAt, setPage, setPaletteOpen, setPaletteQuery, setSettingsView, setShortcuts, setTasksOpen, settingsView, shortcuts, showCommitComposer, sidebarVisible, status, t, tasks, toggleFavorite, toggleInspector, toggleSidebar, updateStatus, version, workspaceSession } = ctx;
+  const activeTaskCount = useMemo(
+    () => tasks.filter((task) => task.status === "queued" || task.status === "running").length,
+    [tasks],
+  );
+  const stableRestartCore = useStableCallback(() => void restartCore());
+  const stableShowCoreHealthLog = useStableCallback(() => { void showCoreHealthLog?.(); });
+  const stableTitlebarPageChange = useStableCallback((nextPage: AppPage) => { setSettingsView(undefined); setPage(nextPage); });
+  const stableTitlebarSelectRepo = useStableCallback((repository: RepositoryResponse) => { setSettingsView(undefined); void repositoryOpening.openRecent(repository); });
+  const stableCloseRepository = useStableCallback(closeRepositoryTab);
+  const stableOpenLocalRepo = useStableCallback(() => void repositoryOpening.chooseAndOpenLocal());
+  const stableCloneRepo = useStableCallback(() => cloneSubmission.openDialog());
+  const stableInitRepo = useStableCallback(() => void repositoryOpening.chooseAndInitializeLocal());
+  const stableOpenPalette = useStableCallback(() => setPaletteOpen(true));
+  const stableOpenTasks = useStableCallback(() => setTasksOpen(true));
+  const stableOpenSettings = useStableCallback(() => setSettingsView((open) => open ? undefined : {}));
   const historyError = selectedRepository ? ctx.historyReadErrors[selectedRepository.repoId] : undefined;
   const showRepositoryRecovery = selectedRepository && (selectedRepository.availability !== "available"
     || isRepositoryReadFailure(ctx.activeStatusError) || (mode === "changes" && isRepositoryReadFailure(historyError)));
@@ -43,21 +63,21 @@ export function AppView({ ctx }: { ctx: AppContext }) {
         connected={connected}
         connecting={connectionState === "connecting"}
         coreUnresponsive={connectionState === "unresponsive"}
-        onRestartCore={() => void restartCore()}
-        onShowCoreHealthLog={showCoreHealthLog ? () => { void showCoreHealthLog(); } : undefined}
-        activeTaskCount={tasks.filter((task) => task.status === "queued" || task.status === "running").length}
+        onRestartCore={stableRestartCore}
+        onShowCoreHealthLog={showCoreHealthLog ? stableShowCoreHealthLog : undefined}
+        activeTaskCount={activeTaskCount}
         operationsNeedingAttention={operationsNeedingAttention}
         isMacPlatform={isMacPlatform}
         openingRepository={repositoryOpening.opening}
-        onPageChange={(nextPage) => { setSettingsView(undefined); setPage(nextPage); }}
-        onSelectRepository={(repository) => { setSettingsView(undefined); void repositoryOpening.openRecent(repository); }}
-        onCloseRepository={closeRepositoryTab}
-        onOpenLocalRepository={() => void repositoryOpening.chooseAndOpenLocal()}
-        onCloneRepository={() => cloneSubmission.openDialog()}
-        onInitializeRepository={() => void repositoryOpening.chooseAndInitializeLocal()}
-        onOpenCommandPalette={() => setPaletteOpen(true)}
-        onOpenTasks={() => setTasksOpen(true)}
-        onOpenSettings={() => setSettingsView((open) => open ? undefined : {})}
+        onPageChange={stableTitlebarPageChange}
+        onSelectRepository={stableTitlebarSelectRepo}
+        onCloseRepository={stableCloseRepository}
+        onOpenLocalRepository={stableOpenLocalRepo}
+        onCloneRepository={stableCloneRepo}
+        onInitializeRepository={stableInitRepo}
+        onOpenCommandPalette={stableOpenPalette}
+        onOpenTasks={stableOpenTasks}
+        onOpenSettings={stableOpenSettings}
       />
 
       <div className="appPageContent" data-settings-background>

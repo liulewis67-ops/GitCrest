@@ -2,7 +2,7 @@ import { Icon as UiIcon } from "../../shared/ui/Icon";
 import { ErrorMessage } from "../../shared/ui/ErrorMessage";
 import { type DisplayError } from "../../shared/i18n/api-errors";
 import { useI18n } from "../../shared/i18n";
-import { lazy, Suspense, useState } from "react";
+import { lazy, memo, Suspense, useCallback, useMemo, useState } from "react";
 import type { DiffDocumentResponse } from "../../api/client";
 import { ariaShortcut, displayShortcut, type ShortcutPreferences } from "../../features/settings";
 import { ImageDiff, isComparableImagePath, LfsPointerNotice, lfsPointerChange, loadFileDiffViewer, loadSplitDiff, type CodeReviewSource, type DiffViewPreferences, type ImageSource, type LfsAvailability } from "../../features/diff";
@@ -49,7 +49,7 @@ interface WorkspaceDiffPanelProps {
 }
 
 /** The diff of one file, with its name, file-to-file navigation and focus mode above it. */
-export function WorkspaceDiffPanel({
+export const WorkspaceDiffPanel = memo(function WorkspaceDiffPanel({
   path,
   scope,
   scopeOptions,
@@ -83,26 +83,50 @@ export function WorkspaceDiffPanel({
   const name = slash < 0 ? path : path.slice(slash + 1);
   const scopeLabel = scope === "commit" ? undefined : scope === "index" ? t("grp.staged") : status?.kind === "ignored" ? t("grp.ignored") : status?.kind === "untracked" ? t("grp.untracked") : t("grp.unstaged");
   const focusShortcut = displayShortcut(shortcuts.focusMode, isMacPlatform);
-  const openWindow = onOpenDiffWindow && (() => onOpenDiffWindow(path, scope, commitOid));
+  const openWindow = useMemo(
+    () => (onOpenDiffWindow ? () => onOpenDiffWindow(path, scope, commitOid) : undefined),
+    [commitOid, onOpenDiffWindow, path, scope],
+  );
   // A structure picked for staging in the full-file view, handed to the line view that opens next.
   const [pendingStructure, setPendingStructure] = useState<{ path: string; id: string } | null>(null);
   const structureState = structureSource && structureSource.state.key === structureSource.activeKey ? structureSource.state : undefined;
-  const codeReview: CodeReviewSource | undefined = structureSource ? {
+  const handleToggleStructureOutline = useCallback(
+    () => onChangeDiffViewPreferences({ structureOutline: !diffViewPreferences.structureOutline }),
+    [diffViewPreferences.structureOutline, onChangeDiffViewPreferences],
+  );
+  const handleInitialStructureHandled = useCallback(() => setPendingStructure(null), []);
+  const handleShowHunks = useCallback(() => onChangeDiffViewPreferences({ layout: "hunks" }), [onChangeDiffViewPreferences]);
+  const handleShowFullFile = useCallback(() => onChangeDiffViewPreferences({ layout: "full" }), [onChangeDiffViewPreferences]);
+  const handleDiscardSelection = useMemo(
+    () => (diffState.document && diffState.document.scope === "workingTree"
+      ? (selections: Selection) => onDiscardSelection(diffState.document!, selections)
+      : undefined),
+    [diffState.document, onDiscardSelection],
+  );
+  const codeReview: CodeReviewSource | undefined = useMemo(() => (structureSource ? {
     fullDocument: structureState?.document,
     loading: !structureState || structureState.loading,
     error: structureState?.error,
     onRefresh: structureSource.retry,
     open: diffViewPreferences.structureOutline,
-    onToggle: () => onChangeDiffViewPreferences({ structureOutline: !diffViewPreferences.structureOutline }),
+    onToggle: handleToggleStructureOutline,
     initialStructureId: pendingStructure?.path === path ? pendingStructure.id : undefined,
-    onInitialStructureHandled: () => setPendingStructure(null),
-  } : undefined;
-  const structure = {
+    onInitialStructureHandled: handleInitialStructureHandled,
+  } : undefined), [
+    diffViewPreferences.structureOutline,
+    handleInitialStructureHandled,
+    handleToggleStructureOutline,
+    path,
+    pendingStructure,
+    structureSource,
+    structureState,
+  ]);
+  const structure = useMemo(() => ({
     onSelectForStaging: (selected: { id: string }) => {
       setPendingStructure({ path, id: selected.id });
       onChangeDiffViewPreferences({ layout: "hunks" });
     },
-  };
+  }), [onChangeDiffViewPreferences, path]);
 
   return (
     <section className="diffPanel" aria-label={t("main.fileDiff")}>
@@ -130,9 +154,9 @@ export function WorkspaceDiffPanel({
         : diffState.error ? <div className="diffSpecialState" role="alert"><p><ErrorMessage error={diffState.error} /></p><button className="secondaryButton" type="button" onClick={onRetryDiff}>{t("main.retryDiff")}</button>{diffViewPreferences.layout === "full" && <button className="secondaryButton" type="button" onClick={() => onChangeDiffViewPreferences({ layout: "hunks" })}>{t("fd.hunks")}</button>}</div>
           : diffState.document && loadImage && diffState.document.status === "binary" && isComparableImagePath(diffState.document.path) ? <ImageDiff key={diffState.document.revision} path={path} source={{ load: loadImage }} />
           : diffState.document && lfsPointerChange(diffState.document) ? <LfsPointerNotice change={lfsPointerChange(diffState.document)!} path={path} loadAvailability={loadLfsAvailability} />
-          : diffState.document && diffViewPreferences.layout === "full" ? <div className="fileDiffViewport"><Suspense fallback={<div className="diffSpecialState" role="status" aria-live="polite">{t("main.loadingDiffViewer")}</div>}><FileDiffViewer document={diffState.document} commitOid={commitOid} preferences={diffViewPreferences} onChangePreferences={onChangeDiffViewPreferences} onShowHunks={() => onChangeDiffViewPreferences({ layout: "hunks" })} onOpenWindow={openWindow} structure={structure} /></Suspense></div>
-            : diffState.document ? <div className="graphViewport"><Suspense fallback={<div className="diffSpecialState" role="status" aria-live="polite">{t("main.loadingDiffViewer")}</div>}><SplitDiff layout={diffViewPreferences.sideBySide ? "split" : "unified"} document={diffState.document} scopeLabel={savedPatch ? t("sh.title") : undefined} onStageSelection={onStageSelection} onDiscardSelection={diffState.document.scope === "workingTree" ? (selections) => onDiscardSelection(diffState.document!, selections) : undefined} onCommitSelection={onCommitSelection} onOpenWindow={openWindow} onShowFullFile={savedPatch ? undefined : () => onChangeDiffViewPreferences({ layout: "full" })} disabled={diffState.document.scope === "commit" || selectionDisabled || diffState.loading} codeReview={codeReview} /></Suspense></div>
+          : diffState.document && diffViewPreferences.layout === "full" ? <div className="fileDiffViewport"><Suspense fallback={<div className="diffSpecialState" role="status" aria-live="polite">{t("main.loadingDiffViewer")}</div>}><FileDiffViewer document={diffState.document} commitOid={commitOid} preferences={diffViewPreferences} onChangePreferences={onChangeDiffViewPreferences} onShowHunks={handleShowHunks} onOpenWindow={openWindow} structure={structure} /></Suspense></div>
+            : diffState.document ? <div className="graphViewport"><Suspense fallback={<div className="diffSpecialState" role="status" aria-live="polite">{t("main.loadingDiffViewer")}</div>}><SplitDiff layout={diffViewPreferences.sideBySide ? "split" : "unified"} document={diffState.document} scopeLabel={savedPatch ? t("sh.title") : undefined} onStageSelection={onStageSelection} onDiscardSelection={handleDiscardSelection} onCommitSelection={onCommitSelection} onOpenWindow={openWindow} onShowFullFile={savedPatch ? undefined : handleShowFullFile} disabled={diffState.document.scope === "commit" || selectionDisabled || diffState.loading} codeReview={codeReview} /></Suspense></div>
               : <div className="diffSpecialState" role="status"><p>{fileMissing ? t("main.fileGone") : t("main.preparingDiff")}</p></div>}
     </section>
   );
-}
+});

@@ -1,6 +1,6 @@
-import { Suspense, type ReactNode } from "react";
+import { Suspense, useMemo, type ReactNode } from "react";
 import type { DisplayError } from "../../shared/i18n/api-errors";
-import { createPaletteCommands } from "../commands/palette-commands";
+import { createPaletteCommands, type CommandPaletteCommand } from "../commands/palette-commands";
 import { CommitInspector } from "../../pages/workspace/CommitInspector";
 import { WorkspaceDiffPanel } from "../../pages/workspace/WorkspaceDiffPanel";
 import { ariaShortcut, resetZoom, THEME_CYCLE, zoomIn, zoomOut } from "../../features/settings";
@@ -10,6 +10,7 @@ import { DETAILS_WIDTH } from "../../features/repositories";
 import { CommitActionsMenu, isFullGitObjectId, type CommitFileNavigation, type CommitWorkflowAction } from "../../features/history";
 import { currentPipelineSource } from "../../features/pipelines";
 import { CommitGraph } from "./lazy-views";
+import { useStableCallback } from "./app-domains";
 
 import type { Shell } from "./use-app-shell";
 import type { Connection } from "./use-app-connection";
@@ -18,10 +19,12 @@ import type { DiffArea } from "./use-app-diff";
 import type { Work } from "./use-app-work";
 import type { Actions } from "./use-app-actions";
 
+const EMPTY_COMMANDS: CommandPaletteCommand[] = [];
+
 export function useAppViewModel(ctx: Shell & Connection & Repositories & DiffArea & Work & Actions) {
   const { repositoryReadable, setHistoryReadErrors, setPipelineRunSource, activeBranches, activeDiffKey, activeStatus, activeStatusLoading, addDiffSelectionToCommit, amendCommit, apiRef, branchSwitcher, canCommit, changeWorkspaceMode, cloneSubmission, closeInspector, closeRepositoryTab, commitBusy, commitChanges, commitDescription, commitMessage, commitSummary, connected, copyCommitSha, detailsWidth, diffQuery, diffState, diffTarget, diffViewPreferences, fetchRepository, focusMode, hasActiveRepositoryTask, hasActiveStagingTask, hasConflicts, historyFileOid, historyFilePath, historyRequests, inspectorOverlay, isMacPlatform, mode, nextTheme, openCommitFileDiff, openDiffWindow, openExternally, openFileDiff, openPullDialog, openPushDialog, openTagEditor, page, refreshRepositoryStatus, rememberGraphScroll, repositoryOpening, requestDiscard, requestShelfComposer, reviewableFiles, selectCommit, selectedCommit, selectedFilePath, selectedRepository, setCommitAssistantOpen, setCommitMessage, setCompareRequest, setCreateBranchAt, setDetailsWidth, setFocusMode, setHistoryBranch, setLocalBranchAction, setPage, setReflogOpen, setSettingsView, setSidebarHidden, setSubmodulesOpen, setWorktreeFrom, shortcuts, shownHistoryBranch, stageChanges, stageSelectedChanges, stagedCount, stagingBusy, structureQuery, t, theme, toggleFocusMode, toggleInspector, toggleSidebar, undoRecentOperation, updateDiffViewPreferences, workflowDialog, workingCount, workspaceSession } = ctx;
 
-  const commands = createPaletteCommands({
+  const commands = ctx.paletteOpen ? createPaletteCommands({
     t,
     shortcuts,
     isMacPlatform,
@@ -101,7 +104,7 @@ export function useAppViewModel(ctx: Shell & Connection & Repositories & DiffAre
       manageRemotes: () => { changeWorkspaceMode("history"); setSidebarHidden("history", false); setFocusMode(false); },
       closeTab: closeRepositoryTab,
     },
-  });
+  }) : EMPTY_COMMANDS;
 
   const composerVisible = isComposerVisible({
     inChangesView: mode === "changes" && !focusMode,
@@ -112,7 +115,10 @@ export function useAppViewModel(ctx: Shell & Connection & Repositories & DiffAre
     amend: amendCommit,
   });
 
-  const currentBranch = activeBranches?.branches?.find((branch) => branch.kind === "local" && branch.isCurrent);
+  const currentBranch = useMemo(
+    () => activeBranches?.branches?.find((branch) => branch.kind === "local" && branch.isCurrent),
+    [activeBranches],
+  );
 
   const workflowDisabledReason = !connected
     ? t("details.connectFirst")
@@ -120,9 +126,15 @@ export function useAppViewModel(ctx: Shell & Connection & Repositories & DiffAre
       ? t("details.repoUnavailable")
       : hasActiveRepositoryTask ? t("details.waitTask") : undefined;
 
-  const inspectorSize = { width: detailsWidth, min: DETAILS_WIDTH.min, max: DETAILS_WIDTH.max, label: t("app.resizeDetails"), onResize: setDetailsWidth };
+  const inspectorSize = useMemo(
+    () => ({ width: detailsWidth, min: DETAILS_WIDTH.min, max: DETAILS_WIDTH.max, label: t("app.resizeDetails"), onResize: setDetailsWidth }),
+    [detailsWidth, setDetailsWidth, t],
+  );
 
-  const changesIndex = reviewableFiles.findIndex((file) => file.path === selectedFilePath);
+  const changesIndex = useMemo(
+    () => reviewableFiles.findIndex((file) => file.path === selectedFilePath),
+    [reviewableFiles, selectedFilePath],
+  );
 
   const selectedReviewable = changesIndex >= 0 ? reviewableFiles[changesIndex] : undefined;
 
@@ -131,15 +143,75 @@ export function useAppViewModel(ctx: Shell & Connection & Repositories & DiffAre
     if (file) openFileDiff(file.path, file.scopes[0]);
   }
 
+  const stableLoadLfsAvailability = useStableCallback(() => apiRef.current!.getGitLfsStatus());
+  const stableLoadImage = useStableCallback((side: "old" | "new") => {
+    const target = diffTarget!;
+    return apiRef.current!.getRepositoryImage(selectedRepository!.repoId, {
+      path: target.path,
+      scope: target.scope,
+      side,
+      ...(target.scope === "commit" && target.commitOid ? { commitOid: target.commitOid } : {}),
+      ...(diffState.document?.originalPath ? { originalPath: diffState.document.originalPath } : {}),
+    });
+  });
+  const stableChangeDiffScope = useStableCallback((scope: "workingTree" | "index") => {
+    if (diffTarget) openFileDiff(diffTarget.path, scope);
+  });
+  const stableToggleFocusMode = useStableCallback(toggleFocusMode);
+  const stableResolveConflicts = useStableCallback(() => {
+    if (selectedRepository) void ctx.openRepositoryConflicts(selectedRepository.repoId);
+  });
+  const stableRetryDiff = useStableCallback(() => diffQuery.retry());
+  const stableRetryStructure = useStableCallback(() => structureQuery.retry());
+  const stableStageSelection = useStableCallback(stageSelectedChanges);
+  const stableDiscardSelection = useStableCallback(requestDiscard);
+  const stableCommitSelection = useStableCallback(addDiffSelectionToCommit);
+  const stableOpenDiffWindow = useStableCallback((path: string, scope: "workingTree" | "index" | "commit", oid?: string) => {
+    void openDiffWindow(path, scope, oid);
+  });
+  const stableOpenPrevReviewable = useStableCallback(() => openReviewableFile(changesIndex - 1));
+  const stableOpenNextReviewable = useStableCallback(() => openReviewableFile(changesIndex + 1));
+
+  const savedPatchDiffPreferences = useMemo(
+    () => ({ ...diffViewPreferences, layout: "hunks" as const }),
+    [diffViewPreferences],
+  );
+  const diffStructureSource = useMemo(
+    () => ({ state: structureQuery.state, activeKey: structureQuery.activeKey, retry: stableRetryStructure }),
+    [stableRetryStructure, structureQuery.activeKey, structureQuery.state],
+  );
+  const changesFileNavigation = useMemo<CommitFileNavigation | undefined>(
+    () => (changesIndex >= 0
+      ? { index: changesIndex, total: reviewableFiles.length, onPrevious: stableOpenPrevReviewable, onNext: stableOpenNextReviewable }
+      : undefined),
+    [changesIndex, reviewableFiles.length, stableOpenNextReviewable, stableOpenPrevReviewable],
+  );
+  const changesStatusBadge = useMemo(
+    () => (selectedReviewable ? { code: selectedReviewable.kind === "modified" ? "M" : selectedReviewable.kind === "added" ? "A" : selectedReviewable.kind === "deleted" ? "D" : selectedReviewable.kind === "renamed" ? "R" : selectedReviewable.kind === "copied" ? "C" : selectedReviewable.kind === "typeChanged" ? "T" : selectedReviewable.kind === "untracked" ? "?" : selectedReviewable.kind === "ignored" ? "!" : "U", kind: selectedReviewable.kind } : undefined),
+    [selectedReviewable],
+  );
+  const changesScopeOptions = useMemo(
+    () => (selectedReviewable && selectedReviewable.scopes.length > 1
+      ? { available: selectedReviewable.scopes, onChange: stableChangeDiffScope }
+      : undefined),
+    [selectedReviewable, stableChangeDiffScope],
+  );
+
   function renderDiffPanel(target: NonNullable<typeof diffTarget>, extra: { status?: { code: string; kind: string }; fileMissing?: boolean; scopes?: Array<"workingTree" | "index">; fileNavigation?: CommitFileNavigation }) {
+    const resolvedStatus = extra.status ?? (target.scope !== "commit" ? changesStatusBadge : undefined);
+    const resolvedScopes = extra.scopes
+      ? (extra.scopes.length > 1 && target.scope !== "commit"
+        ? (extra.scopes === selectedReviewable?.scopes ? changesScopeOptions : { available: extra.scopes, onChange: stableChangeDiffScope })
+        : undefined)
+      : undefined;
     return <WorkspaceDiffPanel
-      loadLfsAvailability={apiRef.current ? () => apiRef.current!.getGitLfsStatus() : undefined}
-      loadImage={!target.shelfId && apiRef.current && selectedRepository ? (side) => apiRef.current!.getRepositoryImage(selectedRepository.repoId, { path: target.path, scope: target.scope, side, ...(target.scope === "commit" && target.commitOid ? { commitOid: target.commitOid } : {}), ...(diffState.document?.originalPath ? { originalPath: diffState.document.originalPath } : {}) }) : undefined}
-      scopeOptions={extra.scopes && extra.scopes.length > 1 && target.scope !== "commit" ? { available: extra.scopes, onChange: (scope) => openFileDiff(target.path, scope) } : undefined}
+      loadLfsAvailability={apiRef.current ? stableLoadLfsAvailability : undefined}
+      loadImage={!target.shelfId && apiRef.current && selectedRepository ? stableLoadImage : undefined}
+      scopeOptions={resolvedScopes}
       path={target.path}
       scope={target.scope}
       commitOid={target.commitOid}
-      status={extra.status}
+      status={resolvedStatus}
       activeDiffKey={activeDiffKey}
       diffState={diffState}
       fileMissing={extra.fileMissing}
@@ -148,17 +220,17 @@ export function useAppViewModel(ctx: Shell & Connection & Repositories & DiffAre
       focusMode={focusMode}
       shortcuts={shortcuts}
       isMacPlatform={isMacPlatform}
-      diffViewPreferences={target.shelfId ? { ...diffViewPreferences, layout: "hunks" } : diffViewPreferences}
+      diffViewPreferences={target.shelfId ? savedPatchDiffPreferences : diffViewPreferences}
       savedPatch={Boolean(target.shelfId)}
       onChangeDiffViewPreferences={updateDiffViewPreferences}
-      onToggleFocusMode={toggleFocusMode}
-      onResolveConflicts={selectedRepository ? () => void ctx.openRepositoryConflicts(selectedRepository.repoId) : undefined}
-      onRetryDiff={diffQuery.retry}
-      structureSource={target.shelfId ? undefined : { state: structureQuery.state, activeKey: structureQuery.activeKey, retry: structureQuery.retry }}
-      onStageSelection={stageSelectedChanges}
-      onDiscardSelection={requestDiscard}
-      onCommitSelection={addDiffSelectionToCommit}
-      onOpenDiffWindow={target.shelfId ? undefined : (path, scope, oid) => void openDiffWindow(path, scope, oid)}
+      onToggleFocusMode={stableToggleFocusMode}
+      onResolveConflicts={selectedRepository ? stableResolveConflicts : undefined}
+      onRetryDiff={stableRetryDiff}
+      structureSource={target.shelfId ? undefined : diffStructureSource}
+      onStageSelection={stableStageSelection}
+      onDiscardSelection={stableDiscardSelection}
+      onCommitSelection={stableCommitSelection}
+      onOpenDiffWindow={target.shelfId ? undefined : stableOpenDiffWindow}
     />;
   }
 
@@ -238,7 +310,7 @@ export function useAppViewModel(ctx: Shell & Connection & Repositories & DiffAre
     : selectedRepository
       ? t("app.ctxWorkspace", { name: getRepositoryDisplayName(selectedRepository.path) })
       : t("app.ctxNoRepo");
-  return { commands, composerVisible, currentBranch, inspectorSize, changesIndex, selectedReviewable, openReviewableFile, renderDiffPanel, renderCommitGraph, renderCommitActions, renderInspector, paletteContext };
+  return { commands, composerVisible, currentBranch, inspectorSize, changesIndex, selectedReviewable, changesFileNavigation, changesStatusBadge, openReviewableFile, renderDiffPanel, renderCommitGraph, renderCommitActions, renderInspector, paletteContext };
 }
 
 export type ViewModel = ReturnType<typeof useAppViewModel>;

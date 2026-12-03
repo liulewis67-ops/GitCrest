@@ -4,7 +4,7 @@ import { Button } from "../../../shared/ui/Button";
 import { type DisplayError } from "../../../shared/i18n/api-errors";
 import { useI18n } from "../../../shared/i18n";
 import type { DiffDocumentResponse } from "../../../api/client";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { OTHER_STRUCTURE_ID, rowKey, structureSelection, type ReviewStructure, type SideLine } from "../model/code-review-analysis";
 import { buildHunkLogicalLayout, VIRTUALIZE_ROW_THRESHOLD, type LogicalDiffRow } from "../model/diff-layout";
 import { splitInlineDiff } from "../model/inline-diff";
@@ -53,7 +53,7 @@ interface SplitDiffProps {
   layout?: "split" | "unified";
 }
 
-export function SplitDiff({ document, onStageSelection, onDiscardSelection, onCommitSelection, disabled, readOnly: readOnlyOverride = false, onOpenWindow, onShowFullFile, scopeLabel, showFileMeta = true, blame, codeReview, layout = "split" }: SplitDiffProps) {
+export const SplitDiff = memo(function SplitDiff({ document, onStageSelection, onDiscardSelection, onCommitSelection, disabled, readOnly: readOnlyOverride = false, onOpenWindow, onShowFullFile, scopeLabel, showFileMeta = true, blame, codeReview, layout = "split" }: SplitDiffProps) {
   const { t } = useI18n();
   const [selection, setSelection] = useState<DiffSelectionItem[]>([]);
   const [collapsedHunks, setCollapsedHunks] = useState<Set<number>>(() => new Set());
@@ -510,7 +510,7 @@ export function SplitDiff({ document, onStageSelection, onDiscardSelection, onCo
       <div className="codeReviewMain">{diff}</div>
     </div>
   );
-}
+});
 
 function InlineDiffText({ text, counterpart }: { text: string; counterpart: string | null }) {
   const segments = splitInlineDiff(text, counterpart);

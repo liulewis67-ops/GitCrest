@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import { useCallback, useRef, type CSSProperties, type ReactNode } from "react";
 import { ResizeSeparator } from "../../shared/ui/ResizeSeparator";
 
 type PanelSize = { width: number; min: number; max: number; label: string; onResize: (width: number) => void };
@@ -17,6 +17,13 @@ export function ViewLayout({ className, sidebar, sidebarSize, inspector, inspect
   inspectorOverlay: boolean;
   children: ReactNode;
 }) {
+  const layoutRef = useRef<HTMLDivElement>(null);
+  const previewSidebar = useCallback((width: number) => {
+    layoutRef.current?.style.setProperty("--view-sidebar-width", `${width}px`);
+  }, []);
+  const previewInspector = useCallback((width: number) => {
+    layoutRef.current?.style.setProperty("--view-inspector-width", `${width}px`);
+  }, []);
   const dockedInspector = Boolean(inspector) && !inspectorOverlay;
   const columns = [
     sidebar ? "var(--view-sidebar-width) 0px" : "",
@@ -29,11 +36,11 @@ export function ViewLayout({ className, sidebar, sidebarSize, inspector, inspect
     gridTemplateColumns: columns,
   } as CSSProperties;
   return (
-    <div className={`viewLayout ${className}`} style={style}>
+    <div ref={layoutRef} className={`viewLayout ${className}`} style={style}>
       {sidebar}
-      {sidebar && <ResizeSeparator orientation="vertical" edge="left" value={sidebarSize.width} min={sidebarSize.min} max={sidebarSize.max} label={sidebarSize.label} onResize={sidebarSize.onResize} />}
+      {sidebar && <ResizeSeparator orientation="vertical" edge="left" value={sidebarSize.width} min={sidebarSize.min} max={sidebarSize.max} label={sidebarSize.label} onPreview={previewSidebar} onResize={sidebarSize.onResize} />}
       <div className="viewMain">{children}</div>
-      {dockedInspector && <ResizeSeparator orientation="vertical" edge="right" value={inspectorSize.width} min={inspectorSize.min} max={inspectorSize.max} label={inspectorSize.label} onResize={inspectorSize.onResize} />}
+      {dockedInspector && <ResizeSeparator orientation="vertical" edge="right" value={inspectorSize.width} min={inspectorSize.min} max={inspectorSize.max} label={inspectorSize.label} onPreview={previewInspector} onResize={inspectorSize.onResize} />}
       {inspector}
     </div>
   );

@@ -8,7 +8,7 @@ import { BrandMark } from "../../shared/ui/BrandMark";
 import { WindowControls } from "../../shared/ui/WindowControls";
 import { NewRepositoryTabMenu } from "./NewRepositoryTabMenu";
 import { SettingsMenu } from "./SettingsMenu";
-import { useState } from "react";
+import { memo, useState } from "react";
 import { QuickGuideDialog } from "./QuickGuideDialog";
 
 export type AppPage = "welcome" | "workspace";
@@ -45,7 +45,7 @@ interface AppTitlebarProps {
   onOpenSettings: () => void;
 }
 
-export function AppTitlebar({
+export const AppTitlebar = memo(function AppTitlebar({
   page,
   openRepoIds,
   repositories,
@@ -131,4 +131,4 @@ export function AppTitlebar({
       <WindowControls controls={windowControls} />
     </header>{helpOpen && <QuickGuideDialog shortcuts={shortcuts} isMacPlatform={isMacPlatform} onClose={() => setHelpOpen(false)} />}</>
   );
-}
+});

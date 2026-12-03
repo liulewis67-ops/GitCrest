@@ -9,6 +9,8 @@ interface ResizeSeparatorProps {
   max: number;
   label: string;
   onResize: (value: number) => void;
+  /** Optional high-frequency preview callback during pointer drag; when provided, `onResize` commits once on drag end. */
+  onPreview?: (value: number) => void;
 }
 
 /** While a rule is dragged, the whole window keeps its resize cursor and nothing gets text-selected. */
@@ -22,11 +24,14 @@ export function ResizeSeparator({
   max,
   label,
   onResize,
+  onPreview,
 }: ResizeSeparatorProps) {
-  const drag = useRef<{ pointerId: number; coordinate: number; value: number; nextValue?: number; frame?: number }>();
+  const drag = useRef<{ pointerId: number; coordinate: number; value: number; nextValue?: number; lastValue?: number; frame?: number }>();
   const separatorRef = useRef<HTMLDivElement>(null);
   const resizeRef = useRef(onResize);
   resizeRef.current = onResize;
+  const previewRef = useRef(onPreview);
+  previewRef.current = onPreview;
   const [dragging, setDragging] = useState(false);
 
   useEffect(() => () => {
@@ -74,7 +79,15 @@ export function ResizeSeparator({
         session.frame = undefined;
         const next = session.nextValue;
         session.nextValue = undefined;
-        if (next !== undefined) resizeRef.current(next);
+        if (next !== undefined) {
+          session.lastValue = next;
+          if (previewRef.current) {
+            previewRef.current(next);
+            separatorRef.current?.setAttribute("aria-valuenow", String(Math.round(next)));
+          } else {
+            resizeRef.current(next);
+          }
+        }
       });
     }
   }
@@ -90,8 +103,22 @@ export function ResizeSeparator({
     drag.current = undefined;
     if (session.frame !== undefined) cancelAnimationFrame(session.frame);
     setDragging(false);
-    if (cancelled) resizeRef.current(session.value);
-    else if (session.nextValue !== undefined) resizeRef.current(session.nextValue);
+    if (cancelled) {
+      if (previewRef.current) {
+        previewRef.current(session.value);
+        separatorRef.current?.setAttribute("aria-valuenow", String(Math.round(session.value)));
+      }
+      resizeRef.current(session.value);
+    } else {
+      const finalValue = session.nextValue ?? (previewRef.current ? session.lastValue : undefined);
+      if (finalValue !== undefined) {
+        if (previewRef.current) {
+          previewRef.current(finalValue);
+          separatorRef.current?.setAttribute("aria-valuenow", String(Math.round(finalValue)));
+        }
+        resizeRef.current(finalValue);
+      }
+    }
     if (separatorRef.current?.hasPointerCapture?.(session.pointerId)) separatorRef.current.releasePointerCapture(session.pointerId);
   }
 

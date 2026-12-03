@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { compareBranchActivity } from "../../shared/lib/branch-order";
 import { type GitCrestApiClient, type RepositoryResponse } from "../../api/client";
 import type { DisplayError } from "../../shared/i18n/api-errors";
@@ -151,13 +151,16 @@ export function useAppRepositories(ctx: Shell & Connection, fwd: Forward) {
 
   const activeRemotesLoading = selectedRepository ? remoteLoadingByRepo[selectedRepository.repoId] === true : false;
 
-  const orderedBranches = hasBranchSnapshot ? [...activeBranches!.branches].sort(compareBranchActivity) : [];
+  const orderedBranches = useMemo(
+    () => (hasBranchSnapshot ? [...activeBranches!.branches].sort(compareBranchActivity) : []),
+    [activeBranches, hasBranchSnapshot],
+  );
 
-  const repositoryReadErrors = repositories.reduce<Record<string, DisplayError>>((errors, repository) => {
+  const repositoryReadErrors = useMemo(() => repositories.reduce<Record<string, DisplayError>>((errors, repository) => {
     const failure = [statusErrors[repository.repoId], historyReadErrors[repository.repoId]].find(isRepositoryReadFailure);
     if (failure) errors[repository.repoId] = failure;
     return errors;
-  }, {});
+  }, {}), [historyReadErrors, repositories, statusErrors]);
   const repositoryReadError = selectedRepository ? repositoryReadErrors[selectedRepository.repoId] : undefined;
   const repositoryReadable = Boolean(selectedRepository && selectedRepository.availability === "available" && !repositoryReadError);
 

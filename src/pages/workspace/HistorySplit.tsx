@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ResizeSeparator } from "../../shared/ui/ResizeSeparator";
 
 // The selected commit's changes never shrink below this, however far the graph is dragged.
@@ -19,6 +19,9 @@ export function HistorySplit({ graph, changes, graphHeight, minGraphHeight, maxG
 }) {
   const container = useRef<HTMLDivElement>(null);
   const [available, setAvailable] = useState<number>();
+  const previewGraphHeight = useCallback((nextHeight: number) => {
+    container.current?.style.setProperty("--history-graph-height", `${nextHeight}px`);
+  }, []);
 
   useEffect(() => {
     const node = container.current;
@@ -34,7 +37,7 @@ export function HistorySplit({ graph, changes, graphHeight, minGraphHeight, maxG
   return (
     <div ref={container} className={`historySplit${!changes ? " graphOnly" : ""}`} style={{ "--history-graph-height": `${height}px` } as CSSProperties}>
       {graph}
-      {graph && changes && <ResizeSeparator orientation="horizontal" edge="top" value={height} min={minGraphHeight} max={max} label={label} onResize={onResizeGraph} />}
+      {graph && changes && <ResizeSeparator orientation="horizontal" edge="top" value={height} min={minGraphHeight} max={max} label={label} onPreview={previewGraphHeight} onResize={onResizeGraph} />}
       {changes}
     </div>
   );
