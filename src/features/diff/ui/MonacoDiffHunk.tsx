@@ -2,6 +2,13 @@ import { useI18n } from "../../../shared/i18n";
 import { DiffEditor, useMonaco, type MonacoDiffEditor } from "@monaco-editor/react";
 import { useEffect, useRef, useState } from "react";
 import { codeFontStack, useAppearance } from "../../settings";
+import {
+  getReadOnlyMonacoViewState,
+  registerReadOnlyMonacoEditor,
+  saveReadOnlyMonacoViewState,
+  unregisterReadOnlyMonacoEditor,
+  type MonacoDisposeReason,
+} from "../model/monaco-lifecycle";
 import { parseDiffHunkSyntax } from "../model/tree-sitter";
 import { ensureMonacoTheme, loadMonacoLanguage } from "./monaco-setup";
 
@@ -38,16 +45,64 @@ export function MonacoDiffHunk({ original, modified, language, treeSitterGrammar
   const { t } = useI18n();
   const appearance = useAppearance();
   const monaco = useMonaco();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [inViewport, setInViewport] = useState(() => typeof IntersectionObserver === "undefined");
   const [languageReady, setLanguageReady] = useState(language === "plaintext");
   const [languageFailed, setLanguageFailed] = useState(false);
   const [parseState, setParseState] = useState<"loading" | "parsed" | "recovered" | "language" | "tooLarge" | "parserUnavailable">(treeSitterGrammar ? "loading" : "language");
-  const diffEditorRef = useRef<MonacoDiffEditor>();
+  const diffEditorRef = useRef<MonacoDiffEditor | null>(null);
+  const resourceIdRef = useRef<number | null>(null);
+  const viewStateKey = `hunk:${label}:${original.length}:${modified.length}`;
+  const viewStateKeyRef = useRef(viewStateKey);
+  viewStateKeyRef.current = viewStateKey;
   const gutterRef = useRef(modifiedGutter);
   gutterRef.current = modifiedGutter;
+
+  const disposeEditor = (reason: MonacoDisposeReason) => {
+    const diffEditor = diffEditorRef.current;
+    if (diffEditor) {
+      const saved = diffEditor.getModifiedEditor?.()?.saveViewState?.();
+      saveReadOnlyMonacoViewState(viewStateKeyRef.current, saved);
+      const model = diffEditor.getModel?.();
+      diffEditor.setModel?.(null);
+      model?.original?.dispose?.();
+      model?.modified?.dispose?.();
+      diffEditorRef.current = null;
+    }
+    unregisterReadOnlyMonacoEditor(resourceIdRef.current, reason);
+    resourceIdRef.current = null;
+  };
+
+  useEffect(() => {
+    if (typeof IntersectionObserver === "undefined") {
+      setInViewport(true);
+      return;
+    }
+    const element = containerRef.current;
+    if (!element) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries.some((entry) => entry.isIntersecting);
+        if (!visible) disposeEditor("offscreen");
+        setInViewport(visible);
+      },
+      { rootMargin: "300px 0px" },
+    );
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+
+  useEffect(() => () => {
+    disposeEditor("unmount");
+  }, []);
+
   useEffect(() => {
     if (diffEditorRef.current) applyModifiedGutter(diffEditorRef.current, modifiedGutter);
   }, [modifiedGutter]);
   useEffect(() => {
+    if (!inViewport) return;
     let cancelled = false;
     setLanguageReady(language === "plaintext");
     setLanguageFailed(false);
@@ -60,9 +115,10 @@ export function MonacoDiffHunk({ original, modified, language, treeSitterGrammar
       }
     });
     return () => { cancelled = true; };
-  }, [language]);
+  }, [inViewport, language]);
 
   useEffect(() => {
+    if (!inViewport) return;
     let cancelled = false;
     setParseState(treeSitterGrammar ? "loading" : "language");
     void parseDiffHunkSyntax(treeSitterGrammar, original, modified).then((result) => {
@@ -70,14 +126,17 @@ export function MonacoDiffHunk({ original, modified, language, treeSitterGrammar
       setParseState(result.status === "unsupported" ? result.reason : result.recovered ? "recovered" : "parsed");
     });
     return () => { cancelled = true; };
-  }, [treeSitterGrammar, original, modified]);
+  }, [inViewport, treeSitterGrammar, original, modified]);
 
-  if (!languageReady || parseState === "loading") return <div className="monacoDiffLoading" role="status">{t("mz.loading")}</div>;
+  if (!inViewport) {
+    return <div ref={containerRef} className="monacoDiffHunk monacoDiffHunkOffscreen" aria-label={label} style={{ height: `${height}px` }} />;
+  }
+  if (!languageReady || parseState === "loading") return <div ref={containerRef} className="monacoDiffLoading" role="status" style={{ minHeight: `${height}px` }}>{t("mz.loading")}</div>;
   // Defined during render so the theme exists before DiffEditor switches to it.
   const monacoTheme = ensureMonacoTheme(monaco, appearance);
   const codeSize = appearance.typography.codeFontSize;
   return (
-    <div className="monacoDiffHunk" aria-label={label} data-tree-sitter-state={parseState}>
+    <div ref={containerRef} className="monacoDiffHunk" aria-label={label} data-tree-sitter-state={parseState}>
       {languageFailed && <div className="diffSyntaxFallback" role="status">{t("mz.loadFailed")}</div>}
       {treeSitterGrammar && parseState === "parserUnavailable" && <div className="diffSyntaxFallback" role="status">{t("mz.grammar")}</div>}
       {parseState === "tooLarge" && <div className="diffSyntaxFallback" role="status">{t("mz.tooLarge")}</div>}
@@ -91,6 +150,11 @@ export function MonacoDiffHunk({ original, modified, language, treeSitterGrammar
         beforeMount={(instance) => { ensureMonacoTheme(instance, appearance); }}
         onMount={(diffEditor) => {
           diffEditorRef.current = diffEditor;
+          if (resourceIdRef.current === null) {
+            resourceIdRef.current = registerReadOnlyMonacoEditor("hunkDiff", original, modified);
+          }
+          const saved = getReadOnlyMonacoViewState(viewStateKeyRef.current);
+          if (saved) diffEditor.getModifiedEditor?.()?.restoreViewState?.(saved as never);
           applyModifiedGutter(diffEditor, gutterRef.current);
         }}
         options={{

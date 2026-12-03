@@ -143,6 +143,7 @@ export function FileDiffViewer({ document, commitOid, preferences, onChangePrefe
             <MonacoFileDiff
               ref={editorRef}
               label={t("fd.editorAria", { path: document.path })}
+              viewStateKey={`${document.repoId}\u0000${document.scope}\u0000${document.path}\u0000${document.revision}`}
               original={sides.original}
               modified={sides.modified}
               language={language}

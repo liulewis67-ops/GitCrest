@@ -1,7 +1,13 @@
 import { DiffEditor, useMonaco } from "@monaco-editor/react";
-import type { editor } from "monaco-editor";
+import type { editor, IDisposable } from "monaco-editor";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { codeFontStack, useAppearance } from "../../settings";
+import {
+  getReadOnlyMonacoViewState,
+  registerReadOnlyMonacoEditor,
+  saveReadOnlyMonacoViewState,
+  unregisterReadOnlyMonacoEditor,
+} from "../model/monaco-lifecycle";
 import { ensureMonacoTheme, loadMonacoLanguage } from "./monaco-setup";
 
 export interface MonacoFileDiffHandle {
@@ -23,6 +29,7 @@ interface MonacoFileDiffProps {
   modified: string;
   language: string;
   label: string;
+  viewStateKey?: string;
   sideBySide: boolean;
   ignoreWhitespace: boolean;
   collapseUnchanged: boolean;
@@ -39,13 +46,21 @@ function positionFor(changes: editor.ILineChange[], modifiedLine: number): DiffP
 }
 
 export const MonacoFileDiff = forwardRef<MonacoFileDiffHandle, MonacoFileDiffProps>(function MonacoFileDiff(
-  { original, modified, language, label, sideBySide, ignoreWhitespace, collapseUnchanged, onPositionChange },
+  { original, modified, language, label, viewStateKey, sideBySide, ignoreWhitespace, collapseUnchanged, onPositionChange },
   ref,
 ) {
   const appearance = useAppearance();
   const monaco = useMonaco();
   const [loadedLanguage, setLoadedLanguage] = useState<string | null>(language === "plaintext" ? language : null);
   const diffEditorRef = useRef<editor.IStandaloneDiffEditor | null>(null);
+  const disposablesRef = useRef<IDisposable[]>([]);
+  const resourceIdRef = useRef<number | null>(null);
+  const viewStateKeyRef = useRef(viewStateKey);
+  viewStateKeyRef.current = viewStateKey;
+  const originalRef = useRef(original);
+  originalRef.current = original;
+  const modifiedRef = useRef(modified);
+  modifiedRef.current = modified;
   const revealedFirstDiff = useRef(false);
   const highlightRefs = useRef<{ old?: editor.IEditorDecorationsCollection; new?: editor.IEditorDecorationsCollection }>({});
   const sideBySideRef = useRef(sideBySide);
@@ -71,17 +86,26 @@ export const MonacoFileDiff = forwardRef<MonacoFileDiffHandle, MonacoFileDiffPro
   }, [original, modified]);
 
   // The wrapper disposes the text models before the diff editor, which Monaco reports as an error once
-  // decorations or a cursor are attached. This cleanup runs first, so detach the models, then dispose them.
+  // decorations or a cursor are attached. This cleanup runs first, so save view state, dispose listeners,
+  // detach the models, then dispose them.
   useEffect(() => () => {
     const diffEditor = diffEditorRef.current;
-    if (!diffEditor) return;
-    highlightRefs.current.old?.clear();
-    highlightRefs.current.new?.clear();
-    highlightRefs.current = {};
-    const model = diffEditor.getModel();
-    diffEditor.setModel(null);
-    model?.original.dispose();
-    model?.modified.dispose();
+    for (const disposable of disposablesRef.current) disposable.dispose();
+    disposablesRef.current = [];
+    if (diffEditor) {
+      const saved = diffEditor.getModifiedEditor()?.saveViewState?.();
+      saveReadOnlyMonacoViewState(viewStateKeyRef.current, saved);
+      highlightRefs.current.old?.clear();
+      highlightRefs.current.new?.clear();
+      highlightRefs.current = {};
+      const model = diffEditor.getModel();
+      diffEditor.setModel(null);
+      model?.original.dispose();
+      model?.modified.dispose();
+      diffEditorRef.current = null;
+    }
+    unregisterReadOnlyMonacoEditor(resourceIdRef.current, "unmount");
+    resourceIdRef.current = null;
   }, []);
 
   useImperativeHandle(ref, () => ({
@@ -130,9 +154,19 @@ export const MonacoFileDiff = forwardRef<MonacoFileDiffHandle, MonacoFileDiffPro
         beforeMount={(instance) => { ensureMonacoTheme(instance, appearance); }}
         onMount={(diffEditor, instance) => {
           diffEditorRef.current = diffEditor;
+          if (resourceIdRef.current === null) {
+            resourceIdRef.current = registerReadOnlyMonacoEditor("fileDiff", originalRef.current, modifiedRef.current);
+          }
+          for (const disposable of disposablesRef.current) disposable.dispose();
+          disposablesRef.current = [];
           const modifiedEditor = diffEditor.getModifiedEditor();
+          const savedState = getReadOnlyMonacoViewState<editor.ICodeEditorViewState>(viewStateKeyRef.current);
+          if (savedState) {
+            revealedFirstDiff.current = true;
+            modifiedEditor.restoreViewState?.(savedState);
+          }
           const report = () => onPositionChangeRef.current(positionFor(diffEditor.getLineChanges() ?? [], modifiedEditor.getPosition()?.lineNumber ?? 0));
-          diffEditor.onDidUpdateDiff(() => {
+          const diffListener = diffEditor.onDidUpdateDiff(() => {
             const changes = diffEditor.getLineChanges() ?? [];
             const first = changes[0];
             if (!revealedFirstDiff.current && first) {
@@ -144,7 +178,9 @@ export const MonacoFileDiff = forwardRef<MonacoFileDiffHandle, MonacoFileDiffPro
             }
             report();
           });
-          modifiedEditor.onDidChangeCursorPosition(report);
+          const cursorListener = modifiedEditor.onDidChangeCursorPosition(report);
+          if (diffListener) disposablesRef.current.push(diffListener);
+          if (cursorListener) disposablesRef.current.push(cursorListener);
           for (const target of [modifiedEditor, diffEditor.getOriginalEditor()]) {
             target.addCommand(instance.KeyCode.F7, () => diffEditor.goToDiff("next"));
             target.addCommand(instance.KeyMod.Shift | instance.KeyCode.F7, () => diffEditor.goToDiff("previous"));
