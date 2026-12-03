@@ -12,11 +12,13 @@ const TARGETS_PER_REQUEST = 100;
 export function useCommitTags(api: GitCrestApiClient | undefined, repoId: string, oids: readonly string[], refreshKey: number) {
   const [tagsByOid, setTagsByOid] = useState<ReadonlyMap<string, CommitTagLabel[]>>(new Map());
   const askedRef = useRef(new Set<string>());
+  const scannedPrefixRef = useRef<{ length: number; first?: string; last?: string }>({ length: 0 });
   const controllerRef = useRef<AbortController>();
 
   // A new repository or a refreshed history starts over; nothing from before is shown or awaited.
   useEffect(() => {
     askedRef.current = new Set();
+    scannedPrefixRef.current = { length: 0 };
     setTagsByOid(new Map());
     const controller = new AbortController();
     controllerRef.current = controller;
@@ -26,9 +28,26 @@ export function useCommitTags(api: GitCrestApiClient | undefined, repoId: string
   useEffect(() => {
     const controller = controllerRef.current;
     if (!api || !controller || controller.signal.aborted) return;
-    const fresh = oids.filter((oid) => !askedRef.current.has(oid));
+    const prev = scannedPrefixRef.current;
+    const isAppend = prev.length > 0
+      && oids.length >= prev.length
+      && oids[0] === prev.first
+      && oids[prev.length - 1] === prev.last;
+    const startIndex = isAppend ? prev.length : 0;
+    const fresh: string[] = [];
+    for (let i = startIndex; i < oids.length; i += 1) {
+      const oid = oids[i];
+      if (!askedRef.current.has(oid)) {
+        askedRef.current.add(oid);
+        fresh.push(oid);
+      }
+    }
+    scannedPrefixRef.current = {
+      length: oids.length,
+      first: oids[0],
+      last: oids[oids.length - 1],
+    };
     if (fresh.length === 0) return;
-    for (const oid of fresh) askedRef.current.add(oid);
     void (async () => {
       for (let start = 0; start < fresh.length; start += TARGETS_PER_REQUEST) {
         const targets = fresh.slice(start, start + TARGETS_PER_REQUEST);
@@ -49,6 +68,7 @@ export function useCommitTags(api: GitCrestApiClient | undefined, repoId: string
           if (controller.signal.aborted) return;
           // A later render asks again for the commits this request could not label.
           for (const oid of targets) askedRef.current.delete(oid);
+          scannedPrefixRef.current = { length: 0 };
         }
       }
     })();

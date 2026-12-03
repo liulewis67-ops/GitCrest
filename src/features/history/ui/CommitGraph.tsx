@@ -12,7 +12,10 @@ import type { components } from "../../../api/schema";
 import { useHistoryFilters } from "../model/use-history-filters";
 import { useRepositoryHistory } from "../model/use-repository-history";
 import { useCommitTags, type CommitTagLabel } from "../model/use-commit-tags";
+import { occupiedLaneByRow, queryVisibleEdges, updateCommitGraphLayout, type IncrementalCommitGraphLayout } from "../model/commit-graph-layout";
 import { formatCommitDate } from "./format-commit-date";
+
+export { occupiedLaneByRow };
 
 const OVERSCAN = 8;
 const LANE_COLORS = 6;
@@ -50,34 +53,6 @@ type CommitGraphProps = {
 const NO_REFS: string[] = [];
 const FILTER_LABELS = { sha: "hist.sha", author: "hist.author", branch: "hist.branch", path: "hist.path", since: "hist.since", until: "hist.until" } as const;
 const NO_TAGS: CommitTagLabel[] = [];
-
-/**
- * For each row, the rightmost lane that a node or edge occupies there. An edge from row `from` to row `to` is drawn as
- * a curve between its two lanes across every row in between, so it can sit anywhere up to the larger of the two lanes.
- * The subject text starts after this lane, so no line runs through it.
- */
-export function occupiedLaneByRow(rowCount: number, ownLane: (row: number) => number, edges: readonly { from: number; to: number; fromLane: number; toLane: number }[]): number[] {
-  const starts: number[][] = Array.from({ length: rowCount }, () => []);
-  const ends: number[][] = Array.from({ length: rowCount + 1 }, () => []);
-  for (const edge of edges) {
-    const first = Math.max(0, Math.min(edge.from, edge.to));
-    const last = Math.min(rowCount - 1, Math.max(edge.from, edge.to));
-    if (first > last) continue;
-    const lane = Math.max(edge.fromLane, edge.toLane);
-    starts[first].push(lane);
-    ends[last + 1].push(lane);
-  }
-  const active: number[] = [];
-  let top = -1;
-  const result: number[] = [];
-  for (let row = 0; row < rowCount; row++) {
-    for (const lane of ends[row]) { active[lane]--; }
-    for (const lane of starts[row]) { active[lane] = (active[lane] ?? 0) + 1; if (lane > top) top = lane; }
-    while (top >= 0 && !active[top]) top--;
-    result.push(Math.max(ownLane(row), top));
-  }
-  return result;
-}
 
 const CommitGraphEntry = memo(function CommitGraphEntry({
   commit,
@@ -199,27 +174,11 @@ export function CommitGraph({ api, repoId, selectedOid, initialScrollTop, refres
     return () => node.removeEventListener("scrollend", persistScrollPosition);
   }, [onScrollPosition]);
 
+  const layoutRef = useRef<IncrementalCommitGraphLayout>();
   const laneLayout = useMemo(() => {
-    const laneByOid = new Map<string, number>();
-    const indexByOid = new Map(commits.map((commit, index) => [commit.oid, index]));
-    const edgesByFrom: { to: number; fromLane: number; toLane: number; merge: boolean }[][] = Array.from({ length: commits.length }, () => []);
-    let nextLane = 0;
-    commits.forEach((commit, index) => {
-      let lane = laneByOid.get(commit.oid);
-      if (lane === undefined) lane = nextLane++;
-      laneByOid.set(commit.oid, lane);
-      commit.parents.forEach((parent, parentIndex) => {
-        let parentLane = laneByOid.get(parent);
-        if (parentLane === undefined) {
-          parentLane = parentIndex === 0 ? lane : nextLane++;
-          laneByOid.set(parent, parentLane);
-        }
-        const targetIndex = indexByOid.get(parent);
-        edgesByFrom[index].push({ to: targetIndex ?? index + 1, fromLane: lane, toLane: parentLane, merge: parentIndex > 0 });
-      });
-    });
-    const textLaneByRow = occupiedLaneByRow(commits.length, (row) => laneByOid.get(commits[row].oid) ?? 0, edgesByFrom.flatMap((edges, from) => edges.map((edge) => ({ ...edge, from }))));
-    return { laneByOid, edgesByFrom, textLaneByRow, maxLane: Math.max(0, nextLane - 1) };
+    const next = updateCommitGraphLayout(layoutRef.current, commits);
+    layoutRef.current = next;
+    return next;
   }, [commits]);
   const loadedOids = useMemo(() => commits.map((commit) => commit.oid), [commits]);
   const tagsByOid = useCommitTags(api, repoId, loadedOids, refreshKey);
@@ -277,11 +236,10 @@ export function CommitGraph({ api, repoId, selectedOid, initialScrollTop, refres
 
   const visibleStart = firstVisible * rowHeight;
   const visibleEnd = lastVisible * rowHeight;
-  const visibleEdges = visibleCommits.flatMap((_, relativeIndex) => {
-    const from = firstVisible + relativeIndex;
-    return laneLayout.edgesByFrom[from].filter((edge) => edge.to * rowHeight >= visibleStart && edge.to * rowHeight <= visibleEnd)
-      .map((edge) => ({ from, ...edge }));
-  });
+  const visibleEdges = useMemo(
+    () => queryVisibleEdges(laneLayout, firstVisible, Math.max(firstVisible, lastVisible - 1)),
+    [firstVisible, laneLayout, lastVisible],
+  );
   function submitFilters(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (filterPopoverRef.current?.contains(document.activeElement)) {
