@@ -1,5 +1,5 @@
 export const loadWorkflowDialog = () => import("./ui/WorkflowDialog");
-export { ConflictWindow } from "./ui/ConflictWindow";
+export const loadConflictWindow = () => import("./ui/ConflictWindow");
 export const loadRebaseDialog = () => import("./ui/RebaseDialog");
 export const loadResetDialog = () => import("./ui/ResetDialog");
 export type { WorkflowAction } from "./model/workflow-action";

@@ -628,8 +628,13 @@ function stopEventStream(contentsId: number): void {
     clearTimeout(stream.reconnectTimer);
     stream.reconnectTimer = undefined;
   }
-  stream.socket?.close(1000, "window closed");
+  const socket = stream.socket;
   stream.socket = undefined;
+  if (socket) {
+    socket.removeAllListeners();
+    socket.on("error", () => undefined);
+    socket.close(1000, "window closed");
+  }
 }
 
 ipcMain.handle("gitcrest:connect-events", (event) => {
@@ -788,8 +793,12 @@ async function createWindow(windowAccess: WindowAccess = "readWrite", diffReques
     window.show();
   });
   // The drawn maximize button swaps to a restore icon, however the window got maximized.
-  window.on("maximize", () => window.webContents.send("gitcrest:window-maximized", true));
-  window.on("unmaximize", () => window.webContents.send("gitcrest:window-maximized", false));
+  window.on("maximize", () => {
+    if (!window.webContents.isDestroyed()) window.webContents.send("gitcrest:window-maximized", true);
+  });
+  window.on("unmaximize", () => {
+    if (!window.webContents.isDestroyed()) window.webContents.send("gitcrest:window-maximized", false);
+  });
 
   window.webContents.setWindowOpenHandler(({ url }) => {
     openExternalHttpUrl(url);
@@ -887,6 +896,9 @@ app.on("before-quit", (event) => {
   event.preventDefault();
   finishingQuit = true;
   coreHealth.stop();
+  for (const contentsId of [...eventStreamsByContentsId.keys()]) {
+    stopEventStream(contentsId);
+  }
   if (coreRecoveryTimer) clearTimeout(coreRecoveryTimer);
   coreRecoveryTimer = undefined;
   if (coreRestartTimer) clearTimeout(coreRestartTimer);

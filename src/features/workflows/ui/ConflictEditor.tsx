@@ -1,7 +1,7 @@
 import { Editor, useMonaco } from "@monaco-editor/react";
 import type { editor } from "monaco-editor";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { ensureMonacoTheme, loadMonacoLanguage, monacoHighlightLanguageForPath, splitInlineDiff } from "../../diff";
+import { loadMonacoSetup, monacoHighlightLanguageForPath, splitInlineDiff } from "../../diff";
 import { codeFontStack, useAppearance } from "../../settings";
 import type { ConflictBlock } from "../model/conflict-blocks";
 import { diffLines, splitLines } from "../model/line-diff";
@@ -40,10 +40,14 @@ interface Props {
   onHighlightLimit?: (limited: boolean) => void;
 }
 
+type MonacoSetupModule = Awaited<ReturnType<typeof loadMonacoSetup>>;
+let cachedMonacoSetup: MonacoSetupModule | undefined;
+
 /** One model and undo stack per pane lifetime; programmatic changes use the same edit transactions. */
 export const ConflictEditor = forwardRef<ConflictEditorHandle, Props>(function ConflictEditor(props, ref) {
   const appearance = useAppearance();
   const { t, locale } = useI18n();
+  const [monacoSetup, setMonacoSetup] = useState<MonacoSetupModule | undefined>(() => cachedMonacoSetup);
   const monaco = useMonaco();
   const loadedApi = useRef<NonNullable<typeof monaco>>();
   const instance = useRef<editor.IStandaloneCodeEditor>();
@@ -72,12 +76,31 @@ export const ConflictEditor = forwardRef<ConflictEditorHandle, Props>(function C
   };
 
   useEffect(() => {
+    if (monacoSetup) return;
+    let current = true;
+    void loadMonacoSetup().then((module) => {
+      cachedMonacoSetup = module;
+      if (current) setMonacoSetup(module);
+    });
+    return () => { current = false; };
+  }, [monacoSetup]);
+
+  useEffect(() => {
+    if (!monacoSetup) return;
     let current = true;
     const next = monacoHighlightLanguageForPath(props.path);
-    void loadMonacoLanguage(next).then(() => { if (current) setLanguage(next); }).catch(() => {});
+    void monacoSetup.loadMonacoLanguage(next).then(() => { if (current) setLanguage(next); }).catch(() => {});
     return () => { current = false; };
-  }, [props.path]);
-  useEffect(() => () => { listeners.current.forEach((listener) => listener.dispose()); }, []);
+  }, [monacoSetup, props.path]);
+  useEffect(() => () => {
+    listeners.current.forEach((listener) => listener.dispose());
+    listeners.current = [];
+    decorations.current?.clear();
+    decorations.current = undefined;
+    sourceDecorations.current?.clear();
+    sourceDecorations.current = undefined;
+    instance.current = undefined;
+  }, []);
 
   useImperativeHandle(ref, () => ({
     focus: (offset) => {
@@ -187,9 +210,10 @@ export const ConflictEditor = forwardRef<ConflictEditorHandle, Props>(function C
     else sourceDecorations.current = target.createDecorationsCollection(items);
   }, [props.value, props.reference, ready, locale]);
 
-  const theme = ensureMonacoTheme(monaco, appearance);
+  if (!monacoSetup) return <div className="resolverEditorHost" />;
+  const theme = monacoSetup.ensureMonacoTheme(monaco, appearance);
   return <div className="resolverEditorHost"><Editor height="100%" path={`gitcrest-conflict://${encodeURIComponent(props.identity)}/${encodeURIComponent(props.path)}`} defaultValue={props.value} language={language} theme={theme}
-    beforeMount={(api) => ensureMonacoTheme(api, appearance)}
+    beforeMount={(api) => monacoSetup.ensureMonacoTheme(api, appearance)}
     onMount={(target, api) => {
       loadedApi.current = api;
       instance.current = target;

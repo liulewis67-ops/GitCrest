@@ -1,6 +1,7 @@
 import { type DisplayError } from "../../../shared/i18n/api-errors";
 import { useEffect, useState } from "react";
 import type { DiffDocumentResponse } from "../../../api/client";
+import { useWindowVisible } from "../../../shared/hooks/use-window-visibility";
 import { languageForPath, useLanguageRegistry, type LanguageDefinition } from "../../languages";
 import { analyzeCodeReview, type CodeReviewAnalysis } from "./code-review-analysis";
 import { fullFileSides } from "./full-file-diff";
@@ -54,6 +55,7 @@ function parseCached(language: LanguageDefinition, document: DiffDocumentRespons
 export function useCodeReviewAnalysis({ path, fullDocument, fullLoading = false, fullError, hunksDocument }: Options): CodeReviewState {
   // Plugins load after the first render; reading the registry here re-renders once they arrive.
   useLanguageRegistry();
+  const windowVisible = useWindowVisible();
   const language = languageForPath(path);
   const textDiff = (hunksDocument ?? fullDocument)?.status === "text";
   const [state, setState] = useState<{ key: string; value: CodeReviewState }>({ key: "", value: { status: "analyzing" } });
@@ -62,7 +64,7 @@ export function useCodeReviewAnalysis({ path, fullDocument, fullLoading = false,
     : "";
 
   useEffect(() => {
-    if (!language || !key || !fullDocument) return;
+    if (!language || !key || !fullDocument || !windowVisible) return;
     let active = true;
     void parseCached(language, fullDocument).then((parsed) => {
       if (!active) return;
@@ -82,7 +84,7 @@ export function useCodeReviewAnalysis({ path, fullDocument, fullLoading = false,
     });
     return () => { active = false; };
     // The key names the language version and both documents' revisions, so it stands in for them.
-  }, [key]);
+  }, [key, windowVisible]);
 
   if (!language || !textDiff) return { status: "off" };
   if (fullError && !fullLoading) return { status: "unavailable", reason: "fullFile" };

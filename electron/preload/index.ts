@@ -92,14 +92,18 @@ const api = {
   acknowledgeTaskCenter: (requestId: string): Promise<boolean> => ipcRenderer.invoke("gitcrest:acknowledge-task-center", requestId),
   /** Diff windows only: further Diffs the main window opened for this repository, including any sent before this subscribed. */
   subscribeToDiffWindowRequests: (listener: (requests: DiffWindowRequest[]) => void): (() => void) => {
+    let active = true;
     const takeRequests = (): void => {
       void ipcRenderer.invoke("gitcrest:take-diff-window-requests").then((requests: DiffWindowRequest[]) => {
-        if (requests.length > 0) listener(requests);
+        if (active && requests.length > 0) listener(requests);
       }, () => undefined);
     };
     ipcRenderer.on("gitcrest:diff-window-requests-pending", takeRequests);
     takeRequests();
-    return () => ipcRenderer.removeListener("gitcrest:diff-window-requests-pending", takeRequests);
+    return () => {
+      active = false;
+      ipcRenderer.removeListener("gitcrest:diff-window-requests-pending", takeRequests);
+    };
   },
   showItemInFolder: (path: string): Promise<void> => ipcRenderer.invoke("gitcrest:show-item-in-folder", path),
   listLanguagePlugins: (): Promise<LanguagePluginListing> => ipcRenderer.invoke("gitcrest:list-language-plugins"),

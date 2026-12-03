@@ -17,6 +17,7 @@ interface PendingJob {
 
 let workerInstance: Worker | null = null;
 let workerDisabled = false;
+let pageHideBound = false;
 let nextRequestId = 1;
 const pendingById = new Map<number, PendingJob>();
 const inFlightByKey = new Map<string, Promise<SourceStructureResult>>();
@@ -53,6 +54,10 @@ function getWorker(): Worker | null {
       recycleWorker("parserUnavailable");
     });
     workerInstance = worker;
+    if (!pageHideBound && typeof window !== "undefined") {
+      pageHideBound = true;
+      window.addEventListener("pagehide", disposeTreeSitterWorker);
+    }
     return worker;
   } catch {
     workerDisabled = true;

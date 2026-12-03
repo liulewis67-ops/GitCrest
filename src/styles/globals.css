@@ -1561,6 +1561,7 @@ button:disabled { cursor: not-allowed; }
   :root:not([data-motion="full"]) *, :root:not([data-motion="full"]) *::before, :root:not([data-motion="full"]) *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
 }
 :root[data-motion="reduced"] *, :root[data-motion="reduced"] *::before, :root[data-motion="reduced"] *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+:root[data-window-hidden="true"] *, :root[data-window-hidden="true"] *::before, :root[data-window-hidden="true"] *::after { animation-play-state: paused !important; }
 .conflictSide { position: relative; padding: 0; white-space: normal; }
 .conflictLines { display: flex; flex-direction: column; min-width: min-content; padding: 4px 0; }
 .conflictLine { display: grid; grid-template-columns: 48px 14px minmax(0, 1fr); align-items: baseline; min-height: 20px; font: var(--code-size)/var(--code-leading) var(--font-mono); }
