@@ -1,6 +1,10 @@
 import { useRef } from "react";
+import { appCacheRegistry, type CacheRegistry } from "../../../shared/cache/cache-registry";
 
-export function useRepositoryCacheLifecycle(isRepositoryOpen: (repoId: string) => boolean) {
+export function useRepositoryCacheLifecycle(
+  isRepositoryOpen: (repoId: string) => boolean,
+  registry: CacheRegistry = appCacheRegistry,
+) {
   const generationByRepo = useRef(new Map<string, number>());
   const requestsByRepo = useRef(new Map<string, number>());
 
@@ -23,13 +27,18 @@ export function useRepositoryCacheLifecycle(isRepositoryOpen: (repoId: string) =
     }
   }
 
+  function setActiveRepository(repoId: string | undefined) {
+    registry.setActiveRepository(repoId);
+  }
+
   function invalidate(repoId: string) {
     if (requestsByRepo.current.has(repoId)) {
       generationByRepo.current.set(repoId, getGeneration(repoId) + 1);
     } else {
       generationByRepo.current.delete(repoId);
     }
+    registry.invalidateRepository(repoId);
   }
 
-  return { getGeneration, beginRequest, finishRequest, invalidate };
+  return { getGeneration, beginRequest, finishRequest, setActiveRepository, invalidate, registry };
 }

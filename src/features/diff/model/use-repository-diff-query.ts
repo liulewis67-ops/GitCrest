@@ -1,4 +1,5 @@
 import { describeApiError, type DisplayError } from "../../../shared/i18n/api-errors";
+import { appCacheRegistry, estimateDiffBytes } from "../../../shared/cache/cache-registry";
 import { t } from "../../../shared/i18n";
 import { useEffect, useState } from "react";
 import { type DiffContext, type DiffDocumentResponse, type GitCrestApiClient, type RepositoryResponse } from "../../../api/client";
@@ -52,6 +53,9 @@ export function useRepositoryDiffQuery({ api, enabled, retainWhenHidden = false,
     const controller = new AbortController();
     const client = api.withSignal(controller.signal);
     const requestKey = key;
+    const cacheKey = `diff:${requestKey}`;
+    appCacheRegistry.retain("diff", cacheKey, repository.repoId);
+    appCacheRegistry.beginInFlight("diff", cacheKey, repository.repoId, 0);
     // Reading the same diff again keeps the current one on screen until the new one arrives.
     setState((current) => ({ key: requestKey, viewKey, loading: true, document: current.viewKey === viewKey ? current.document : undefined }));
     const request = shelfId
@@ -62,11 +66,29 @@ export function useRepositoryDiffQuery({ api, enabled, retainWhenHidden = false,
         ? client.getFileDiff(repository.repoId, path, scope, context)
         : Promise.reject(new Error(t("err.commitDiffUnavailable")));
     request
-      .then((document) => { if (!controller.signal.aborted) setState({ key: requestKey, viewKey, loading: false, document }); })
+      .then((document) => {
+        if (!controller.signal.aborted) {
+          setState({ key: requestKey, viewKey, loading: false, document });
+          appCacheRegistry.record({
+            source: "diff",
+            key: cacheKey,
+            repoId: repository.repoId,
+            revision: document.revision,
+            epoch: 0,
+            estimatedBytes: estimateDiffBytes(document.hunks),
+          });
+        }
+      })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) setState({ key: requestKey, viewKey, loading: false, error: describeApiError(error, t("err.readDiff")) });
+      })
+      .finally(() => {
+        appCacheRegistry.endInFlight(cacheKey);
       });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      appCacheRegistry.release(cacheKey);
+    };
   }, [enabled, key, retryVersion, api, retainWhenHidden]);
 
   function retry() {

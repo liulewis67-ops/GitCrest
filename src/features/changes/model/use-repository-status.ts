@@ -1,4 +1,5 @@
 import { describeApiError, type DisplayError } from "../../../shared/i18n/api-errors";
+import { appCacheRegistry, estimateStatusBytes, type CacheRegistry } from "../../../shared/cache/cache-registry";
 import { t } from "../../../shared/i18n";
 import { useEffect, useRef, useState } from "react";
 import { type GitCrestApiClient, type StatusSnapshotResponse } from "../../../api/client";
@@ -12,6 +13,7 @@ interface RepositoryStatusOptions {
   getCacheGeneration: (repoId: string) => number;
   beginCacheRequest: (repoId: string) => number;
   finishCacheRequest: (repoId: string) => void;
+  cacheRegistry?: CacheRegistry;
 }
 
 function withoutRecordKey<T>(record: Record<string, T>, key: string): Record<string, T> {
@@ -26,6 +28,7 @@ export function useRepositoryStatus({
   getCacheGeneration,
   beginCacheRequest,
   finishCacheRequest,
+  cacheRegistry = appCacheRegistry,
 }: RepositoryStatusOptions) {
   const [snapshots, setSnapshots] = useState<Record<string, StatusSnapshotResponse>>({});
   const [errors, setErrors] = useState<Record<string, DisplayError>>({});
@@ -63,7 +66,9 @@ export function useRepositoryStatus({
     activeRefreshesRef.current.add(repoId);
     const controller = new AbortController();
     controllersByRepoRef.current.set(repoId, controller);
+    const cacheKey = `status:${repoId}`;
     let requestGeneration = beginCacheRequest(repoId);
+    cacheRegistry.beginInFlight("status", cacheKey, repoId, requestGeneration);
     setLoadingByRepo((current) => ({ ...current, [repoId]: true }));
     try {
       while (pendingRefreshesRef.current.has(repoId)) {
@@ -82,6 +87,19 @@ export function useRepositoryStatus({
         snapshotsRef.current = { ...snapshotsRef.current, [repoId]: next };
         setSnapshots((current) => ({ ...current, [repoId]: next }));
         setErrors((current) => ({ ...current, [repoId]: "" }));
+        cacheRegistry.record({
+          source: "status",
+          key: cacheKey,
+          repoId,
+          revision: `${next.files.length}:${next.refreshedAtMs}`,
+          epoch: requestGeneration,
+          estimatedBytes: estimateStatusBytes(next.files),
+          onEvict: () => {
+            if (!snapshotsRef.current[repoId]) return;
+            snapshotsRef.current = withoutRecordKey(snapshotsRef.current, repoId);
+            setSnapshots((current) => (repoId in current ? withoutRecordKey(current, repoId) : current));
+          },
+        });
       }
     } catch (error) {
       if (!controller.signal.aborted && isRepositoryOpen(repoId) && getCacheGeneration(repoId) === requestGeneration) {
@@ -93,6 +111,7 @@ export function useRepositoryStatus({
       setLoadingByRepo((current) => isRepositoryOpen(repoId)
         ? { ...current, [repoId]: false }
         : withoutRecordKey(current, repoId));
+      cacheRegistry.endInFlight(cacheKey);
       finishCacheRequest(repoId);
       if (pendingRefreshesRef.current.has(repoId)) {
         const next = pendingRefreshesRef.current.get(repoId)!;
@@ -103,6 +122,7 @@ export function useRepositoryStatus({
 
   function clear(repoId: string) {
     controllersByRepoRef.current.get(repoId)?.abort();
+    cacheRegistry.remove(`status:${repoId}`);
     snapshotsRef.current = withoutRecordKey(snapshotsRef.current, repoId);
     pendingRefreshesRef.current.delete(repoId);
     setSnapshots((current) => withoutRecordKey(current, repoId));

@@ -1,4 +1,5 @@
 import { describeApiError, type DisplayError } from "../../../shared/i18n/api-errors";
+import { appCacheRegistry, estimateBranchesBytes, estimateRemotesBytes, type CacheRegistry } from "../../../shared/cache/cache-registry";
 import { t } from "../../../shared/i18n";
 import { useEffect, useRef, useState } from "react";
 import { type BranchSnapshotResponse, type GitCrestApiClient, type RemoteSnapshotResponse } from "../../../api/client";
@@ -9,6 +10,7 @@ interface RepositoryRefsOptions {
   getCacheGeneration: (repoId: string) => number;
   beginCacheRequest: (repoId: string) => number;
   finishCacheRequest: (repoId: string) => void;
+  cacheRegistry?: CacheRegistry;
 }
 
 function withoutRecordKey<T>(record: Record<string, T>, key: string): Record<string, T> {
@@ -23,6 +25,7 @@ export function useRepositoryRefs({
   getCacheGeneration,
   beginCacheRequest,
   finishCacheRequest,
+  cacheRegistry = appCacheRegistry,
 }: RepositoryRefsOptions) {
   const [branches, setBranches] = useState<Record<string, BranchSnapshotResponse>>({});
   const [branchErrors, setBranchErrors] = useState<Record<string, DisplayError>>({});
@@ -58,13 +61,26 @@ export function useRepositoryRefs({
     const api = getApi();
     if (!api) return;
     const controller = createController(repoId);
+    const cacheKey = `branches:${repoId}`;
     const requestGeneration = beginCacheRequest(repoId);
+    cacheRegistry.beginInFlight("branches", cacheKey, repoId, requestGeneration);
     setBranchLoadingByRepo((current) => ({ ...current, [repoId]: true }));
     setBranchErrors((current) => ({ ...current, [repoId]: "" }));
     try {
       const snapshot = await api.withSignal(controller.signal).getRepositoryBranches(repoId);
       if (isRepositoryOpen(repoId) && getCacheGeneration(repoId) === requestGeneration) {
         setBranches((current) => ({ ...current, [repoId]: snapshot }));
+        cacheRegistry.record({
+          source: "branches",
+          key: cacheKey,
+          repoId,
+          revision: String(snapshot.branches.length),
+          epoch: requestGeneration,
+          estimatedBytes: estimateBranchesBytes(snapshot.branches),
+          onEvict: () => {
+            setBranches((current) => (repoId in current ? withoutRecordKey(current, repoId) : current));
+          },
+        });
       }
     } catch (error) {
       if (!controller.signal.aborted && isRepositoryOpen(repoId) && getCacheGeneration(repoId) === requestGeneration) {
@@ -75,6 +91,7 @@ export function useRepositoryRefs({
       setBranchLoadingByRepo((current) => isRepositoryOpen(repoId)
         ? { ...current, [repoId]: false }
         : withoutRecordKey(current, repoId));
+      cacheRegistry.endInFlight(cacheKey);
       finishCacheRequest(repoId);
     }
   }
@@ -84,13 +101,26 @@ export function useRepositoryRefs({
     const api = getApi();
     if (!api) return;
     const controller = createController(repoId);
+    const cacheKey = `remotes:${repoId}`;
     const requestGeneration = beginCacheRequest(repoId);
+    cacheRegistry.beginInFlight("remotes", cacheKey, repoId, requestGeneration);
     setRemoteLoadingByRepo((current) => ({ ...current, [repoId]: true }));
     setRemoteErrors((current) => ({ ...current, [repoId]: "" }));
     try {
       const snapshot = await api.withSignal(controller.signal).getRepositoryRemotes(repoId);
       if (isRepositoryOpen(repoId) && getCacheGeneration(repoId) === requestGeneration) {
         setRemotes((current) => ({ ...current, [repoId]: snapshot }));
+        cacheRegistry.record({
+          source: "remotes",
+          key: cacheKey,
+          repoId,
+          revision: String(snapshot.remotes.length),
+          epoch: requestGeneration,
+          estimatedBytes: estimateRemotesBytes(snapshot.remotes),
+          onEvict: () => {
+            setRemotes((current) => (repoId in current ? withoutRecordKey(current, repoId) : current));
+          },
+        });
       }
     } catch (error) {
       if (!controller.signal.aborted && isRepositoryOpen(repoId) && getCacheGeneration(repoId) === requestGeneration) {
@@ -101,6 +131,7 @@ export function useRepositoryRefs({
       setRemoteLoadingByRepo((current) => isRepositoryOpen(repoId)
         ? { ...current, [repoId]: false }
         : withoutRecordKey(current, repoId));
+      cacheRegistry.endInFlight(cacheKey);
       finishCacheRequest(repoId);
     }
   }
@@ -133,6 +164,8 @@ export function useRepositoryRefs({
   function clear(repoId: string) {
     for (const controller of controllersByRepoRef.current.get(repoId) || []) controller.abort();
     controllersByRepoRef.current.delete(repoId);
+    cacheRegistry.remove(`branches:${repoId}`);
+    cacheRegistry.remove(`remotes:${repoId}`);
     setBranches((current) => withoutRecordKey(current, repoId));
     setBranchErrors((current) => withoutRecordKey(current, repoId));
     setBranchLoadingByRepo((current) => withoutRecordKey(current, repoId));

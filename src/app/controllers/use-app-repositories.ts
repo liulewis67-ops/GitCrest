@@ -20,6 +20,10 @@ export function useAppRepositories(ctx: Shell & Connection, fwd: Forward) {
   const repositoryCacheLifecycle = useRepositoryCacheLifecycle((repoId) =>
     workspaceSessionRef.current.openRepoIds.includes(repoId));
 
+  useEffect(() => {
+    repositoryCacheLifecycle.setActiveRepository(selectedRepository?.repoId);
+  }, [selectedRepository?.repoId]);
+
   const {
     snapshots: statusSnapshots,
     errors: statusErrors,
