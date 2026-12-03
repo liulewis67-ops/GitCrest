@@ -23,7 +23,7 @@ struct CacheState {
 struct CacheEntry {
     version: u64,
     last_used: u64,
-    full_snapshot: Option<StatusSnapshot>,
+    full_snapshot: Option<Arc<StatusSnapshot>>,
     path_snapshots: HashMap<String, CachedPathStatus>,
     dirty_paths: HashSet<String>,
 }
@@ -63,7 +63,7 @@ impl StatusSnapshotCache {
         cache.entries.get(repo_id).map_or(0, |entry| entry.version)
     }
 
-    pub(crate) fn full(&self, repo_id: &str) -> Option<StatusSnapshot> {
+    pub(crate) fn full(&self, repo_id: &str) -> Option<Arc<StatusSnapshot>> {
         let mut cache = self.0.lock().unwrap_or_else(|error| error.into_inner());
         touch(&mut cache, repo_id);
         let entry = cache.entries.get(repo_id)?;
@@ -75,55 +75,61 @@ impl StatusSnapshotCache {
     }
 
     pub(crate) fn paths(&self, repo_id: &str, paths: &[String]) -> Option<StatusSnapshot> {
-        let mut cache = self.0.lock().unwrap_or_else(|error| error.into_inner());
-        touch(&mut cache, repo_id);
-        let entry = cache.entries.get(repo_id)?;
-        if paths.iter().any(|path| {
-            entry
-                .dirty_paths
-                .iter()
-                .any(|dirty_path| scopes_overlap(path, dirty_path))
-        }) {
-            return None;
-        }
-        if let Some(full_snapshot) = &entry.full_snapshot {
-            let files = full_snapshot
-                .files
-                .iter()
-                .filter(|file| paths.iter().any(|path| file_matches_scope(file, path)))
-                .cloned()
-                .collect();
-            return Some(StatusSnapshot {
-                repo_id: repo_id.to_owned(),
-                refreshed_at_ms: full_snapshot.refreshed_at_ms,
-                files,
-            });
-        }
-        let mut files = Vec::new();
-        let mut refreshed_at_ms = 0;
-        for path in paths {
-            let cached = entry.path_snapshots.get(path)?;
-            refreshed_at_ms = refreshed_at_ms.max(cached.refreshed_at_ms);
-            for file in &cached.files {
-                if !files.contains(file) {
-                    files.push(file.clone());
-                }
+        let full_snapshot = {
+            let mut cache = self.0.lock().unwrap_or_else(|error| error.into_inner());
+            touch(&mut cache, repo_id);
+            let entry = cache.entries.get(repo_id)?;
+            if paths.iter().any(|path| {
+                entry
+                    .dirty_paths
+                    .iter()
+                    .any(|dirty_path| scopes_overlap(path, dirty_path))
+            }) {
+                return None;
             }
-        }
+            if let Some(full_snapshot) = &entry.full_snapshot {
+                Some(Arc::clone(full_snapshot))
+            } else {
+                let mut files = Vec::new();
+                let mut refreshed_at_ms = 0;
+                for path in paths {
+                    let cached = entry.path_snapshots.get(path)?;
+                    refreshed_at_ms = refreshed_at_ms.max(cached.refreshed_at_ms);
+                    for file in &cached.files {
+                        if !files.contains(file) {
+                            files.push(file.clone());
+                        }
+                    }
+                }
+                return Some(StatusSnapshot {
+                    repo_id: repo_id.to_owned(),
+                    refreshed_at_ms,
+                    files,
+                });
+            }
+        };
+        // Filter large full snapshots outside the cache mutex to minimize lock hold time.
+        let full_snapshot = full_snapshot?;
+        let files = full_snapshot
+            .files
+            .iter()
+            .filter(|file| paths.iter().any(|path| file_matches_scope(file, path)))
+            .cloned()
+            .collect();
         Some(StatusSnapshot {
             repo_id: repo_id.to_owned(),
-            refreshed_at_ms,
+            refreshed_at_ms: full_snapshot.refreshed_at_ms,
             files,
         })
     }
 
-    pub(crate) fn store_full(&self, repo_id: &str, version: u64, snapshot: &StatusSnapshot) {
+    pub(crate) fn store_full(&self, repo_id: &str, version: u64, snapshot: Arc<StatusSnapshot>) {
         let mut cache = self.0.lock().unwrap_or_else(|error| error.into_inner());
         ensure_entry(&mut cache, repo_id);
         if let Some(entry) = cache.entries.get_mut(repo_id) {
             if entry.version == version {
                 entry.full_snapshot =
-                    (snapshot.files.len() <= MAX_CACHED_STATUS_FILES).then(|| snapshot.clone());
+                    (snapshot.files.len() <= MAX_CACHED_STATUS_FILES).then_some(snapshot);
                 entry.path_snapshots.clear();
                 entry.dirty_paths.clear();
             }
@@ -160,7 +166,8 @@ impl StatusSnapshotCache {
                 },
             );
         }
-        if let Some(full_snapshot) = entry.full_snapshot.as_mut() {
+        if let Some(full_snapshot_arc) = entry.full_snapshot.as_mut() {
+            let full_snapshot = Arc::make_mut(full_snapshot_arc);
             full_snapshot
                 .files
                 .retain(|file| !paths.iter().any(|path| file_matches_scope(file, path)));
@@ -298,7 +305,7 @@ mod tests {
                 file("README.md", ChangeKind::Modified),
             ],
         );
-        cache.store_full(repo_id, version, &before);
+        cache.store_full(repo_id, version, Arc::new(before.clone()));
 
         cache.invalidate(repo_id, false, &["src/changed.rs".into()]);
         assert!(cache.full(repo_id).is_none());
@@ -333,7 +340,11 @@ mod tests {
         cache.store_full(
             repo_id,
             initial_version,
-            &snapshot(repo_id, 10, vec![file("src/file.rs", ChangeKind::Modified)]),
+            Arc::new(snapshot(
+                repo_id,
+                10,
+                vec![file("src/file.rs", ChangeKind::Modified)],
+            )),
         );
         cache.invalidate(repo_id, false, &["src/file.rs".into()]);
         let stale_refresh = snapshot(repo_id, 15, vec![file("src/file.rs", ChangeKind::Added)]);
@@ -364,7 +375,11 @@ mod tests {
         cache.store_full(
             repo_id,
             version,
-            &snapshot(repo_id, 10, vec![file("tracked.txt", ChangeKind::Modified)]),
+            Arc::new(snapshot(
+                repo_id,
+                10,
+                vec![file("tracked.txt", ChangeKind::Modified)],
+            )),
         );
         let paths = (0..=MAX_CACHED_STATUS_PATHS)
             .map(|index| format!("file-{index}.txt"))
