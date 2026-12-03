@@ -30,6 +30,7 @@ function App() {
     refreshRepositoryStatusScope: ctx.refreshRepositoryStatusScope,
     refreshRepositoryBranches: ctx.refreshRepositoryBranches,
     refreshRepositoryRemotes: ctx.refreshRepositoryRemotes,
+    invalidateRepository: ctx.invalidateRepository,
     undoRecentOperation: ctx.undoRecentOperation,
     requestShelfComposer: ctx.requestShelfComposer,
   } satisfies Forward);

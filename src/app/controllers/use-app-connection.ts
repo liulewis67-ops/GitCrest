@@ -66,12 +66,28 @@ export function useAppConnection(ctx: Shell, fwd: Forward) {
           }
         });
       }
-      if (plan.repoId && plan.status) {
-        void fwd.refreshRepositoryStatusScope(plan.repoId, plan.status.full, plan.status.paths);
+      if (plan.repoId && (plan.status || plan.refreshBranches || plan.refreshRemotes || plan.refreshHistory)) {
+        const cause = sequenceGap || event.type === "connection.resyncRequired"
+          ? "resync"
+          : event.type === "status.changed"
+            ? "watcher"
+            : "task";
+        if (fwd.invalidateRepository) {
+          fwd.invalidateRepository(plan.repoId, {
+            ...(plan.status ? { status: plan.status } : {}),
+            branches: plan.refreshBranches,
+            remotes: plan.refreshRemotes,
+            history: plan.refreshHistory,
+          }, cause);
+        } else {
+          if (plan.status) void fwd.refreshRepositoryStatusScope(plan.repoId, plan.status.full, plan.status.paths);
+          if (plan.refreshBranches) void fwd.refreshRepositoryBranches(plan.repoId);
+          if (plan.refreshRemotes) void fwd.refreshRepositoryRemotes(plan.repoId);
+          if (plan.refreshHistory) historyRequests.refresh();
+        }
+      } else if (plan.refreshHistory) {
+        historyRequests.refresh();
       }
-      if (plan.repoId && plan.refreshBranches) void fwd.refreshRepositoryBranches(plan.repoId);
-      if (plan.repoId && plan.refreshRemotes) void fwd.refreshRepositoryRemotes(plan.repoId);
-      if (plan.refreshHistory) historyRequests.refresh();
     },
   });
 

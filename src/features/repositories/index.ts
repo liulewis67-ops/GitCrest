@@ -15,6 +15,12 @@ export { useRepositoryListRefresh } from "./model/use-repository-list-refresh";
 export { useRepositoryTabLifecycle } from "./model/use-repository-tab-lifecycle";
 export { getRepositoryEventRefreshPlan } from "./model/repository-event-refresh-plan";
 export type { RepositoryEventRefreshPlan } from "./model/repository-event-refresh-plan";
+export {
+  RepositoryRefreshCoordinator,
+  type RefreshCause,
+  type RefreshCoordinatorStats,
+  type RepositoryRefreshScopes,
+} from "./model/repository-refresh-coordinator";
 export type { WorkspaceMode, WorkspaceSession } from "./model/workspace-session";
 export { WORKSPACE_MODES, DEFAULT_WORKSPACE_MODE } from "./model/workspace-session";
 export { usePanelPreferences, type PanelPreferences } from "./model/use-panel-preferences";

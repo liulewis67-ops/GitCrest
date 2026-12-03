@@ -1,10 +1,11 @@
+import { useEffect, useRef } from "react";
 import { compareBranchActivity } from "../../shared/lib/branch-order";
 import { type GitCrestApiClient, type RepositoryResponse } from "../../api/client";
 import type { DisplayError } from "../../shared/i18n/api-errors";
 import { isRepositoryReadFailure } from "../../features/repositories";
 import { useThemePreference } from "../../features/settings";
 import { useWindowSizeClass } from "../../shared/hooks/use-window-size-class";
-import { DEFAULT_WORKSPACE_MODE, usePanelPreferences, useRepositoryCacheLifecycle, useRepositoryListRefresh, useRepositoryTabLifecycle, useWorkspaceCommitAction, useWorkspaceCommitSelection, useWorkspaceGraphScroll, useWorkspaceLayout, useWorkspaceSessionActions } from "../../features/repositories";
+import { DEFAULT_WORKSPACE_MODE, RepositoryRefreshCoordinator, usePanelPreferences, useRepositoryCacheLifecycle, useRepositoryListRefresh, useRepositoryTabLifecycle, useWorkspaceCommitAction, useWorkspaceCommitSelection, useWorkspaceGraphScroll, useWorkspaceLayout, useWorkspaceSessionActions, type RefreshCause, type RepositoryRefreshScopes } from "../../features/repositories";
 import { useRepositoryStatus } from "../../features/changes";
 import { useBranchSwitchShelfFlow, useBranchSwitcher, useRepositoryRefs } from "../../features/branches";
 import { useAdoptInProgressWorkflow } from "../../features/workflows";
@@ -14,7 +15,7 @@ import type { Shell } from "./use-app-shell";
 import type { Connection } from "./use-app-connection";
 
 export function useAppRepositories(ctx: Shell & Connection, fwd: Forward) {
-  const { historyReadErrors, setHistoryReadErrors, setTasksOpen, apiRef, connectionState, focusMode, historyBranch, isRepositoryTabOpen, overlayInspectorFor, page, prependTask, repositories, selectedRepository, setOpenError, setPage, setRepositories, setSelectedRepository, setTasksError, setWorkspaceSession, tasks, workspaceSession, workspaceSessionRef } = ctx;
+  const { historyReadErrors, setHistoryReadErrors, setTasksOpen, apiRef, connectionState, focusMode, historyBranch, historyRequests, isRepositoryTabOpen, overlayInspectorFor, page, prependTask, repositories, selectedRepository, setOpenError, setPage, setRepositories, setSelectedRepository, setTasksError, setWorkspaceSession, tasks, workspaceSession, workspaceSessionRef } = ctx;
 
   const repositoryCacheLifecycle = useRepositoryCacheLifecycle((repoId) =>
     workspaceSessionRef.current.openRepoIds.includes(repoId));
@@ -167,7 +168,35 @@ export function useAppRepositories(ctx: Shell & Connection, fwd: Forward) {
     ? activeBranches?.branches.find((branch) => branch.fullName === historyBranch.fullName)
     : undefined;
 
+  const refreshCoordinatorRef = useRef<RepositoryRefreshCoordinator | null>(null);
+  if (!refreshCoordinatorRef.current) {
+    refreshCoordinatorRef.current = new RepositoryRefreshCoordinator({
+      isRepositoryOpen: isRepositoryTabOpen,
+      getGeneration: repositoryCacheLifecycle.getGeneration,
+      refreshStatusScope: refreshRepositoryStatusScope,
+      refreshBranches: refreshRepositoryBranches,
+      refreshRemotes: refreshRepositoryRemotes,
+      refreshHistory: () => historyRequests.refresh(),
+    });
+  }
+  refreshCoordinatorRef.current.setExecutors({
+    isRepositoryOpen: isRepositoryTabOpen,
+    getGeneration: repositoryCacheLifecycle.getGeneration,
+    refreshStatusScope: refreshRepositoryStatusScope,
+    refreshBranches: refreshRepositoryBranches,
+    refreshRemotes: refreshRepositoryRemotes,
+    refreshHistory: () => historyRequests.refresh(),
+  });
+  useEffect(() => () => {
+    refreshCoordinatorRef.current?.dispose();
+  }, []);
+
+  function invalidateRepository(repoId: string, scopes: RepositoryRefreshScopes, cause: RefreshCause, generation?: number) {
+    refreshCoordinatorRef.current?.invalidate(repoId, scopes, cause, generation);
+  }
+
   function invalidateRepositoryUiCache(repoId: string) {
+    refreshCoordinatorRef.current?.cancelRepository(repoId);
     repositoryCacheLifecycle.invalidate(repoId);
     clearRepositoryStatus(repoId);
     clearRepositoryRefs(repoId);
@@ -181,7 +210,7 @@ export function useAppRepositories(ctx: Shell & Connection, fwd: Forward) {
   async function refreshRepositories(api: GitCrestApiClient, restoreWorkspace = false) {
     await repositoryListRefresh.refresh(api, restoreWorkspace);
   }
-  return { repositoryReadErrors, repositoryReadError, repositoryReadable, repositoryCacheLifecycle, refreshRepositoryStatusScope, refreshRepositoryStatus, remoteSnapshots, refreshRepositoryBranches, refreshRepositoryRemotes, toggleBranchFavorite, setRemoteError, branchSwitcher, branchSwitchShelfFlow, mode, panelPreferences, setSidebarHidden, setInspectorOpen, windowSizeClass, inspectorOverlay, sidebarVisible, inspectorVisible, rememberGraphScroll, selectedCommit, selectCommit, workspaceSessionActions, repositoryTabLifecycle, repositoryListRefresh, rememberCommitAction, theme, nextTheme, sidebarWidth, setSidebarWidth, historyGraphHeight, setHistoryGraphHeight, detailsWidth, setDetailsWidth, commitFilesWidth, setCommitFilesWidth, connected, activeStatus, activeStatusError, activeStatusLoading, activeBranches, hasBranchSnapshot, activeBranchError, activeBranchesLoading, activeRemotes, activeRemoteError, activeRemotesLoading, orderedBranches, activeTabState, shownHistoryBranch, activateRepository, refreshRepositories };
+  return { repositoryReadErrors, repositoryReadError, repositoryReadable, repositoryCacheLifecycle, refreshRepositoryStatusScope, refreshRepositoryStatus, invalidateRepository, remoteSnapshots, refreshRepositoryBranches, refreshRepositoryRemotes, toggleBranchFavorite, setRemoteError, branchSwitcher, branchSwitchShelfFlow, mode, panelPreferences, setSidebarHidden, setInspectorOpen, windowSizeClass, inspectorOverlay, sidebarVisible, inspectorVisible, rememberGraphScroll, selectedCommit, selectCommit, workspaceSessionActions, repositoryTabLifecycle, repositoryListRefresh, rememberCommitAction, theme, nextTheme, sidebarWidth, setSidebarWidth, historyGraphHeight, setHistoryGraphHeight, detailsWidth, setDetailsWidth, commitFilesWidth, setCommitFilesWidth, connected, activeStatus, activeStatusError, activeStatusLoading, activeBranches, hasBranchSnapshot, activeBranchError, activeBranchesLoading, activeRemotes, activeRemoteError, activeRemotesLoading, orderedBranches, activeTabState, shownHistoryBranch, activateRepository, refreshRepositories };
 }
 
 export type Repositories = ReturnType<typeof useAppRepositories>;

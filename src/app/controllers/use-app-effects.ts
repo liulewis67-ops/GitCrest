@@ -10,7 +10,7 @@ import type { DiffArea } from "./use-app-diff";
 import type { Work } from "./use-app-work";
 
 export function useAppEffects(ctx: Shell & Connection & Repositories & DiffArea & Work) {
-  const { activeStatus, apiRef, clearCommittedDraft, commitSubmission, continueCommitPush, diffQuery, historyRequests, prependTask, refreshRepositoryBranches, refreshRepositoryRemotes, refreshRepositoryStatus, refreshRepositoryStatusScope, remoteSnapshots, reviewableFiles, selectedFilePath, selectedFileScope, selectedRepository, setCommitPanelTab, setFocusMode, setOverlayInspectorFor, setRepositories, setSelectedRepository, setTasksError, tasks, windowSizeClass, workspaceSessionActions } = ctx;
+  const { activeStatus, apiRef, clearCommittedDraft, commitSubmission, continueCommitPush, diffQuery, historyRequests, invalidateRepository, prependTask, refreshRepositoryBranches, refreshRepositoryRemotes, refreshRepositoryStatus, remoteSnapshots, reviewableFiles, selectedFilePath, selectedFileScope, selectedRepository, setCommitPanelTab, setFocusMode, setOverlayInspectorFor, setRepositories, setSelectedRepository, setTasksError, tasks, windowSizeClass, workspaceSessionActions } = ctx;
 
   // Saving a credential offers each credential-failed fetch one new try, bounded per task.
   useCredentialFetchRetry({
@@ -23,14 +23,20 @@ export function useAppEffects(ctx: Shell & Connection & Repositories & DiffArea 
   useTaskRefreshEffects({
     tasks,
     getApi: () => apiRef.current,
-    refreshRepositoryStatus,
-    refreshRepositoryStatusScope,
+    refreshRepositoryStatus: async (repoId) => {
+      invalidateRepository(repoId, { status: { full: true } }, "task");
+    },
+    refreshRepositoryStatusScope: async (repoId, full, paths) => {
+      invalidateRepository(repoId, { status: { full, paths } }, "task");
+    },
     getIncrementalStatusPaths: (task) => {
       if (task.operation !== "commit") return undefined;
       return commitSubmission.peekTaskContext(task.taskId)?.committedPaths;
     },
     refreshRepositoryBranches,
-    refreshRepositoryRemotes,
+    refreshRepositoryRemotes: async (repoId) => {
+      invalidateRepository(repoId, { remotes: true }, "task");
+    },
     refreshHistory: historyRequests.refresh,
     updateRepository: (repository) => {
       setRepositories((current) => current.map((entry) => entry.repoId === repository.repoId ? repository : entry));
