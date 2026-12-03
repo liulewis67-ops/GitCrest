@@ -14,7 +14,7 @@ import type { Repositories } from "./use-app-repositories";
 import type { DiffArea } from "./use-app-diff";
 
 export function useAppWork(ctx: Shell & Connection & Repositories & DiffArea) {
-  const { repositoryReadable, activateRepository, activeCommitAction, activeRemotes, activeStatus, amendCommit, apiRef, appendTask, commitMessage, commitSelectionRepoId, commitSelections, commitSummary, connected, diffQuery, diffState, hasConflicts, historyRequests, identityMissing, isRepositoryTabOpen, page, prependTask, refreshRepositoryBranches, refreshRepositoryStatus, refreshTasks, repositories, repositoryCacheLifecycle, repositoryListRefresh, selectedCommitFiles, selectedRepository, setCommitSelections, setPushTargetDialogOpen, setRemoteError, setTasksError, setTasksOpen, signCommit, signOffCommit, t, tasks, tasksOpen } = ctx;
+  const { repositoryReadable, activateRepository, activeCommitAction, activeRemotes, activeStatus, amendCommit, apiRef, appendTask, commitMessage, commitSelectionRepoId, commitSelections, commitSummary, connected, diffQuery, diffState, hasConflicts, historyRequests, identityMissing, invalidateRepository, isRepositoryTabOpen, page, prependTask, refreshRepositoryStatus, refreshTasks, repositories, repositoryCacheLifecycle, repositoryListRefresh, selectedCommitFiles, selectedRepository, setCommitSelections, setPushTargetDialogOpen, setRemoteError, setTasksError, setTasksOpen, signCommit, signOffCommit, t, tasks, tasksOpen } = ctx;
 
   const hasActiveTasks = tasks.some((task) => task.status === "queued" || task.status === "running");
 
@@ -110,9 +110,19 @@ export function useAppWork(ctx: Shell & Connection & Repositories & DiffArea) {
     hasActiveTasks,
     activeRepositoryId: selectedRepository?.repoId,
     refreshTasks,
-    refreshRepositoryStatus,
-    refreshRepositoryBranches,
-    refreshHistory: historyRequests.refresh,
+    refreshRepositoryStatus: async (repoId) => {
+      invalidateRepository(repoId, { status: { full: true } }, "focus");
+    },
+    refreshRepositoryBranches: async (repoId) => {
+      invalidateRepository(repoId, { branches: true }, "focus");
+    },
+    refreshHistory: () => {
+      if (selectedRepository?.repoId) {
+        invalidateRepository(selectedRepository.repoId, { history: true }, "focus");
+      } else {
+        historyRequests.refresh();
+      }
+    },
   });
 
   const remoteMutations = useRemoteMutations({

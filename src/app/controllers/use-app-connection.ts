@@ -47,7 +47,7 @@ export function useAppConnection(ctx: Shell, fwd: Forward) {
       applyPipelineEvent(event);
       // Read task state as soon as a task starts or ends. Waiting for the 1s poll left finished
       // tasks counted as running, which kept Commit and the remote actions blocked meanwhile.
-      if (TASK_LIFECYCLE_EVENTS.has(event.type)) void refreshTasks();
+      if (TASK_LIFECYCLE_EVENTS.has(event.type)) scheduleRefreshTasks();
       const plan = getRepositoryEventRefreshPlan(
         event,
         sequenceGap,
@@ -103,6 +103,7 @@ export function useAppConnection(ctx: Shell, fwd: Forward) {
     actionId: taskActionId,
     setActionId: setTaskActionId,
     refresh: refreshTasks,
+    scheduleRefresh: scheduleRefreshTasks,
     prependTask,
     appendTask,
     cancel: cancelTask,
