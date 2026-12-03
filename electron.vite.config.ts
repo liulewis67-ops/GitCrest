@@ -32,6 +32,9 @@ export default defineConfig({
   renderer: {
     root: ".",
     plugins: [react(), tailwindcss()],
+    worker: {
+      format: "es",
+    },
     // electron-vite leaves the renderer unminified by default; the packaged app parses and compiles every byte of it.
     // Source maps stay off so they never ship in the package.
     build: {

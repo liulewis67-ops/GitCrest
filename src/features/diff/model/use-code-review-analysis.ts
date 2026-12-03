@@ -4,7 +4,8 @@ import type { DiffDocumentResponse } from "../../../api/client";
 import { languageForPath, useLanguageRegistry, type LanguageDefinition } from "../../languages";
 import { analyzeCodeReview, type CodeReviewAnalysis } from "./code-review-analysis";
 import { fullFileSides } from "./full-file-diff";
-import { parseSourceStructure, type SourceStructureResult } from "./tree-sitter";
+import type { SourceStructureResult } from "./tree-sitter";
+import { parseSourceStructureInWorker } from "./tree-sitter-worker-client";
 
 export type CodeReviewState =
   /** The file has no structure support, so nothing about structure is shown. */
@@ -36,7 +37,13 @@ function parseCached(language: LanguageDefinition, document: DiffDocumentRespons
     parseCache.delete(key);
   } else {
     const sides = fullFileSides(document);
-    entry = parseSourceStructure(language, sides.original, sides.modified);
+    entry = parseSourceStructureInWorker(language, document.revision, sides.original, sides.modified).then((result) => {
+      // Allow retrying transient parser failures rather than pinning them in the LRU cache.
+      if (result.status === "unsupported" && result.reason === "parserUnavailable" && parseCache.get(key) === entry) {
+        parseCache.delete(key);
+      }
+      return result;
+    });
   }
   parseCache.set(key, entry);
   while (parseCache.size > CACHE_LIMIT) parseCache.delete(parseCache.keys().next().value as string);

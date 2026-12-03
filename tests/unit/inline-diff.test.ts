@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { splitInlineDiff } from "../../src/features/diff/model/inline-diff";
+import {
+  clearInlineDiffCache,
+  getInlineDiffCacheStats,
+  splitInlineDiff,
+  splitInlineDiffPair,
+} from "../../src/features/diff/model/inline-diff";
 
 describe("splitInlineDiff", () => {
   it("marks only changed word tokens and preserves matching prefix and suffix", () => {
@@ -30,5 +35,29 @@ describe("splitInlineDiff", () => {
     expect(splitInlineDiff(`${commonPrefix}old;`, `${commonPrefix}new;`).slice(-2)).toEqual([
       { text: "old", changed: true }, { text: ";", changed: false },
     ]);
+  });
+
+  it("caches both directions in a single pass and keeps cache memory bounded", () => {
+    clearInlineDiffCache();
+    expect(getInlineDiffCacheStats()).toEqual({ entries: 0, bytes: 0 });
+
+    const left = splitInlineDiff("const alpha = 1;", "const alpha = 2;");
+    // Computing left also populated the reverse direction in the cache.
+    expect(getInlineDiffCacheStats().entries).toBe(2);
+    const right = splitInlineDiff("const alpha = 2;", "const alpha = 1;");
+    expect(getInlineDiffCacheStats().entries).toBe(2);
+
+    const pair = splitInlineDiffPair("const alpha = 1;", "const alpha = 2;");
+    expect(pair.left).toBe(left);
+    expect(pair.right).toBe(right);
+    expect(getInlineDiffCacheStats().bytes).toBeGreaterThan(0);
+
+    // Populate many entries and verify the cache enforces its bounds.
+    for (let i = 0; i < 2500; i += 1) {
+      splitInlineDiff(`const line_${i} = ${i};`, `const line_${i} = ${i + 1};`);
+    }
+    const stats = getInlineDiffCacheStats();
+    expect(stats.entries).toBeLessThanOrEqual(4096);
+    expect(stats.bytes).toBeLessThanOrEqual(4 * 1024 * 1024);
   });
 });
