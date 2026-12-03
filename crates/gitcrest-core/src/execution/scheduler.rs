@@ -25,6 +25,10 @@ impl TaskWritePermit {
     }
 }
 
+fn is_background_operation(operation: &str) -> bool {
+    operation == "fetchBackground" || operation.starts_with("background")
+}
+
 pub(super) async fn run_task<F, Fut>(
     inner: Arc<TaskServiceInner>,
     task_id: String,
@@ -37,6 +41,14 @@ pub(super) async fn run_task<F, Fut>(
     F: FnOnce(TaskContext) -> Fut,
     Fut: Future<Output = Result<Option<String>, TaskFailure>>,
 {
+    let is_background = inner
+        .data
+        .lock()
+        .await
+        .tasks
+        .get(&task_id)
+        .is_some_and(|task| is_background_operation(&task.operation));
+
     let repository_lock = inner.repo_locks.for_resource(&resource_key).await;
     let repo_guard = tokio::select! {
         biased;
@@ -48,9 +60,33 @@ pub(super) async fn run_task<F, Fut>(
         guard = repository_lock.lock_owned() => guard,
     };
 
+    let background_permit: Option<OwnedSemaphorePermit> = if is_background {
+        tokio::select! {
+            biased;
+            _ = wait_for_cancel(&mut cancellation) => {
+                drop(repo_guard);
+                finish_observed(&inner, &task_id, (TaskStatus::Cancelled, "Cancelled while queued".into(), None, None), completion.as_ref()).await;
+                cleanup_task(&inner, &task_id).await;
+                return;
+            }
+            permit = inner.background_workers.clone().acquire_owned() => match permit {
+                Ok(permit) => Some(permit),
+                Err(_) => {
+                    drop(repo_guard);
+                    finish_observed(&inner, &task_id, (TaskStatus::Failed, "Task worker is unavailable".into(), None, None), completion.as_ref()).await;
+                    cleanup_task(&inner, &task_id).await;
+                    return;
+                }
+            },
+        }
+    } else {
+        None
+    };
+
     let worker_permit: OwnedSemaphorePermit = tokio::select! {
         biased;
         _ = wait_for_cancel(&mut cancellation) => {
+            drop(background_permit);
             drop(repo_guard);
             finish_observed(&inner, &task_id, (TaskStatus::Cancelled, "Cancelled while queued".into(), None, None), completion.as_ref()).await;
             cleanup_task(&inner, &task_id).await;
@@ -59,6 +95,7 @@ pub(super) async fn run_task<F, Fut>(
         permit = inner.workers.clone().acquire_owned() => match permit {
             Ok(permit) => permit,
             Err(_) => {
+                drop(background_permit);
                 drop(repo_guard);
                 finish_observed(&inner, &task_id, (TaskStatus::Failed, "Task worker is unavailable".into(), None, None), completion.as_ref()).await;
                 cleanup_task(&inner, &task_id).await;
@@ -185,6 +222,7 @@ pub(super) async fn run_task<F, Fut>(
         }
     };
     drop(worker_permit);
+    drop(background_permit);
     drop(repo_guard);
     finish_observed(
         &inner,

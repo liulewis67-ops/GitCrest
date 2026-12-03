@@ -302,6 +302,10 @@ fn summaries_for_search_entries(
         .collect()
 }
 
+const HISTORY_INDEX_BUILD_CONCURRENCY: usize = 2;
+static HISTORY_INDEX_BUILD_SEMAPHORE: tokio::sync::Semaphore =
+    tokio::sync::Semaphore::const_new(HISTORY_INDEX_BUILD_CONCURRENCY);
+
 fn schedule_history_index_build(
     repo_id: String,
     repository_path: std::path::PathBuf,
@@ -321,6 +325,9 @@ fn schedule_history_index_build(
         store: store.clone(),
     });
     tokio::spawn(async move {
+        let Ok(_index_build_permit) = HISTORY_INDEX_BUILD_SEMAPHORE.acquire().await else {
+            return;
+        };
         let started = std::time::Instant::now();
         let preclaimed = claimed;
         let index_fingerprint = match expected_fingerprint {

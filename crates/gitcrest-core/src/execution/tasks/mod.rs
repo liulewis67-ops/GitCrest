@@ -22,6 +22,8 @@ use crate::{
 };
 
 const MAX_ACTIVE_TASKS: usize = 64;
+const TOTAL_WORKERS: usize = 4;
+const MAX_BACKGROUND_WORKERS: usize = 2;
 const DAY_MS: u128 = 86_400_000;
 const MAX_LOG_LINES: usize = 200;
 pub(super) const MAX_LOG_LINE_CHARS: usize = 2_000;
@@ -88,6 +90,8 @@ pub(super) struct TaskServiceInner {
     pub(super) data: Mutex<TaskData>,
     pub(super) repo_locks: super::locks::ResourceLocks,
     pub(super) workers: Arc<Semaphore>,
+    /// Bounded budget for background operations so foreground user tasks always keep reserved worker slots.
+    pub(super) background_workers: Arc<Semaphore>,
     pub(super) worker_tasks: Mutex<JoinSet<()>>,
     pub(super) store: Option<Arc<dyn TaskStorePort>>,
     pub(super) status_invalidator: Option<Arc<StatusInvalidator>>,
@@ -110,7 +114,8 @@ impl Default for TaskServiceInner {
             shutdown: watch::channel(false).0,
             data: Mutex::default(),
             repo_locks: super::locks::ResourceLocks::default(),
-            workers: Arc::new(Semaphore::new(4)),
+            workers: Arc::new(Semaphore::new(TOTAL_WORKERS)),
+            background_workers: Arc::new(Semaphore::new(MAX_BACKGROUND_WORKERS)),
             worker_tasks: Mutex::new(JoinSet::new()),
             store: None,
             branch_activity: None,
@@ -377,7 +382,8 @@ impl TaskService {
                     accepting: true,
                 }),
                 repo_locks: super::locks::ResourceLocks::default(),
-                workers: Arc::new(Semaphore::new(4)),
+                workers: Arc::new(Semaphore::new(TOTAL_WORKERS)),
+                background_workers: Arc::new(Semaphore::new(MAX_BACKGROUND_WORKERS)),
                 worker_tasks: Mutex::new(JoinSet::new()),
                 background: std::sync::Mutex::new(BackgroundTasks::default()),
                 background_drain: Mutex::new(()),
@@ -1802,5 +1808,97 @@ mod tests {
             .unwrap()
             .contains("Inspect repository state"));
         assert_eq!(store.list_task_snapshots().unwrap()[0].1, "failed");
+    }
+
+    #[tokio::test]
+    async fn background_fetch_budget_reserves_worker_slots_for_foreground_tasks() {
+        use std::sync::atomic::AtomicUsize;
+        use tokio::sync::Notify;
+
+        let service = TaskService::default();
+        let active_bg = Arc::new(AtomicUsize::new(0));
+        let max_active_bg = Arc::new(AtomicUsize::new(0));
+        let bg_started = Arc::new(Notify::new());
+        let bg_release = Arc::new(Notify::new());
+
+        let mut bg_ids = Vec::new();
+        for index in 0..4 {
+            let active = Arc::clone(&active_bg);
+            let max_active = Arc::clone(&max_active_bg);
+            let started = Arc::clone(&bg_started);
+            let release = Arc::clone(&bg_release);
+            let repo_id = format!("bg-repo-{index}");
+            let task = service
+                .submit(
+                    Some(repo_id.clone()),
+                    None,
+                    repo_id,
+                    "fetchBackground",
+                    move |_ctx| async move {
+                        let current = active.fetch_add(1, Ordering::SeqCst) + 1;
+                        max_active.fetch_max(current, Ordering::SeqCst);
+                        started.notify_waiters();
+                        release.notified().await;
+                        active.fetch_sub(1, Ordering::SeqCst);
+                        Ok(None)
+                    },
+                )
+                .await
+                .unwrap();
+            bg_ids.push(task.task_id);
+        }
+
+        // Wait until the background budget (2) is saturated.
+        for _ in 0..50 {
+            if active_bg.load(Ordering::SeqCst) >= MAX_BACKGROUND_WORKERS {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(active_bg.load(Ordering::SeqCst), MAX_BACKGROUND_WORKERS);
+
+        // Foreground commit task on another repository must run immediately without waiting for background fetches.
+        let fg = service
+            .submit(
+                Some("fg-repo".into()),
+                None,
+                "fg-repo",
+                "commit",
+                |_ctx| async move { Ok(None) },
+            )
+            .await
+            .unwrap();
+        let fg_done = timeout(Duration::from_secs(2), async {
+            loop {
+                let snapshot = service.get(&fg.task_id).await.unwrap();
+                if snapshot.status == TaskStatus::Succeeded {
+                    return snapshot;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("foreground task must not be starved by background fetch tasks");
+        assert_eq!(fg_done.status, TaskStatus::Succeeded);
+        assert!(max_active_bg.load(Ordering::SeqCst) <= MAX_BACKGROUND_WORKERS);
+
+        // Release all background tasks cleanly.
+        for _ in 0..4 {
+            bg_release.notify_waiters();
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        for id in bg_ids {
+            let _ = timeout(Duration::from_secs(2), async {
+                loop {
+                    let snapshot = service.get(&id).await.unwrap();
+                    if snapshot.status == TaskStatus::Succeeded {
+                        break;
+                    }
+                    bg_release.notify_waiters();
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+            .await;
+        }
     }
 }
