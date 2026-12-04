@@ -237,6 +237,25 @@ export function useAppViewModel(ctx: Shell & Connection & Repositories & DiffAre
         }
         break;
       }
+      case "editCommit": {
+        const baseParent = intent.targetParentOids?.[0];
+        if (baseParent) {
+          workflowDialog.openRebaseOnto(baseParent, { targetOid: intent.targetOid, action: "edit" }, intent.repoId);
+        }
+        break;
+      }
+      case "squashCommit": {
+        if (intent.targetGrandparentOid) {
+          workflowDialog.openRebaseOnto(intent.targetGrandparentOid, { targetOid: intent.targetOid, action: "squash" }, intent.repoId);
+        }
+        break;
+      }
+      case "fixupCommit": {
+        if (intent.targetGrandparentOid) {
+          workflowDialog.openRebaseOnto(intent.targetGrandparentOid, { targetOid: intent.targetOid, action: "fixup" }, intent.repoId);
+        }
+        break;
+      }
       case "dropCommit": {
         const baseParent = intent.targetParentOids?.[0];
         if (baseParent) {

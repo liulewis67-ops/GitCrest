@@ -263,27 +263,32 @@ export function CommitGraph({ api, repoId, selectedOid, initialScrollTop, refres
     [],
   );
 
-  const childrenByOid = useMemo(() => {
-    const map = new Map<string, string[]>();
+  const { childrenByOid, commitsByOid } = useMemo(() => {
+    const children = new Map<string, string[]>();
+    const byOid = new Map<string, CommitSummary>();
     for (const commit of commits) {
+      byOid.set(commit.oid, commit);
       for (const parentOid of commit.parents) {
-        const list = map.get(parentOid);
+        const list = children.get(parentOid);
         if (list) list.push(commit.oid);
-        else map.set(parentOid, [commit.oid]);
+        else children.set(parentOid, [commit.oid]);
       }
     }
-    return map;
+    return { childrenByOid: children, commitsByOid: byOid };
   }, [commits]);
 
   const openMenuContext = useMemo(() => {
     if (!contextMenu || !commitActionContext) return undefined;
+    const firstParentOid = contextMenu.commit.parents.length === 1 ? contextMenu.commit.parents[0] : undefined;
+    const firstParentCommit = firstParentOid ? commitsByOid.get(firstParentOid) : undefined;
     return buildCommitActionContext(commitActionContext, {
       oid: contextMenu.commit.oid,
       parentOids: contextMenu.commit.parents,
+      ...(firstParentCommit ? { firstParentParentOids: firstParentCommit.parents } : {}),
       childOids: childrenByOid.get(contextMenu.commit.oid) ?? [],
       subject: contextMenu.commit.subject,
     });
-  }, [childrenByOid, commitActionContext, contextMenu]);
+  }, [childrenByOid, commitActionContext, commitsByOid, contextMenu]);
 
   const navigateToCommit = useCallback((targetOid: string | undefined) => {
     if (!targetOid) return;

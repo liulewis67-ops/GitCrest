@@ -16,6 +16,9 @@ export type CommitActionId =
   | "goToChild"
   | "interactiveRebaseFromHere"
   | "rewordCommit"
+  | "editCommit"
+  | "squashCommit"
+  | "fixupCommit"
   | "dropCommit"
   | "undoLastCommit"
   | "reset";
@@ -29,6 +32,8 @@ export interface CommitTarget {
   oid: string;
   /** Parent OIDs when already known from history or commit detail; omitted when unknown. */
   parentOids?: readonly string[];
+  /** Grandparent OIDs (parents of the first parent) when already loaded in the graph. */
+  firstParentParentOids?: readonly string[];
   /** Child OIDs known from the currently loaded commit graph DAG. */
   childOids?: readonly string[];
   subject?: string;
@@ -56,6 +61,7 @@ export interface CommitActionIntent {
   targetSubject?: string;
   targetParentCount?: number;
   targetParentOids?: readonly string[];
+  targetGrandparentOid?: string;
   expectedHead: HeadIdentity;
 }
 
@@ -106,6 +112,9 @@ export function createCommitActionIntent(
       targetParentCount: context.target.parentOids.length,
       targetParentOids: context.target.parentOids,
     } : {}),
+    ...(context.target.firstParentParentOids?.length === 1
+      ? { targetGrandparentOid: context.target.firstParentParentOids[0] }
+      : {}),
     expectedHead: context.head,
   };
 }

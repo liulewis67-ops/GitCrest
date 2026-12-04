@@ -126,6 +126,7 @@ describe("commit-action-policy", () => {
       "goToParent",
       "interactiveRebaseFromHere",
       "rewordCommit",
+      "editCommit",
       "dropCommit",
       "reset",
     ]);
@@ -147,20 +148,37 @@ describe("commit-action-policy", () => {
   });
 
   it("P2: enables Undo Last Commit only on linear HEAD and restricts history editing on root/merge commits", () => {
-    const linearHead = baseContext({ target: { oid: HEAD_OID, parentOids: [PARENT_1], subject: "Latest" } });
+    const linearHead = baseContext({ target: { oid: HEAD_OID, parentOids: [PARENT_1], firstParentParentOids: [PARENT_2], subject: "Latest" } });
     expect(resolveCommitActionAvailability("undoLastCommit", linearHead, translate)).toEqual({ kind: "requiresPreflight" });
     expect(resolveCommitActionAvailability("interactiveRebaseFromHere", linearHead, translate)).toEqual({ kind: "requiresPreflight" });
     expect(resolveCommitActionAvailability("rewordCommit", linearHead, translate)).toEqual({ kind: "requiresPreflight" });
+    expect(resolveCommitActionAvailability("editCommit", linearHead, translate)).toEqual({ kind: "requiresPreflight" });
+    expect(resolveCommitActionAvailability("squashCommit", linearHead, translate)).toEqual({ kind: "requiresPreflight" });
+    expect(resolveCommitActionAvailability("fixupCommit", linearHead, translate)).toEqual({ kind: "requiresPreflight" });
     expect(resolveCommitActionAvailability("dropCommit", linearHead, translate)).toEqual({ kind: "requiresPreflight" });
+
+    const parentIsRoot = baseContext({ target: { oid: HEAD_OID, parentOids: [PARENT_1], firstParentParentOids: [], subject: "Child of root" } });
+    expect(resolveCommitActionAvailability("squashCommit", parentIsRoot, translate).kind).toBe("disabled");
+    expect(resolveCommitActionAvailability("fixupCommit", parentIsRoot, translate).kind).toBe("disabled");
+
+    const parentIsMerge = baseContext({ target: { oid: HEAD_OID, parentOids: [PARENT_1], firstParentParentOids: [OLD_OID, PARENT_2], subject: "Child of merge" } });
+    expect(resolveCommitActionAvailability("squashCommit", parentIsMerge, translate).kind).toBe("disabled");
+    expect(resolveCommitActionAvailability("fixupCommit", parentIsMerge, translate).kind).toBe("disabled");
 
     const rootCommit = baseContext({ target: { oid: OLD_OID, parentOids: [], subject: "Root" } });
     expect(resolveCommitActionAvailability("interactiveRebaseFromHere", rootCommit, translate).kind).toBe("disabled");
     expect(resolveCommitActionAvailability("rewordCommit", rootCommit, translate).kind).toBe("disabled");
+    expect(resolveCommitActionAvailability("editCommit", rootCommit, translate).kind).toBe("disabled");
+    expect(resolveCommitActionAvailability("squashCommit", rootCommit, translate).kind).toBe("disabled");
+    expect(resolveCommitActionAvailability("fixupCommit", rootCommit, translate).kind).toBe("disabled");
     expect(resolveCommitActionAvailability("dropCommit", rootCommit, translate).kind).toBe("disabled");
 
     const mergeCommit = baseContext({ target: { oid: OLD_OID, parentOids: [PARENT_1, PARENT_2], subject: "Merge" } });
     expect(resolveCommitActionAvailability("interactiveRebaseFromHere", mergeCommit, translate).kind).toBe("disabled");
     expect(resolveCommitActionAvailability("rewordCommit", mergeCommit, translate).kind).toBe("disabled");
+    expect(resolveCommitActionAvailability("editCommit", mergeCommit, translate).kind).toBe("disabled");
+    expect(resolveCommitActionAvailability("squashCommit", mergeCommit, translate).kind).toBe("disabled");
+    expect(resolveCommitActionAvailability("fixupCommit", mergeCommit, translate).kind).toBe("disabled");
     expect(resolveCommitActionAvailability("dropCommit", mergeCommit, translate).kind).toBe("disabled");
   });
 

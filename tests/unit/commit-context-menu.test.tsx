@@ -234,4 +234,41 @@ describe("CommitGraph context menu", () => {
       targetOid: COMMIT_OLD.oid,
     }));
   });
+
+  it("P2/P3: dispatches Edit, Squash, and Fixup with linear grandparent OID from loaded DAG", async () => {
+    const api = makeApi();
+    const onCommitAction = vi.fn();
+    render(
+      <CommitGraph
+        api={api}
+        repoId="repo_1"
+        selectedOid={COMMIT_HEAD.oid}
+        initialScrollTop={0}
+        onScrollPosition={vi.fn()}
+        onSelect={vi.fn()}
+        commitActionContext={BASE_ACTION_CTX}
+        onCommitAction={onCommitAction}
+      />,
+    );
+
+    const headRow = await screen.findByRole("button", { name: /HEAD commit/ });
+    fireEvent.contextMenu(headRow, { clientX: 100, clientY: 100 });
+    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Squash into Parent…" }));
+    expect(onCommitAction).toHaveBeenCalledWith(expect.objectContaining({
+      action: "squashCommit",
+      targetOid: COMMIT_HEAD.oid,
+      targetGrandparentOid: COMMIT_MERGE.oid,
+    }));
+
+    // COMMIT_OLD's parent is COMMIT_MERGE (2 parents), so Squash/Fixup must be disabled with reason.
+    const oldRow = screen.getByRole("button", { name: /Older normal commit/ });
+    fireEvent.contextMenu(oldRow, { clientX: 100, clientY: 100 });
+    const squashOnMergeParent = within(screen.getByRole("menu")).getByRole("menuitem", { name: /Squash into Parent…/ });
+    expect(squashOnMergeParent.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Edit Commit…" }));
+    expect(onCommitAction).toHaveBeenCalledWith(expect.objectContaining({
+      action: "editCommit",
+      targetOid: COMMIT_OLD.oid,
+    }));
+  });
 });

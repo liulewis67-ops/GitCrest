@@ -49,6 +49,12 @@ function actionLabel(action: CommitActionId, context: CommitActionContext, t: Tr
       return t("hv.interactiveRebase");
     case "rewordCommit":
       return t("hv.rewordCommit");
+    case "editCommit":
+      return t("hv.editCommit");
+    case "squashCommit":
+      return t("hv.squashCommit");
+    case "fixupCommit":
+      return t("hv.fixupCommit");
     case "dropCommit":
       return t("hv.dropCommit");
     case "undoLastCommit":
@@ -63,7 +69,7 @@ const ORDERED_GROUPS: ReadonlyArray<readonly CommitActionId[]> = [
   ["cherryPick", "revert", "merge"],
   ["checkout", "createBranch", "createTag", "createWorktree"],
   ["createPatch", "goToParent", "goToChild"],
-  ["interactiveRebaseFromHere", "rewordCommit", "dropCommit", "undoLastCommit", "reset"],
+  ["interactiveRebaseFromHere", "rewordCommit", "editCommit", "squashCommit", "fixupCommit", "dropCommit", "undoLastCommit", "reset"],
 ];
 
 /**
@@ -85,8 +91,13 @@ export function buildCommitMenuItems(
         || (action === "goToChild" && context.target.childOids === undefined)) {
         continue;
       }
-      if ((action === "interactiveRebaseFromHere" || action === "rewordCommit" || action === "dropCommit")
+      if ((action === "interactiveRebaseFromHere" || action === "rewordCommit" || action === "editCommit" || action === "dropCommit")
         && context.target.parentOids === undefined) {
+        continue;
+      }
+      if ((action === "squashCommit" || action === "fixupCommit")
+        && (context.target.parentOids === undefined
+          || (context.target.parentOids.length === 1 && context.target.firstParentParentOids === undefined))) {
         continue;
       }
       if (action === "undoLastCommit"
