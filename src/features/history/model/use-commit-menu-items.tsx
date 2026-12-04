@@ -45,6 +45,14 @@ function actionLabel(action: CommitActionId, context: CommitActionContext, t: Tr
       return t("hv.goToParent");
     case "goToChild":
       return t("hv.goToChild");
+    case "interactiveRebaseFromHere":
+      return t("hv.interactiveRebase");
+    case "rewordCommit":
+      return t("hv.rewordCommit");
+    case "dropCommit":
+      return t("hv.dropCommit");
+    case "undoLastCommit":
+      return t("hv.undoLastCommit");
     case "reset":
       return branch ? t("hv.resetBranchToHere", { branch }) : t("hv.reset");
   }
@@ -55,7 +63,7 @@ const ORDERED_GROUPS: ReadonlyArray<readonly CommitActionId[]> = [
   ["cherryPick", "revert", "merge"],
   ["checkout", "createBranch", "createTag", "createWorktree"],
   ["createPatch", "goToParent", "goToChild"],
-  ["reset"],
+  ["interactiveRebaseFromHere", "rewordCommit", "dropCommit", "undoLastCommit", "reset"],
 ];
 
 /**
@@ -77,6 +85,14 @@ export function buildCommitMenuItems(
         || (action === "goToChild" && context.target.childOids === undefined)) {
         continue;
       }
+      if ((action === "interactiveRebaseFromHere" || action === "rewordCommit" || action === "dropCommit")
+        && context.target.parentOids === undefined) {
+        continue;
+      }
+      if (action === "undoLastCommit"
+        && (context.head.kind !== "branch" || context.target.oid !== context.head.oid || context.target.parentOids === undefined)) {
+        continue;
+      }
       const availability = resolveCommitActionAvailability(action, context, t);
       const disabled = availability.kind === "disabled";
       const reason = availability.kind === "disabled"
@@ -89,7 +105,7 @@ export function buildCommitMenuItems(
         label: actionLabel(action, context, t),
         disabled,
         title: reason,
-        danger: action === "reset",
+        danger: action === "reset" || action === "dropCommit",
         separatorBefore: isFirstInGroup && items.length > 0,
         onSelect: () => dispatch(createCommitActionIntent(action, context)),
       });

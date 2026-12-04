@@ -14,6 +14,10 @@ export type CommitActionId =
   | "createPatch"
   | "goToParent"
   | "goToChild"
+  | "interactiveRebaseFromHere"
+  | "rewordCommit"
+  | "dropCommit"
+  | "undoLastCommit"
   | "reset";
 
 export type HeadIdentity =
@@ -51,6 +55,7 @@ export interface CommitActionIntent {
   targetOid: string;
   targetSubject?: string;
   targetParentCount?: number;
+  targetParentOids?: readonly string[];
   expectedHead: HeadIdentity;
 }
 
@@ -97,7 +102,10 @@ export function createCommitActionIntent(
     repoId: context.repoId,
     targetOid: context.target.oid,
     ...(context.target.subject !== undefined ? { targetSubject: context.target.subject } : {}),
-    ...(context.target.parentOids !== undefined ? { targetParentCount: context.target.parentOids.length } : {}),
+    ...(context.target.parentOids !== undefined ? {
+      targetParentCount: context.target.parentOids.length,
+      targetParentOids: context.target.parentOids,
+    } : {}),
     expectedHead: context.head,
   };
 }

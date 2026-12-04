@@ -223,6 +223,34 @@ export function useAppViewModel(ctx: Shell & Connection & Repositories & DiffAre
         });
         break;
       }
+      case "interactiveRebaseFromHere": {
+        const baseParent = intent.targetParentOids?.[0];
+        if (baseParent) {
+          workflowDialog.openRebaseOnto(baseParent, { targetOid: intent.targetOid, action: "pick" }, intent.repoId);
+        }
+        break;
+      }
+      case "rewordCommit": {
+        const baseParent = intent.targetParentOids?.[0];
+        if (baseParent) {
+          workflowDialog.openRebaseOnto(baseParent, { targetOid: intent.targetOid, action: "reword" }, intent.repoId);
+        }
+        break;
+      }
+      case "dropCommit": {
+        const baseParent = intent.targetParentOids?.[0];
+        if (baseParent) {
+          workflowDialog.openRebaseOnto(baseParent, { targetOid: intent.targetOid, action: "drop" }, intent.repoId);
+        }
+        break;
+      }
+      case "undoLastCommit": {
+        const parentOid = intent.targetParentOids?.[0];
+        if (parentOid) {
+          workflowDialog.openReset(parentOid, intent.repoId, "soft");
+        }
+        break;
+      }
       case "reset":
         workflowDialog.openReset(intent.targetOid, intent.repoId);
         break;

@@ -109,6 +109,7 @@ describe("CommitGraph context menu", () => {
       targetOid: COMMIT_OLD.oid,
       targetSubject: COMMIT_OLD.subject,
       targetParentCount: 1,
+      targetParentOids: COMMIT_OLD.parents,
       expectedHead: BASE_ACTION_CTX.head,
     });
     expect(screen.queryByRole("menu")).toBeNull();

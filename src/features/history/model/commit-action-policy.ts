@@ -99,6 +99,29 @@ export function resolveCommitActionAvailability(
     return { kind: "requiresPreflight" };
   }
 
+  if (action === "undoLastCommit") {
+    if (context.target.oid !== context.head.oid) {
+      return { kind: "disabled", reason: t("hv.resetIsHead") };
+    }
+    if (!context.target.parentOids || context.target.parentOids.length === 0) {
+      return { kind: "disabled", reason: t("hv.undoRootUnsupported") };
+    }
+    if (context.target.parentOids.length > 1) {
+      return { kind: "disabled", reason: t("hv.undoMergeUnsupported") };
+    }
+    return { kind: "requiresPreflight" };
+  }
+
+  if (action === "interactiveRebaseFromHere" || action === "rewordCommit" || action === "dropCommit") {
+    if (!context.target.parentOids || context.target.parentOids.length === 0) {
+      return { kind: "disabled", reason: t("hv.rebaseRootUnsupported") };
+    }
+    if (context.target.parentOids.length > 1) {
+      return { kind: "disabled", reason: t("hv.rebaseMergeUnsupported") };
+    }
+    return { kind: "requiresPreflight" };
+  }
+
   if (action === "merge") {
     if (context.target.oid === context.head.oid) {
       return { kind: "disabled", reason: t("hv.mergeAlreadyIncluded") };

@@ -124,6 +124,9 @@ describe("commit-action-policy", () => {
       "createWorktree",
       "createPatch",
       "goToParent",
+      "interactiveRebaseFromHere",
+      "rewordCommit",
+      "dropCommit",
       "reset",
     ]);
     expect(items.find((i) => i.id === "cherryPick")?.label).toBe("Cherry-pick into dev");
@@ -138,8 +141,27 @@ describe("commit-action-policy", () => {
       targetOid: OLD_OID,
       targetSubject: "fix: menu",
       targetParentCount: 1,
+      targetParentOids: [PARENT_1],
       expectedHead: { kind: "branch", fullRef: "refs/heads/dev", name: "dev", oid: HEAD_OID },
     });
+  });
+
+  it("P2: enables Undo Last Commit only on linear HEAD and restricts history editing on root/merge commits", () => {
+    const linearHead = baseContext({ target: { oid: HEAD_OID, parentOids: [PARENT_1], subject: "Latest" } });
+    expect(resolveCommitActionAvailability("undoLastCommit", linearHead, translate)).toEqual({ kind: "requiresPreflight" });
+    expect(resolveCommitActionAvailability("interactiveRebaseFromHere", linearHead, translate)).toEqual({ kind: "requiresPreflight" });
+    expect(resolveCommitActionAvailability("rewordCommit", linearHead, translate)).toEqual({ kind: "requiresPreflight" });
+    expect(resolveCommitActionAvailability("dropCommit", linearHead, translate)).toEqual({ kind: "requiresPreflight" });
+
+    const rootCommit = baseContext({ target: { oid: OLD_OID, parentOids: [], subject: "Root" } });
+    expect(resolveCommitActionAvailability("interactiveRebaseFromHere", rootCommit, translate).kind).toBe("disabled");
+    expect(resolveCommitActionAvailability("rewordCommit", rootCommit, translate).kind).toBe("disabled");
+    expect(resolveCommitActionAvailability("dropCommit", rootCommit, translate).kind).toBe("disabled");
+
+    const mergeCommit = baseContext({ target: { oid: OLD_OID, parentOids: [PARENT_1, PARENT_2], subject: "Merge" } });
+    expect(resolveCommitActionAvailability("interactiveRebaseFromHere", mergeCommit, translate).kind).toBe("disabled");
+    expect(resolveCommitActionAvailability("rewordCommit", mergeCommit, translate).kind).toBe("disabled");
+    expect(resolveCommitActionAvailability("dropCommit", mergeCommit, translate).kind).toBe("disabled");
   });
 
   it("derives HeadIdentity accurately for attached, detached, and unborn repositories", () => {
