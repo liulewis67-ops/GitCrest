@@ -31,6 +31,9 @@ export default defineConfig({
   },
   renderer: {
     root: ".",
+    server: {
+      host: "127.0.0.1",
+    },
     plugins: [react(), tailwindcss()],
     worker: {
       format: "es",
