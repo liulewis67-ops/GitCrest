@@ -155,3 +155,69 @@ it("lets the user force a merge commit when a fast-forward is possible", async (
   await waitFor(() => expect(startRepositoryWorkflow).toHaveBeenCalledTimes(2));
   expect(startRepositoryWorkflow.mock.calls[1]?.[1]).toEqual({ action: "merge", targetOid: "a".repeat(40), expectedHeadOid: "b".repeat(40), noFastForward: true });
 });
+
+it("requires explicit mainline parent selection for merge-commit cherry-pick and never auto-starts", async () => {
+  const parent1 = "1".repeat(40);
+  const parent2 = "2".repeat(40);
+  const preflight = {
+    repoId: "repo_fixture",
+    action: "cherryPick" as const,
+    headOid: "b".repeat(40),
+    headIdentity: { kind: "branch" as const, fullRef: "refs/heads/dev" },
+    currentBranch: "dev",
+    targetOid: "a".repeat(40),
+    targetSubject: "Merge branch feature",
+    targetParents: [
+      { oid: parent1, subject: "Mainline base" },
+      { oid: parent2, subject: "Feature work" },
+    ],
+    targetParentCount: 2,
+    requiresMainline: true,
+    operationInProgress: null,
+    isClean: true,
+    dirtyPaths: [],
+    omittedDirtyPathCount: 0,
+    conflictedPaths: [],
+    omittedConflictedPathCount: 0,
+    canStart: true,
+    mergeKind: null,
+    incomingCommitCount: null,
+  };
+  const startRepositoryWorkflow = vi.fn().mockResolvedValue({ taskId: "task-cp" });
+  const onCompareParent = vi.fn();
+  const api = cancellableApi({ preflightRepositoryWorkflow: vi.fn().mockResolvedValue(preflight), startRepositoryWorkflow });
+
+  render(
+    <WorkflowDialog
+      api={api}
+      repoId="repo_fixture"
+      targetOid={preflight.targetOid}
+      action="cherryPick"
+      autoStart
+      onCompareParent={onCompareParent}
+      onClose={vi.fn()}
+      onStarted={vi.fn()}
+    />,
+  );
+
+  const startButton = await screen.findByRole("button", { name: "Start cherry-pick" }) as HTMLButtonElement;
+  expect(startButton.disabled).toBe(true);
+  expect(startRepositoryWorkflow).not.toHaveBeenCalled();
+
+  const previewButtons = screen.getAllByRole("button", { name: "Preview diff" });
+  fireEvent.click(previewButtons[1]);
+  expect(onCompareParent).toHaveBeenCalledExactlyOnceWith(parent2, preflight.targetOid);
+
+  const parent2Radio = screen.getByRole("radio", { name: /Parent 2/ });
+  fireEvent.click(parent2Radio);
+  expect(startButton.disabled).toBe(false);
+
+  fireEvent.click(startButton);
+  await waitFor(() => expect(startRepositoryWorkflow).toHaveBeenCalledExactlyOnceWith("repo_fixture", {
+    action: "cherryPick",
+    targetOid: preflight.targetOid,
+    expectedHeadOid: preflight.headOid,
+    expectedHeadIdentity: preflight.headIdentity,
+    mainline: 2,
+  }));
+});

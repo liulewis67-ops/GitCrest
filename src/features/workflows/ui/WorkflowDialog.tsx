@@ -21,7 +21,7 @@ function headIdentitiesMatch(
   return true;
 }
 
-export function WorkflowDialog({ api, repoId, targetOid, action, targetLabel, expectedHeadIdentity, expectedHeadOid, autoStart = false, onClose, onStarted }: {
+export function WorkflowDialog({ api, repoId, targetOid, action, targetLabel, expectedHeadIdentity, expectedHeadOid, autoStart = false, onCompareParent, onClose, onStarted }: {
   api: GitCrestApiClient;
   repoId: string;
   targetOid: string;
@@ -34,6 +34,8 @@ export function WorkflowDialog({ api, repoId, targetOid, action, targetLabel, ex
   expectedHeadOid?: string;
   /** Execute after a clean preflight; only show review for exceptions. */
   autoStart?: boolean;
+  /** Opens a comparison between a chosen merge parent and the merge commit. */
+  onCompareParent?: (parentOid: string, targetOid: string) => void;
   onClose: () => void;
   onStarted: (task: Awaited<ReturnType<GitCrestApiClient["startRepositoryWorkflow"]>>) => void;
 }) {
@@ -43,6 +45,7 @@ export function WorkflowDialog({ api, repoId, targetOid, action, targetLabel, ex
   const [state, setState] = useState<{ key: string; loading: boolean; snapshot?: WorkflowPreflightResponse; error?: DisplayError }>({ key: "", loading: false });
   const [busy, setBusy] = useState(false);
   const [noFastForward, setNoFastForward] = useState(false);
+  const [mainline, setMainline] = useState<number>();
 
   const [error, setError] = useState<DisplayError>("");
   const [refreshKey, setRefreshKey] = useState(0);
@@ -55,6 +58,7 @@ export function WorkflowDialog({ api, repoId, targetOid, action, targetLabel, ex
 
   useEffect(() => {
     setIdentityAcknowledged(false);
+    setMainline(undefined);
   }, [key, expectedHeadIdentity, expectedHeadOid]);
 
   useEffect(() => {
@@ -120,8 +124,10 @@ export function WorkflowDialog({ api, repoId, targetOid, action, targetLabel, ex
     || (Boolean(expectedHeadOid) && snapshot.headOid !== expectedHeadOid)
   ));
 
+  const mainlineMissing = Boolean(snapshot?.requiresMainline && (!mainline || mainline < 1 || mainline > snapshot.targetParentCount));
+
   async function confirm() {
-    if (!snapshot?.canStart || !snapshot.headOid || busy || identityMismatch) return;
+    if (!snapshot?.canStart || !snapshot.headOid || busy || identityMismatch || mainlineMissing) return;
     setBusy(true);
     setError("");
     try {
@@ -131,6 +137,7 @@ export function WorkflowDialog({ api, repoId, targetOid, action, targetLabel, ex
         expectedHeadOid: snapshot.headOid,
         ...(snapshot.headIdentity ? { expectedHeadIdentity: snapshot.headIdentity } : {}),
         ...(action === "merge" && noFastForward ? { noFastForward: true } : {}),
+        ...(snapshot.requiresMainline && mainline ? { mainline } : {}),
       }));
     } catch (reason) {
       setError(describeApiError(reason, t("wf.startFailed")));
@@ -156,7 +163,46 @@ export function WorkflowDialog({ api, repoId, targetOid, action, targetLabel, ex
           <div className="repositoryFact"><span>{t("wf.head")}</span><strong className="monoText">{snapshot.headOid?.slice(0, 12) || t("wf.unborn")}</strong></div>
           {action === "revert" && snapshot.canStart && !identityMismatch && <p className="cloneHelp">{t("wf.revertNote")}</p>}
           {identityMismatch && <p className="taskCenterError" role="alert">{t("wf.identityChanged")}</p>}
-          {snapshot.requiresMainline && <p className="taskCenterError" role="alert">{t("wf.requiresMainline")}</p>}
+          {snapshot.requiresMainline && (
+            <fieldset className="workflowMainlineGroup" disabled={busy}>
+              <legend>{t("wf.mainlineLabel")}</legend>
+              <p className="cloneHelp">{t(action === "revert" ? "wf.mainlineRevertHelp" : "wf.mainlineCherryPickHelp")}</p>
+              <div className="workflowMainlineOptions">
+                {(snapshot.targetParents ?? []).map((parent, idx) => {
+                  const index = idx + 1;
+                  return (
+                    <div className="workflowMainlineOption" key={parent.oid}>
+                      <label className="rebaseConfirm">
+                        <input
+                          type="radio"
+                          name="workflow-mainline"
+                          value={index}
+                          checked={mainline === index}
+                          onChange={() => setMainline(index)}
+                        />
+                        <span>
+                          <strong>{t("wf.mainlineParent", { index })}</strong>{" "}
+                          <span className="monoText">{parent.oid.slice(0, 8)}</span>{" "}
+                          <span>{parent.subject || t("push.noSubject")}</span>
+                        </span>
+                      </label>
+                      {onCompareParent && (
+                        <Button
+                          variant="quiet"
+                          size="compact"
+                          type="button"
+                          disabled={busy}
+                          onClick={() => onCompareParent(parent.oid, snapshot.targetOid)}
+                        >
+                          {t("wf.mainlinePreviewDiff")}
+                        </Button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </fieldset>
+          )}
           {snapshot.mergeKind === "upToDate" && <p className="cloneHelp" role="status">{t("wf.upToDate")}</p>}
           {snapshot.mergeKind === "fastForward" && <><p className="cloneHelp" role="status">{noFastForward ? t("wf.mergeCommitWill", { count: snapshot.incomingCommitCount }) : t("wf.fastForward", { count: snapshot.incomingCommitCount })}</p>
             <label className="rebaseConfirm"><input type="checkbox" checked={noFastForward} disabled={busy} onChange={(event) => setNoFastForward(event.target.checked)} />{t("wf.alwaysMergeCommit")}</label></>}
@@ -171,6 +217,6 @@ export function WorkflowDialog({ api, repoId, targetOid, action, targetLabel, ex
         {error && <p className="taskCenterError" role="alert"><ErrorMessage error={error} /></p>}
 
       </div>
-      <DialogFooter className="taskCenterActions"><Button variant="secondary" disabled={busy} onClick={onClose}>{t("common.cancel")}</Button><Button variant="quiet" size="compact" type="button" disabled={busy || state.loading} onClick={() => { setError(""); setIdentityAcknowledged(true); setRefreshKey((current) => current + 1); }}>{t("wf.refresh")}</Button><Button variant="primary" type="button" disabled={!snapshot?.canStart || !snapshot.headOid || busy || identityMismatch} onClick={() => void confirm()}>{busy ? t("wf.starting") : startLabels[action]}</Button></DialogFooter>
+      <DialogFooter className="taskCenterActions"><Button variant="secondary" disabled={busy} onClick={onClose}>{t("common.cancel")}</Button><Button variant="quiet" size="compact" type="button" disabled={busy || state.loading} onClick={() => { setError(""); setIdentityAcknowledged(true); setRefreshKey((current) => current + 1); }}>{t("wf.refresh")}</Button><Button variant="primary" type="button" disabled={!snapshot?.canStart || !snapshot.headOid || busy || identityMismatch || mainlineMissing} onClick={() => void confirm()}>{busy ? t("wf.starting") : startLabels[action]}</Button></DialogFooter>
     </Dialog>;
 }

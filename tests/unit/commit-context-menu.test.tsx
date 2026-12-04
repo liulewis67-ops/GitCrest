@@ -108,6 +108,7 @@ describe("CommitGraph context menu", () => {
       repoId: "repo_1",
       targetOid: COMMIT_OLD.oid,
       targetSubject: COMMIT_OLD.subject,
+      targetParentCount: 1,
       expectedHead: BASE_ACTION_CTX.head,
     });
     expect(screen.queryByRole("menu")).toBeNull();
@@ -132,7 +133,7 @@ describe("CommitGraph context menu", () => {
     expect(screen.getByRole("menu")).toBeTruthy();
   });
 
-  it("FE-05/FE-09: keeps only one menu when rapidly right-clicking A then B, and disables merge-commit cherry-pick/revert with accessible reason", async () => {
+  it("FE-05/FE-09: keeps only one menu when rapidly right-clicking A then B, and passes targetParentCount for merge commits", async () => {
     const api = makeApi();
     const onCommitAction = vi.fn();
 
@@ -160,15 +161,12 @@ describe("CommitGraph context menu", () => {
     expect(menus[0].getAttribute("aria-label")).toBe(`Actions for commit ${COMMIT_MERGE.oid.slice(0, 7)}`);
 
     const revertItem = within(menus[0]).getByRole("menuitem", { name: /Revert Commit/ });
-    expect(revertItem.getAttribute("aria-disabled")).toBe("true");
-    expect(revertItem.getAttribute("aria-describedby")).toBeTruthy();
+    expect(revertItem.getAttribute("aria-disabled")).toBeNull();
     fireEvent.click(revertItem);
-    expect(onCommitAction).not.toHaveBeenCalled();
-
-    fireEvent.click(within(menus[0]).getByRole("menuitem", { name: "Copy Commit SHA" }));
     expect(onCommitAction).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      action: "copySha",
+      action: "revert",
       targetOid: COMMIT_MERGE.oid,
+      targetParentCount: 2,
     }));
   });
 

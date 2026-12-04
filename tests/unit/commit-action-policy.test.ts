@@ -91,10 +91,10 @@ describe("commit-action-policy", () => {
     expect(resolveCommitActionAvailability("cherryPick", unborn, translate).kind).toBe("disabled");
   });
 
-  it("FE-08/FE-09: blocks merge commits for cherry-pick and revert in P0, but allows root commits and unknown parents", () => {
+  it("FE-08/FE-09: enters preflight for merge commits (mainline selection), root commits, and unknown parents", () => {
     const mergeCommit = baseContext({ target: { oid: OLD_OID, parentOids: [PARENT_1, PARENT_2], subject: "Merge branch" } });
-    expect(resolveCommitActionAvailability("cherryPick", mergeCommit, translate).kind).toBe("disabled");
-    expect(resolveCommitActionAvailability("revert", mergeCommit, translate).kind).toBe("disabled");
+    expect(resolveCommitActionAvailability("cherryPick", mergeCommit, translate).kind).toBe("requiresPreflight");
+    expect(resolveCommitActionAvailability("revert", mergeCommit, translate).kind).toBe("requiresPreflight");
     expect(resolveCommitActionAvailability("merge", mergeCommit, translate)).toEqual({ kind: "requiresPreflight" });
 
     const rootCommit = baseContext({ target: { oid: OLD_OID, parentOids: [], subject: "Initial commit" } });
@@ -134,6 +134,7 @@ describe("commit-action-policy", () => {
       repoId: "repo_1",
       targetOid: OLD_OID,
       targetSubject: "fix: menu",
+      targetParentCount: 1,
       expectedHead: { kind: "branch", fullRef: "refs/heads/dev", name: "dev", oid: HEAD_OID },
     });
   });

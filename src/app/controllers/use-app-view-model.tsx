@@ -169,12 +169,14 @@ export function useAppViewModel(ctx: Shell & Connection & Repositories & DiffAre
       case "merge":
       case "revert": {
         const expectedHeadOid = intent.expectedHead.kind === "unborn" ? undefined : intent.expectedHead.oid;
+        const requiresReview = intent.action === "revert"
+          || (intent.action === "cherryPick" && (intent.targetParentCount ?? 0) > 1);
         workflowDialog.open(
           intent.repoId,
           intent.targetOid,
           intent.action,
           undefined,
-          intent.action === "revert",
+          requiresReview,
           toWorkflowHeadIdentity(intent.expectedHead),
           expectedHeadOid,
         );

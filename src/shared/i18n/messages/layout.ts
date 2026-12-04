@@ -160,6 +160,7 @@ export const layout = {
   "hv.resolveConflictsFirst": ["Resolve active conflicts before starting another Git workflow.", "开始新的 Git 工作流之前，请先解决当前冲突。"],
   "hv.detachedHeadBlocked": ["HEAD is detached. Switch to or create a branch first.", "当前处于游离 HEAD 状态。请先切换或创建分支。"],
   "hv.mergeCommitUnsupported": ["Merge commits require choosing a mainline parent, which is not yet supported.", "合并提交需要选择主线父提交，当前版本暂不支持。"],
+  "hv.mergeCommitMainlineHint": ["You will choose which mainline parent to use before starting.", "开始前需要选择要使用的主线父提交。"],
   "hv.invalidCommit": ["This commit ID is not valid.", "此提交 ID 无效。"],
   "hv.selectCommit": ["Select a commit", "请选择一个提交"],
   "hv.selectCommitHint": ["Pick a commit from the list to see what it changed.", "从列表中选择一个提交，查看它改动了什么。"],

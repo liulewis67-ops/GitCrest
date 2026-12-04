@@ -44,6 +44,7 @@ export interface CommitActionIntent {
   repoId: string;
   targetOid: string;
   targetSubject?: string;
+  targetParentCount?: number;
   expectedHead: HeadIdentity;
 }
 
@@ -90,6 +91,7 @@ export function createCommitActionIntent(
     repoId: context.repoId,
     targetOid: context.target.oid,
     ...(context.target.subject !== undefined ? { targetSubject: context.target.subject } : {}),
+    ...(context.target.parentOids !== undefined ? { targetParentCount: context.target.parentOids.length } : {}),
     expectedHead: context.head,
   };
 }

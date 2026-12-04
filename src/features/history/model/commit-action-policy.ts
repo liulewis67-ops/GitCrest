@@ -85,10 +85,10 @@ export function resolveCommitActionAvailability(
 
   // cherryPick and revert:
   // Never disabled by historyScope or target === HEAD.
-  // P0 blocks merge commits (parentOids.length > 1) until mainline selection lands in P1.
+  // Merge commits (parentOids.length > 1) enter review/preflight for explicit mainline parent selection.
   // Root commits (parentOids.length === 0) and unknown parents stay requiresPreflight.
   if (context.target.parentOids && context.target.parentOids.length > 1) {
-    return { kind: "disabled", reason: t("hv.mergeCommitUnsupported") };
+    return { kind: "requiresPreflight", hint: t("hv.mergeCommitMainlineHint") };
   }
 
   return { kind: "requiresPreflight" };
