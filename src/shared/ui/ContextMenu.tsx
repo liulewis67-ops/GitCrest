@@ -1,5 +1,5 @@
 import { navigateMenu } from "../hooks/use-menu-placement";
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 export type ContextMenuItem = {
@@ -21,14 +21,19 @@ const VIEWPORT_MARGIN = 6;
  * A right-click menu opened at a point, such as the pointer. It stays inside the window, takes keyboard focus, and
  * closes on a choice, Escape, a click elsewhere, scrolling or resizing; focus then returns to `returnFocusTo`.
  */
-export function ContextMenu({ x, y, label, items, returnFocusTo, onClose }: {
+export function ContextMenu({ x, y, label, items, returnFocusTo, onRestoreFocus, explainUnavailable = false, onClose }: {
   x: number;
   y: number;
   label: string;
   items: ContextMenuItem[];
   returnFocusTo?: HTMLElement | null;
+  /** Custom focus restoration for virtualized lists where trigger nodes may be recycled. */
+  onRestoreFocus?: () => void;
+  /** Keep unavailable actions focusable so keyboard and assistive-tech users can inspect their reason. */
+  explainUnavailable?: boolean;
   onClose: () => void;
 }) {
+  const reasonId = useId();
   const menuRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -79,12 +84,19 @@ export function ContextMenu({ x, y, label, items, returnFocusTo, onClose }: {
 
   // The menu is hidden until placed, and a hidden button cannot take focus.
   useEffect(() => {
-    if (position.ready) menuRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
+    if (!position.ready) return;
+    const firstEnabled = menuRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled):not([aria-disabled='true'])");
+    const firstFocusable = firstEnabled ?? menuRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)");
+    firstFocusable?.focus({ preventScroll: true });
   }, [position.ready]);
 
   function closeAndRestoreFocus() {
     onClose();
-    returnFocusTo?.focus();
+    if (onRestoreFocus) {
+      onRestoreFocus();
+    } else if (returnFocusTo?.isConnected) {
+      returnFocusTo.focus();
+    }
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) { navigateMenu(event, closeAndRestoreFocus); }
@@ -100,9 +112,21 @@ export function ContextMenu({ x, y, label, items, returnFocusTo, onClose }: {
       onContextMenu={(event) => event.preventDefault()}
     >
       {items.map((item, index) => <div className={item.separatorBefore || (index > 0 && Boolean(item.danger) !== Boolean(items[index - 1].danger)) ? "actionMenuGroup separated" : "actionMenuGroup"} key={item.id} role="none">
-        <button type="button" role="menuitem" className={item.danger ? "danger" : undefined} disabled={item.disabled} title={item.title} onClick={() => { closeAndRestoreFocus(); item.onSelect(); }}>
+        <button
+          type="button"
+          role="menuitem"
+          className={item.danger ? "danger" : undefined}
+          disabled={item.disabled && !explainUnavailable}
+          aria-disabled={item.disabled && explainUnavailable || undefined}
+          aria-describedby={item.disabled && explainUnavailable && item.title ? `${reasonId}-${index}` : undefined}
+          title={item.title}
+          onClick={() => { if (item.disabled) return; closeAndRestoreFocus(); item.onSelect(); }}
+        >
           <span className="contextMenuIcon" aria-hidden="true">{item.icon}</span>
-          <span>{item.label}</span>
+          <span>
+            {item.label}
+            {item.disabled && explainUnavailable && item.title && <small className="actionMenuUnavailableReason" id={`${reasonId}-${index}`}>{item.title}</small>}
+          </span>
         </button>
       </div>)}
     </div>,

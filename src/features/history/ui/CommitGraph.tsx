@@ -1,4 +1,5 @@
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
+import { ContextMenu } from "../../../shared/ui/ContextMenu";
 import { MetaList } from "../../../shared/ui/MetaList";
 import { ErrorMessage } from "../../../shared/ui/ErrorMessage";
 import { Icon } from "../../../shared/ui/Icon";
@@ -6,9 +7,15 @@ import type { DisplayError } from "../../../shared/i18n/api-errors";
 import { useI18n } from "../../../shared/i18n";
 import { GRAPH_ROW_HEIGHT, useAppearance } from "../../settings";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, FormEvent, KeyboardEvent, ReactNode, UIEvent } from "react";
+import type { CSSProperties, FormEvent, KeyboardEvent, MouseEvent, ReactNode, UIEvent } from "react";
 import type { GitCrestApiClient } from "../../../api/client";
 import type { components } from "../../../api/schema";
+import {
+  buildCommitActionContext,
+  type CommitActionContextBase,
+  type CommitActionIntent,
+} from "../model/commit-action-context";
+import { useCommitMenuItems } from "../model/use-commit-menu-items";
 import { useHistoryFilters } from "../model/use-history-filters";
 import { useRepositoryHistory } from "../model/use-repository-history";
 import { useCommitTags, type CommitTagLabel } from "../model/use-commit-tags";
@@ -46,6 +53,8 @@ type CommitGraphProps = {
   onClearBranchScope?: () => void;
   onScrollPosition: (scrollTop: number) => void;
   onSelect: (oid: string) => void;
+  commitActionContext?: CommitActionContextBase;
+  onCommitAction?: (intent: CommitActionIntent) => void;
   onReadError?: (error: DisplayError | undefined) => void;
   renderError?: (error: DisplayError, retry: () => void) => ReactNode;
 };
@@ -65,6 +74,7 @@ const CommitGraphEntry = memo(function CommitGraphEntry({
   tabIndex,
   onSelect,
   onMoveFocus,
+  onOpenContextMenu,
 }: {
   commit: CommitSummary;
   index: number;
@@ -77,10 +87,29 @@ const CommitGraphEntry = memo(function CommitGraphEntry({
   tabIndex: 0 | -1;
   onSelect: (oid: string) => void;
   onMoveFocus: (event: KeyboardEvent<HTMLButtonElement>, index: number) => void;
+  onOpenContextMenu?: (commit: CommitSummary, x: number, y: number, element: HTMLElement) => void;
 }) {
   const { t } = useI18n();
   const allNames = tagLabels.length ? [...refNames, ...tagLabels.map((tag) => tag.name)] : refNames;
-  return <button className={`commitGraphEntry${selected ? " selected" : ""}`} type="button" data-commit-index={index} data-commit-oid={commit.oid} style={{ paddingLeft: textLane * LANE_SPACING + SUBJECT_INDENT }} aria-current={selected ? "true" : undefined} aria-label={`${commit.subject}, ${commit.authorName}, ${formatCommitDate(commit.committedAtMs)}, ${commit.oid.slice(0, 12)}${allNames.length ? `, ${allNames.join(", ")}` : ""}`} tabIndex={tabIndex} onClick={() => onSelect(commit.oid)} onKeyDown={(event) => onMoveFocus(event, index)}>
+  function handleContextMenu(event: MouseEvent<HTMLButtonElement>) {
+    if (!onOpenContextMenu) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!selected) onSelect(commit.oid);
+    onOpenContextMenu(commit, event.clientX, event.clientY, event.currentTarget);
+  }
+  function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+    if (onOpenContextMenu && ((event.shiftKey && event.key === "F10") || event.key === "ContextMenu")) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!selected) onSelect(commit.oid);
+      const rect = event.currentTarget.getBoundingClientRect();
+      onOpenContextMenu(commit, rect.left + Math.min(rect.width / 2, 120), rect.bottom, event.currentTarget);
+      return;
+    }
+    onMoveFocus(event, index);
+  }
+  return <button className={`commitGraphEntry${selected ? " selected" : ""}`} type="button" data-commit-index={index} data-commit-oid={commit.oid} style={{ paddingLeft: textLane * LANE_SPACING + SUBJECT_INDENT }} aria-current={selected ? "true" : undefined} aria-label={`${commit.subject}, ${commit.authorName}, ${formatCommitDate(commit.committedAtMs)}, ${commit.oid.slice(0, 12)}${allNames.length ? `, ${allNames.join(", ")}` : ""}`} tabIndex={tabIndex} onClick={() => onSelect(commit.oid)} onContextMenu={handleContextMenu} onKeyDown={handleKeyDown}>
     <span className={`commitGraphNode ${laneClass(lane)}${commit.parents.length > 1 ? " merge" : ""}`} style={{ left: lane * LANE_SPACING + 16 }} aria-hidden="true" />
     <span className="commitGraphText"><span className="commitGraphSubject">{commit.subject || t("push.noSubject")}</span><MetaList className="commitGraphMeta" items={[commit.authorName, formatCommitDate(commit.committedAtMs)]} /></span>
     <span className="commitGraphOid">{commit.oid.slice(0, 8)}</span>
@@ -88,10 +117,16 @@ const CommitGraphEntry = memo(function CommitGraphEntry({
   </button>;
 });
 
-export function CommitGraph({ api, repoId, selectedOid, initialScrollTop, refreshKey = 0, focusSearchRequest, searchShortcut, onFocusSearchHandled, pathFilterRequest, onPathFilterHandled, branchScope, onClearBranchScope, onScrollPosition, onSelect, onReadError, renderError }: CommitGraphProps) {
+export function CommitGraph({ api, repoId, selectedOid, initialScrollTop, refreshKey = 0, focusSearchRequest, searchShortcut, onFocusSearchHandled, pathFilterRequest, onPathFilterHandled, branchScope, onClearBranchScope, onScrollPosition, onSelect, commitActionContext, onCommitAction, onReadError, renderError }: CommitGraphProps) {
   const { t } = useI18n();
   const rowHeight = GRAPH_ROW_HEIGHT[useAppearance().style.density];
   const viewportRef = useRef<HTMLDivElement>(null);
+  const [contextMenu, setContextMenu] = useState<{
+    commit: CommitSummary;
+    x: number;
+    y: number;
+    element: HTMLElement;
+  }>();
   const messageSearchRef = useRef<HTMLInputElement>(null);
   const filterFormRef = useRef<HTMLFormElement>(null);
   const filterPopoverRef = useRef<HTMLDivElement>(null);
@@ -215,6 +250,50 @@ export function CommitGraph({ api, repoId, selectedOid, initialScrollTop, refres
     }
   }
 
+  // Close any open commit menu when the repository or history scope changes.
+  useEffect(() => {
+    setContextMenu(undefined);
+  }, [repoId, branchScope]);
+
+  const handleOpenContextMenu = useCallback(
+    (commit: CommitSummary, x: number, y: number, element: HTMLElement) => {
+      setContextMenu({ commit, x, y, element });
+    },
+    [],
+  );
+
+  const openMenuContext = useMemo(() => {
+    if (!contextMenu || !commitActionContext) return undefined;
+    return buildCommitActionContext(commitActionContext, {
+      oid: contextMenu.commit.oid,
+      parentOids: contextMenu.commit.parents,
+      subject: contextMenu.commit.subject,
+    });
+  }, [commitActionContext, contextMenu]);
+
+  const dispatchMenuAction = useCallback(
+    (intent: CommitActionIntent) => {
+      onCommitAction?.(intent);
+    },
+    [onCommitAction],
+  );
+
+  const contextMenuItems = useCommitMenuItems(openMenuContext, dispatchMenuAction);
+
+  const restoreContextMenuFocus = useCallback(() => {
+    const targetOid = contextMenu?.commit.oid;
+    if (targetOid) {
+      const matchingRow = viewportRef.current?.querySelector<HTMLButtonElement>(
+        `[data-commit-oid="${targetOid}"]`,
+      );
+      if (matchingRow) {
+        matchingRow.focus({ preventScroll: true });
+        return;
+      }
+    }
+    viewportRef.current?.focus({ preventScroll: true });
+  }, [contextMenu?.commit.oid]);
+
   const moveFocus = useCallback((event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     const targetIndex = event.key === "ArrowDown" ? index + 1
       : event.key === "ArrowUp" ? index - 1
@@ -286,7 +365,7 @@ export function CommitGraph({ api, repoId, selectedOid, initialScrollTop, refres
       <span className="commitRefBadge" title={branchScope}>{branchScope}</span>
       {onClearBranchScope && <button className="textButton" type="button" onClick={onClearBranchScope}>{t("bs.scopeClear")}</button>}
     </div>}
-    <div className="graphViewport" ref={viewportRef} onScroll={(event) => void onScroll(event)} role="region" aria-label={t("main.graphView")}>
+    <div className="graphViewport" ref={viewportRef} tabIndex={-1} onScroll={(event) => void onScroll(event)} role="region" aria-label={t("main.graphView")}>
     {loading ? <div className="graphState" role="status"><span className="loadingSpinner" aria-hidden="true" />{searchPending ? t("hist.preparing") : t("hist.loading")}</div>
       : error ? renderError?.(error, retry) ?? <div className="graphState" role="alert"><p><ErrorMessage error={error} /></p><button className="secondaryButton" type="button" onClick={retry}>{t("hist.retry")}</button></div>
         : commits.length === 0 ? <div className="graphEmpty"><div className="graphIllustration" aria-hidden="true"><div className="graphLine" /><span className="graphNode nodeOne" /><span className="graphNode nodeTwo" /><span className="graphNode nodeThree" /><span className="graphNode nodeFour" /></div><h2>{hasFilters ? t("hist.noMatching") : t("hist.noCommits")}</h2><p>{hasFilters ? t("hist.adjust") : t("hist.emptyRepo")}</p>{hasFilters && <button className="secondaryButton" type="button" onClick={clearFilters}>{t("hist.clear")}</button>}</div>
@@ -321,6 +400,7 @@ export function CommitGraph({ api, repoId, selectedOid, initialScrollTop, refres
                     tabIndex={selected || (!selectedOid && index === 0) ? 0 : -1}
                     onSelect={onSelect}
                     onMoveFocus={moveFocus}
+                    onOpenContextMenu={commitActionContext && onCommitAction ? handleOpenContextMenu : undefined}
                   />
                 </div>;
               })}
@@ -330,5 +410,15 @@ export function CommitGraph({ api, repoId, selectedOid, initialScrollTop, refres
     {loadingMore && <div className="historyLoadingMore" role="status">{t("hist.loadingOlder")}</div>}
     {refsError && !error && !loading && commits.length > 0 && <div className="historyLoadingMore" role="status"><ErrorMessage error={refsError} /></div>}
     </div>
+    {contextMenu && openMenuContext && contextMenuItems.length > 0 && <ContextMenu
+      x={contextMenu.x}
+      y={contextMenu.y}
+      label={t("hv.actionsFor", { oid: contextMenu.commit.oid.slice(0, 7) })}
+      items={contextMenuItems}
+      returnFocusTo={contextMenu.element}
+      onRestoreFocus={restoreContextMenuFocus}
+      explainUnavailable
+      onClose={() => setContextMenu(undefined)}
+    />}
   </div>;
 }

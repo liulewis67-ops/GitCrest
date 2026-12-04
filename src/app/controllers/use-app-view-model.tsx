@@ -7,7 +7,17 @@ import { ariaShortcut, resetZoom, THEME_CYCLE, zoomIn, zoomOut } from "../../fea
 import { getRepositoryDisplayName } from "../../shared/lib/repository-display-name";
 import { isComposerVisible } from "../../features/commits";
 import { DETAILS_WIDTH } from "../../features/repositories";
-import { CommitActionsMenu, isFullGitObjectId, type CommitFileNavigation, type CommitWorkflowAction } from "../../features/history";
+import {
+  buildCommitActionContext,
+  buildHeadIdentity,
+  CommitActionsMenu,
+  isFullGitObjectId,
+  type CommitActionContextBase,
+  type CommitActionIntent,
+  type CommitFileNavigation,
+  type HeadIdentity,
+} from "../../features/history";
+import type { WorkflowHeadIdentity } from "../../features/workflows";
 import { currentPipelineSource } from "../../features/pipelines";
 import { CommitGraph } from "./lazy-views";
 import { useStableCallback } from "./app-domains";
@@ -120,11 +130,70 @@ export function useAppViewModel(ctx: Shell & Connection & Repositories & DiffAre
     [activeBranches],
   );
 
-  const workflowDisabledReason = !connected
-    ? t("details.connectFirst")
-    : !repositoryReadable
-      ? t("details.repoUnavailable")
-      : hasActiveRepositoryTask ? t("details.waitTask") : undefined;
+  const commitActionContextBase = useMemo<CommitActionContextBase | undefined>(() => {
+    if (!selectedRepository) return undefined;
+    return {
+      repoId: selectedRepository.repoId,
+      head: buildHeadIdentity(selectedRepository, currentBranch),
+      connected,
+      repositoryReadable,
+      hasActiveRepositoryTask,
+      hasConflicts,
+      historyScope: shownHistoryBranch?.name,
+    };
+  }, [connected, currentBranch, hasActiveRepositoryTask, hasConflicts, repositoryReadable, selectedRepository, shownHistoryBranch?.name]);
+
+  const toWorkflowHeadIdentity = (head: HeadIdentity): WorkflowHeadIdentity => (
+    head.kind === "branch"
+      ? { kind: "branch", fullRef: head.fullRef }
+      : head.kind === "detached"
+        ? { kind: "detached" }
+        : { kind: "unborn" }
+  );
+
+  const dispatchCommitAction = useStableCallback((intent: CommitActionIntent) => {
+    if (intent.action === "copySha") {
+      void copyCommitSha(intent.targetOid);
+      return;
+    }
+    const activeRepo = ctx.selectedRepositoryRef.current;
+    if (!activeRepo || activeRepo.repoId !== intent.repoId) return;
+    switch (intent.action) {
+      case "compareWithHead":
+        setCompareRequest({ base: intent.targetOid, head: "HEAD", workingTree: false });
+        break;
+      case "compareWithWorkingTree":
+        setCompareRequest({ base: intent.targetOid, workingTree: true });
+        break;
+      case "cherryPick":
+      case "merge":
+      case "revert": {
+        const expectedHeadOid = intent.expectedHead.kind === "unborn" ? undefined : intent.expectedHead.oid;
+        workflowDialog.open(
+          intent.repoId,
+          intent.targetOid,
+          intent.action,
+          undefined,
+          intent.action === "revert",
+          toWorkflowHeadIdentity(intent.expectedHead),
+          expectedHeadOid,
+        );
+        break;
+      }
+      case "checkout":
+        branchSwitcher.checkoutCommit(intent.targetOid);
+        break;
+      case "createBranch":
+        setCreateBranchAt(intent.targetOid);
+        break;
+      case "createTag":
+        openTagEditor(intent.targetOid);
+        break;
+      case "reset":
+        workflowDialog.openReset(intent.targetOid, intent.repoId);
+        break;
+    }
+  });
 
   const inspectorSize = useMemo(
     () => ({ width: detailsWidth, min: DETAILS_WIDTH.min, max: DETAILS_WIDTH.max, label: t("app.resizeDetails"), onResize: setDetailsWidth }),
@@ -264,22 +333,17 @@ export function useAppViewModel(ctx: Shell & Connection & Repositories & DiffAre
         onClearBranchScope={() => setHistoryBranch(undefined)}
         onScrollPosition={rememberGraphScroll}
         onSelect={selectCommit}
+        commitActionContext={commitActionContextBase}
+        onCommitAction={dispatchCommitAction}
       />
     </Suspense>;
   }
 
   function renderCommitActions(oid: string) {
+    if (!commitActionContextBase) return null;
     return <CommitActionsMenu
-      oid={oid}
-      workflowDisabledReason={workflowDisabledReason}
-      onWorkflow={(action: CommitWorkflowAction, target) => { if (selectedRepository) workflowDialog.open(selectedRepository.repoId, target, action); }}
-      onCreateBranch={setCreateBranchAt}
-      onCreateTag={openTagEditor}
-      onCopySha={(target) => void copyCommitSha(target)}
-      onCheckout={(target) => branchSwitcher.checkoutCommit(target)}
-      onReset={(target) => workflowDialog.openReset(target)}
-      onCompare={(target, workingTree) => setCompareRequest({ base: target, workingTree })}
-      resetDisabledReason={activeBranches?.branches.find((branch) => branch.isCurrent)?.oid === oid ? t("hv.resetIsHead") : undefined}
+      context={buildCommitActionContext(commitActionContextBase, { oid })}
+      onAction={dispatchCommitAction}
     />;
   }
 

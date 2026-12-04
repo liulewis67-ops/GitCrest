@@ -1,6 +1,6 @@
 import { compareBranchActivity } from "../../shared/lib/branch-order";
 import { RepositoryOperationsSection } from "../../features/operations";
-import { Suspense } from "react";
+import { Suspense, useEffect, useRef } from "react";
 import { getGitCrestBridge, requireGitCrestBridge } from "../../api/bridge";
 import { NoticeRegion } from "../../shared/ui/NoticeRegion";
 import { IgnoreRuleDialog } from "../../features/changes";
@@ -11,6 +11,18 @@ import type { AppContext } from "./app-context";
 export function AppDialogs({ ctx }: { ctx: AppContext }) {
   const pipelines = usePipelineState();
   const { activeBranches, activeRemotes, apiRef, canCommit, cancelTask, clearDiscardSelection, cloneSubmission, commitChanges, compareRequest, pipelineRunSource, setPipelineRunSource, configureTaskCredentials, retryFetchTask, connected, copyTaskLogs, createBranchAt, discardSelectedChanges, discardSelection, fetchFromPushDialog, folderDragging, hasActiveDiscardRepositoryTask, hasActiveRepositoryTask, hasActiveStagingTask, ignoreRequest, localBranchAction, openAccountSettings, openConflictWindow, prependTask, pullBusy, pullDisabledReason, pullError, pullLoading, pullOpen, pullPreflight, pushBusy, pushDisabledReason, pushError, pushForceOnly, pushLoading, pushOpen, pushPreflight, pushTargetDialogOpen, recoverWorkflow, reflogOpen, refreshPullPreflight, refreshPushPreflight, refreshRepositoryStatus, refreshTasks, remoteBranchDelete, remoteDisabledReason, removeWorktreePath, repositoryOpening, reviewTaskPush, selectedRepository, setCompareRequest, setCreateBranchAt, setIgnoreRequest, setLocalBranchAction, setPullOpen, setPushOpen, setPushTargetDialogOpen, setReflogOpen, setRemoveWorktreePath, setSettingsView, setSubmodulesOpen, setTasksError, setTasksOpen, setWorktreeForBranch, setWorktreeFrom, stagingBusy, submitPull, submitPush, submodulesOpen, t, taskActionId, tasks, tasksError, tasksOpen, workflowDialog, worktreeForBranch, worktreeFrom } = ctx;
+  // Close uncommitted repository-bound dialogs when switching repositories so actions never target the wrong worktree.
+  const activeRepoId = selectedRepository?.repoId;
+  const previousRepoIdRef = useRef(activeRepoId);
+  useEffect(() => {
+    if (previousRepoIdRef.current === activeRepoId) return;
+    previousRepoIdRef.current = activeRepoId;
+    setCreateBranchAt(undefined);
+    setCompareRequest(undefined);
+    workflowDialog.close();
+    workflowDialog.closeReset();
+    workflowDialog.closeRebase();
+  }, [activeRepoId, setCompareRequest, setCreateBranchAt, workflowDialog]);
   return (
     <>
           {pipelines.triggers[0] && apiRef.current && <PipelineTriggerDialog key={pipelines.triggers[0].runId} api={apiRef.current} prompt={pipelines.triggers[0]} />}
@@ -62,9 +74,9 @@ export function AppDialogs({ ctx }: { ctx: AppContext }) {
           {worktreeFrom && selectedRepository && apiRef.current && <Suspense fallback={null}><CreateBranchDialog api={apiRef.current} repoId={selectedRepository.repoId} repositoryPath={selectedRepository.path} onChooseFolder={() => requireGitCrestBridge().chooseCloneParent()} startOid={worktreeFrom.oid} worktreeFrom={worktreeFrom.label} disabled={!connected || selectedRepository.availability !== "available" || hasActiveRepositoryTask} onClose={() => setWorktreeFrom(undefined)} onStarted={(task) => { prependTask(task); setWorktreeFrom(undefined); setTasksError(""); }} /></Suspense>}
           {removeWorktreePath && selectedRepository && apiRef.current && <Suspense fallback={null}><RemoveWorktreeDialog api={apiRef.current} repoId={selectedRepository.repoId} path={removeWorktreePath} disabled={!connected || selectedRepository.availability !== "available" || hasActiveRepositoryTask} onClose={() => setRemoveWorktreePath(undefined)} onStarted={(task) => { prependTask(task); setRemoveWorktreePath(undefined); setTasksError(""); }} /></Suspense>}
           {localBranchAction && selectedRepository && apiRef.current && <Suspense fallback={null}><LocalBranchDialog api={apiRef.current} repoId={selectedRepository.repoId} action={localBranchAction} disabled={!connected || selectedRepository.availability !== "available" || hasActiveRepositoryTask} onClose={() => setLocalBranchAction(undefined)} onStarted={(task) => { prependTask(task); setLocalBranchAction(undefined); setTasksError(""); }} /></Suspense>}
-          {workflowDialog.context && apiRef.current && <WorkflowDialog autoStart={!workflowDialog.context.review} api={apiRef.current} repoId={workflowDialog.context.repoId} targetOid={workflowDialog.context.targetOid} action={workflowDialog.context.action} targetLabel={workflowDialog.context.targetLabel} onClose={workflowDialog.close} onStarted={workflowDialog.startTask} />}
+          {workflowDialog.context && apiRef.current && <WorkflowDialog autoStart={!workflowDialog.context.review} api={apiRef.current} repoId={workflowDialog.context.repoId} targetOid={workflowDialog.context.targetOid} action={workflowDialog.context.action} targetLabel={workflowDialog.context.targetLabel} expectedHeadIdentity={workflowDialog.context.expectedHeadIdentity} expectedHeadOid={workflowDialog.context.expectedHeadOid} onClose={workflowDialog.close} onStarted={workflowDialog.startTask} />}
           {workflowDialog.rebaseOpen && selectedRepository && apiRef.current && <RebaseDialog api={apiRef.current} repoId={selectedRepository.repoId} branches={activeBranches} initialOntoOid={workflowDialog.rebaseOnto} disabled={!connected || selectedRepository.availability !== "available" || hasActiveRepositoryTask} onClose={workflowDialog.closeRebase} onStarted={(task) => { workflowDialog.closeRebase(); workflowDialog.startTask(task); }} />}
-          {workflowDialog.resetOpen && selectedRepository && apiRef.current && <ResetDialog api={apiRef.current} repoId={selectedRepository.repoId} branches={activeBranches} initialTargetOid={workflowDialog.resetTargetOid} disabled={!connected || selectedRepository.availability !== "available" || hasActiveRepositoryTask} onClose={workflowDialog.closeReset} onStarted={(task) => { workflowDialog.closeReset(); workflowDialog.startTask(task); }} />}
+          {workflowDialog.resetOpen && selectedRepository && (!workflowDialog.resetRepoId || workflowDialog.resetRepoId === selectedRepository.repoId) && apiRef.current && <ResetDialog api={apiRef.current} repoId={workflowDialog.resetRepoId ?? selectedRepository.repoId} branches={activeBranches} initialTargetOid={workflowDialog.resetTargetOid} disabled={!connected || selectedRepository.availability !== "available" || hasActiveRepositoryTask} onClose={workflowDialog.closeReset} onStarted={(task) => { workflowDialog.closeReset(); workflowDialog.startTask(task); }} />}
           {remoteBranchDelete.target && selectedRepository && apiRef.current && <RemoteBranchDeleteDialog api={apiRef.current} repoId={selectedRepository.repoId} branchRef={remoteBranchDelete.target} remotes={activeRemotes} disabled={!connected || selectedRepository.availability !== "available" || hasActiveRepositoryTask} onClose={remoteBranchDelete.close} onStarted={remoteBranchDelete.startTask} />}
           {folderDragging && <div className="folderDropOverlay" aria-hidden="true"><div>{t("drop.hint")}</div></div>}
           <NoticeRegion />

@@ -20,7 +20,7 @@ function deferred<T>() {
 
 it("requires a fresh allowed preflight before starting a commit workflow", async () => {
   const preflight = {
-    repoId: "repo_fixture", action: "merge" as const, headOid: "b".repeat(40), targetOid: "a".repeat(40), targetSubject: "Merge this change",
+    repoId: "repo_fixture", action: "merge" as const, headOid: "b".repeat(40), headIdentity: { kind: "branch" as const, fullRef: "refs/heads/main" }, currentBranch: "main", targetOid: "a".repeat(40), targetSubject: "Merge this change", targetParentCount: 1, requiresMainline: false,
     operationInProgress: null, isClean: true, dirtyPaths: [], omittedDirtyPathCount: 0, conflictedPaths: [], omittedConflictedPathCount: 0, canStart: true, mergeKind: "mergeCommit" as const, incomingCommitCount: 2,
   };
   const task = { taskId: "task-merge", operation: "merge" } as Awaited<ReturnType<GitCrestApiClient["startRepositoryWorkflow"]>>;
@@ -34,7 +34,7 @@ it("requires a fresh allowed preflight before starting a commit workflow", async
   await waitFor(() => expect(screen.getByRole("button", { name: "Start merge" })).not.toHaveProperty("disabled", true));
   fireEvent.click(start);
   await waitFor(() => expect(api.startRepositoryWorkflow).toHaveBeenCalledWith("repo_fixture", {
-    action: "merge", targetOid: preflight.targetOid, expectedHeadOid: preflight.headOid,
+    action: "merge", targetOid: preflight.targetOid, expectedHeadOid: preflight.headOid, expectedHeadIdentity: preflight.headIdentity,
   }));
   expect(onStarted).toHaveBeenCalledWith(task);
 });

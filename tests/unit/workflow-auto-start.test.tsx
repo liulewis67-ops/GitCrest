@@ -19,7 +19,7 @@ it.each(["merge", "cherryPick", "revert"] as const)("starts a clean %s with no d
   render(<StrictMode><WorkflowDialog {...current.props} /></StrictMode>);
   expect(screen.queryByRole("dialog")).toBeNull();
   await waitFor(() => expect(current.onStarted).toHaveBeenCalledOnce());
-  expect(current.api.startRepositoryWorkflow).toHaveBeenCalledExactlyOnceWith("repo", { action, targetOid: preview.targetOid, expectedHeadOid: preview.headOid });
+  expect(current.api.startRepositoryWorkflow).toHaveBeenCalledExactlyOnceWith("repo", { action, targetOid: preview.targetOid, expectedHeadOid: preview.headOid, expectedHeadIdentity: preview.headIdentity });
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
@@ -57,5 +57,13 @@ it("does not start a superseded target after its preflight resolves", async () =
   view.rerender(<WorkflowDialog {...current.props} targetOid={targetOid} />);
   await waitFor(() => expect(current.onStarted).toHaveBeenCalledOnce());
   await act(async () => resolve(preview));
-  expect(current.api.startRepositoryWorkflow).toHaveBeenCalledExactlyOnceWith("repo", { action: "merge", targetOid, expectedHeadOid: preview.headOid });
+  expect(current.api.startRepositoryWorkflow).toHaveBeenCalledExactlyOnceWith("repo", { action: "merge", targetOid, expectedHeadOid: preview.headOid, expectedHeadIdentity: preview.headIdentity });
+});
+
+it("blocks autoStart when the active branch changed even if HEAD OID stayed identical", async () => {
+  const current = setup({ ...preview, action: "cherryPick", mergeKind: null, headIdentity: { kind: "branch", fullRef: "refs/heads/test" }, currentBranch: "test" });
+  render(<WorkflowDialog {...current.props} expectedHeadIdentity={{ kind: "branch", fullRef: "refs/heads/dev" }} expectedHeadOid={preview.headOid ?? undefined} />);
+  expect(await screen.findByText(/active branch or HEAD changed/i)).toBeTruthy();
+  expect(current.api.startRepositoryWorkflow).not.toHaveBeenCalled();
+  expect((screen.getByRole("button", { name: "Start cherry-pick" }) as HTMLButtonElement).disabled).toBe(true);
 });

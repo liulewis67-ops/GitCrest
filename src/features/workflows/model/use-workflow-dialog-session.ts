@@ -1,7 +1,10 @@
 import { type DisplayError } from "../../../shared/i18n/api-errors";
 import { useState } from "react";
 import type { TaskSnapshotResponse } from "../../../api/client";
+import type { components } from "../../../api/schema";
 import type { WorkflowAction } from "./workflow-action";
+
+export type WorkflowHeadIdentity = components["schemas"]["WorkflowHeadIdentity"];
 
 interface WorkflowDialogContext {
   repoId: string;
@@ -9,6 +12,8 @@ interface WorkflowDialogContext {
   action: WorkflowAction;
   targetLabel?: string;
   review?: boolean;
+  expectedHeadIdentity?: WorkflowHeadIdentity;
+  expectedHeadOid?: string;
 }
 
 interface WorkflowDialogSessionOptions {
@@ -22,10 +27,19 @@ export function useWorkflowDialogSession({ appendTask, setTaskError }: WorkflowD
   /** The branch tip the rebase dialog starts on; undefined lets the dialog choose. */
   const [rebaseOnto, setRebaseOnto] = useState<string>();
   const [resetOpen, setResetOpen] = useState(false);
+  const [resetRepoId, setResetRepoId] = useState<string>();
   const [resetTargetOid, setResetTargetOid] = useState<string>();
 
-  function open(repoId: string, targetOid: string, action: WorkflowAction, targetLabel?: string, review = false) {
-    setContext({ repoId, targetOid, action, targetLabel, review });
+  function open(
+    repoId: string,
+    targetOid: string,
+    action: WorkflowAction,
+    targetLabel?: string,
+    review = false,
+    expectedHeadIdentity?: WorkflowHeadIdentity,
+    expectedHeadOid?: string,
+  ) {
+    setContext({ repoId, targetOid, action, targetLabel, review, expectedHeadIdentity, expectedHeadOid });
   }
 
   function close() {
@@ -46,13 +60,15 @@ export function useWorkflowDialogSession({ appendTask, setTaskError }: WorkflowD
     setRebaseOpen(false);
   }
 
-  function openReset(targetOid?: string) {
+  function openReset(targetOid?: string, repoId?: string) {
     setResetTargetOid(targetOid);
+    setResetRepoId(repoId);
     setResetOpen(true);
   }
 
   function closeReset() {
     setResetOpen(false);
+    setResetRepoId(undefined);
   }
 
   function startTask(task: TaskSnapshotResponse) {
@@ -61,5 +77,5 @@ export function useWorkflowDialogSession({ appendTask, setTaskError }: WorkflowD
     setTaskError("");
   }
 
-  return { context, open, close, rebaseOpen, rebaseOnto, openRebase, openRebaseOnto, closeRebase, resetOpen, resetTargetOid, openReset, closeReset, startTask };
+  return { context, open, close, rebaseOpen, rebaseOnto, openRebase, openRebaseOnto, closeRebase, resetOpen, resetRepoId, resetTargetOid, openReset, closeReset, startTask };
 }
