@@ -6,7 +6,7 @@ import { Dialog, DialogHeader, DialogFooter } from "../../../shared/ui/Dialog";
 import { ErrorMessage } from "../../../shared/ui/ErrorMessage";
 import { describeApiError, type DisplayError } from "../../../shared/i18n/api-errors";
 import { useI18n } from "../../../shared/i18n";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   GitCrestApiError,
   type BranchSnapshotResponse,
@@ -16,17 +16,20 @@ import {
   type TaskSnapshotResponse,
 } from "../../../api/client";
 import type { components } from "../../../api/schema";
+import type { RebaseTodoPreset } from "../model/use-workflow-dialog-session";
 
 type RebaseTodoItem = components["schemas"]["RebaseTodoItem"];
 
 const ACTIONS: RebaseTodoItem["action"][] = ["pick", "reword", "edit", "squash", "fixup", "drop"];
 
-export function RebaseDialog({ api, repoId, branches, initialOntoOid, disabled, onClose, onStarted }: {
+export function RebaseDialog({ api, repoId, branches, initialOntoOid, initialPreset, disabled, onClose, onStarted }: {
   api: GitCrestApiClient;
   repoId: string;
   branches?: BranchSnapshotResponse;
-  /** The branch tip to rebase onto at first, as when the dialog opens from a branch's menu. */
+  /** The branch tip or commit parent to rebase onto at first. */
   initialOntoOid?: string;
+  /** Optional commit edit preset applied once the rebase preview loads. */
+  initialPreset?: RebaseTodoPreset;
   disabled: boolean;
   onClose: () => void;
   onStarted: (task: TaskSnapshotResponse) => void;
@@ -49,6 +52,8 @@ export function RebaseDialog({ api, repoId, branches, initialOntoOid, disabled, 
   const [confirmPublishedRewrite, setConfirmPublishedRewrite] = useState(false);
   const [confirmRollback, setConfirmRollback] = useState(false);
   const [error, setError] = useState<DisplayError>("");
+  const autoInspectedRef = useRef(false);
+  const hasCustomInitialOnto = Boolean(initialOntoOid && !targets.some((branch) => branch.oid === initialOntoOid));
 
   useEffect(() => {
     const controller = new AbortController();
@@ -66,6 +71,13 @@ export function RebaseDialog({ api, repoId, branches, initialOntoOid, disabled, 
     if (!ontoOid && defaultTarget) setOntoOid(defaultTarget.oid);
   }, [defaultTarget, ontoOid]);
 
+  // Auto-inspect when opened directly from a history commit edit action so the user immediately sees the impact & todo.
+  useEffect(() => {
+    if (autoInspectedRef.current || !initialPreset || !ontoOid || disabled) return;
+    autoInspectedRef.current = true;
+    void inspect(ontoOid, initialPreset);
+  }, [disabled, initialPreset, ontoOid]);
+
   const dropCount = todo.filter((item) => item.action === "drop").length;
   const canStart = Boolean(
     preview?.canStart
@@ -77,8 +89,8 @@ export function RebaseDialog({ api, repoId, branches, initialOntoOid, disabled, 
       && (!(preview.publishedCommitOids?.length) || confirmPublishedRewrite),
   );
 
-  async function inspect() {
-    if (!ontoOid || disabled || loading || busy) return;
+  async function inspect(targetOnto = ontoOid, preset?: RebaseTodoPreset) {
+    if (!targetOnto || disabled || loading || busy) return;
     setLoading(true);
     setError("");
     setPreview(undefined);
@@ -86,9 +98,20 @@ export function RebaseDialog({ api, repoId, branches, initialOntoOid, disabled, 
     setConfirmDrop(false);
     setConfirmPublishedRewrite(false);
     try {
-      const next = await api.preflightRepositoryRebase(repoId, ontoOid);
+      const next = await api.preflightRepositoryRebase(repoId, targetOnto);
       setPreview(next);
-      setTodo(next.commits.map((commit) => ({ oid: commit.oid, action: "pick", message: null })));
+      setTodo(next.commits.map((commit, index) => {
+        if (preset && commit.oid === preset.targetOid) {
+          const canApplySquashOrFixup = index > 0 || (preset.action !== "squash" && preset.action !== "fixup");
+          const chosenAction = canApplySquashOrFixup ? preset.action : "pick";
+          return {
+            oid: commit.oid,
+            action: chosenAction,
+            message: chosenAction === "reword" ? commit.subject : null,
+          };
+        }
+        return { oid: commit.oid, action: "pick", message: null };
+      }));
     } catch (reason) {
       setError(describeApiError(reason, t("rb.inspectFailed")));
     } finally {
@@ -156,11 +179,12 @@ export function RebaseDialog({ api, repoId, branches, initialOntoOid, disabled, 
       </DialogHeader>
       <div className="workflowDialogBody">
         <label className="rebaseTargetField" htmlFor="rebase-onto">{t("rb.onto")}
-          <SearchableSelect data-dialog-initial-focus id="rebase-onto" value={ontoOid} disabled={disabled || loading || busy || targets.length === 0} onChange={(event) => { setOntoOid(event.target.value); setPreview(undefined); setTodo([]); }}>
+          <SearchableSelect data-dialog-initial-focus id="rebase-onto" value={ontoOid} disabled={disabled || loading || busy || (targets.length === 0 && !hasCustomInitialOnto)} onChange={(event) => { setOntoOid(event.target.value); setPreview(undefined); setTodo([]); }}>
+            {hasCustomInitialOnto && initialOntoOid && <option value={initialOntoOid}>{t("rs.commitOption", { oid: initialOntoOid.slice(0, 9) })}</option>}
             {targets.map((branch) => <option key={`${branch.fullName}:${branch.oid}`} value={branch.oid}>{branch.fullName} — {branch.oid.slice(0, 9)}</option>)}
           </SearchableSelect>
         </label>
-        {targets.length === 0 && <p className="cloneHelp">{t("rb.noTargets")}</p>}
+        {targets.length === 0 && !hasCustomInitialOnto && <p className="cloneHelp">{t("rb.noTargets")}</p>}
         {disabled && <p className="cloneHelp">{t("rb.waitTask")}</p>}
         {error && <p className="taskCenterError" role="alert"><ErrorMessage error={error} /></p>}
         <section className="rebaseRollbackPanel" aria-labelledby="rebase-rollback-heading">

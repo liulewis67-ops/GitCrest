@@ -153,3 +153,47 @@ it("starts on the branch it was opened for", () => {
   render(<RebaseDialog api={api} repoId="repo_fixture" branches={branches} initialOntoOid={"c".repeat(40)} disabled={false} onClose={vi.fn()} onStarted={vi.fn()} />);
   expect((screen.getByLabelText("Rebase current branch onto") as HTMLSelectElement).value).toBe("c".repeat(40));
 });
+
+it("auto-inspects a commit parent ontoOid and pre-selects the requested edit preset", async () => {
+  const parentOid = "9".repeat(40);
+  const targetOid = "a".repeat(40);
+  const preflightRepositoryRebase = vi.fn().mockResolvedValue({
+    repoId: "repo_fixture",
+    headOid: "b".repeat(40),
+    ontoOid: parentOid,
+    currentBranch: "feature",
+    commits: [
+      { oid: targetOid, subject: "Old subject" },
+      { oid: "b".repeat(40), subject: "Latest commit" },
+    ],
+    omittedCommitCount: 0,
+    publishedCommitOids: [],
+    dirtyPaths: [],
+    omittedDirtyPathCount: 0,
+    operationInProgress: null,
+    previewRevision: `sha256:${"1".repeat(64)}`,
+    canStart: true,
+  });
+  const api = cancellableApi({
+    getRepositoryRebaseBackups: vi.fn().mockResolvedValue({ ...backups, backups: [] }),
+    preflightRepositoryRebase,
+    startRepositoryRebase: vi.fn(),
+  });
+  render(
+    <RebaseDialog
+      api={api}
+      repoId="repo_fixture"
+      branches={{ ...branches, branches: branches.branches.filter((branch) => branch.isCurrent) }}
+      initialOntoOid={parentOid}
+      initialPreset={{ targetOid, action: "reword" }}
+      disabled={false}
+      onClose={vi.fn()}
+      onStarted={vi.fn()}
+    />,
+  );
+  await waitFor(() => expect(preflightRepositoryRebase).toHaveBeenCalledExactlyOnceWith("repo_fixture", parentOid));
+  const actionSelect = await screen.findByLabelText(`Action for ${targetOid.slice(0, 9)}`) as HTMLSelectElement;
+  expect(actionSelect.value).toBe("reword");
+  const messageBox = screen.getByLabelText(`Replacement message for ${targetOid.slice(0, 9)}`) as HTMLTextAreaElement;
+  expect(messageBox.value).toBe("Old subject");
+});

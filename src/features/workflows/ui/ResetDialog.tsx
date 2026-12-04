@@ -13,12 +13,14 @@ import type { components } from "../../../api/schema";
 type ResetMode = components["schemas"]["ResetMode"];
 const MODES: ResetMode[] = ["soft", "mixed", "hard"];
 
-export function ResetDialog({ api, repoId, branches, initialTargetOid, disabled, onClose, onStarted }: {
+export function ResetDialog({ api, repoId, branches, initialTargetOid, initialMode = "mixed", disabled, onClose, onStarted }: {
   api: GitCrestApiClient;
   repoId: string;
   branches?: BranchSnapshotResponse;
   /** A commit chosen in History: selected as the target and listed even when no branch points at it. */
   initialTargetOid?: string;
+  /** Initial reset mode; Undo Last Commit defaults to soft. */
+  initialMode?: ResetMode;
   disabled: boolean;
   onClose: () => void;
   onStarted: (task: TaskSnapshotResponse) => void;
@@ -27,7 +29,7 @@ export function ResetDialog({ api, repoId, branches, initialTargetOid, disabled,
   const current = branches?.branches.find((branch) => branch.isCurrent);
   const targets = (branches?.branches || []).filter((branch) => !branch.isCurrent && branch.oid !== current?.oid).sort(compareBranchActivity);
   const [targetOid, setTargetOid] = useState(initialTargetOid || "");
-  const [mode, setMode] = useState<ResetMode>("mixed");
+  const [mode, setMode] = useState<ResetMode>(initialMode);
   const [preview, setPreview] = useState<ResetPreviewResponse>();
   const [backupSnapshot, setBackupSnapshot] = useState<ResetBackupSnapshotResponse>();
   const [selectedBackup, setSelectedBackup] = useState("");
