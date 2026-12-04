@@ -1673,6 +1673,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/repositories/{repoId}/commits/{oid}/patch": {
+        parameters: {
+            query?: {
+                /** @description Optional 1-based mainline parent index required for merge commits. */
+                parent?: number;
+            };
+            header: {
+                "X-GitCrest-API-Version": components["parameters"]["ApiVersion"];
+            };
+            path: {
+                repoId: components["schemas"]["RepoId"];
+                oid: string;
+            };
+            cookie?: never;
+        };
+        /** Export a commit as a patch file payload */
+        get: operations["getRepositoryCommitPatch"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/repositories/{repoId}/ignore-preview": {
         parameters: {
             query?: never;
@@ -3011,6 +3036,12 @@ export interface components {
             message: string;
             stats: components["schemas"]["CommitStats"];
             files: components["schemas"]["CommitFileStat"][];
+        };
+        CommitPatch: {
+            repoId: components["schemas"]["RepoId"];
+            oid: string;
+            suggestedFilename: string;
+            content: string;
         };
         CommitStats: {
             filesChanged: number;
@@ -9078,6 +9109,65 @@ export interface operations {
                 };
             };
             /** @description Git diff exceeded its deadline. */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getRepositoryCommitPatch: {
+        parameters: {
+            query?: {
+                /** @description Optional 1-based mainline parent index required for merge commits. */
+                parent?: number;
+            };
+            header: {
+                "X-GitCrest-API-Version": components["parameters"]["ApiVersion"];
+            };
+            path: {
+                repoId: components["schemas"]["RepoId"];
+                oid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Patch text and suggested filename for the selected commit. */
+            200: {
+                headers: {
+                    "X-GitCrest-API-Version": components["headers"]["ApiVersion"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommitPatch"];
+                };
+            };
+            /** @description Commit ID or parent index is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Repository or commit is unavailable. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            406: components["responses"]["UnsupportedVersion"];
+            /** @description Git patch generation exceeded its deadline. */
             504: {
                 headers: {
                     [name: string]: unknown;

@@ -30,6 +30,7 @@ export type SelectionCommitIntent = components["schemas"]["SelectionCommitIntent
 export type CommitFileIntent = components["schemas"]["CommitFileIntent"];
 export type CommitPageResponse = components["schemas"]["CommitPage"];
 export type CommitDetailResponse = components["schemas"]["CommitDetail"];
+export type CommitPatchResponse = components["schemas"]["CommitPatch"];
 export type RefSnapshotResponse = components["schemas"]["RefSnapshot"];
 export type BranchSnapshotResponse = components["schemas"]["BranchSnapshot"];
 export type RemoteBranchDeletePreviewResponse = components["schemas"]["RemoteBranchDeletePreview"];
@@ -257,9 +258,9 @@ export class GitCrestApiClient {
     repoId: RepoId,
     oid: string,
     parent?: number,
-  ): Promise<{ repoId: RepoId; oid: string; suggestedFilename: string; content: string }> {
+  ): Promise<CommitPatchResponse> {
     const query = parent !== undefined ? `?${new URLSearchParams({ parent: String(parent) })}` : "";
-    return this.request<{ repoId: RepoId; oid: string; suggestedFilename: string; content: string }>(
+    return this.request<CommitPatchResponse>(
       `/api/v1/repositories/${encodeURIComponent(repoId)}/commits/${encodeURIComponent(oid)}/patch${query}`,
     );
   }

@@ -3052,6 +3052,60 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiErrorResponse"
+  /api/v1/repositories/{repoId}/commits/{oid}/patch:
+    parameters:
+      - $ref: "#/components/parameters/ApiVersion"
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/RepoId"
+      - name: oid
+        in: path
+        required: true
+        schema: { type: string, pattern: "^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$" }
+      - name: parent
+        in: query
+        required: false
+        description: Optional 1-based mainline parent index required for merge commits.
+        schema: { type: integer, minimum: 1 }
+    get:
+      operationId: getRepositoryCommitPatch
+      summary: Export a commit as a patch file payload
+      responses:
+        "200":
+          description: Patch text and suggested filename for the selected commit.
+          headers:
+            X-GitCrest-API-Version:
+              $ref: "#/components/headers/ApiVersion"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommitPatch"
+        "400":
+          description: Commit ID or parent index is invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Repository or commit is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+        "406":
+          $ref: "#/components/responses/UnsupportedVersion"
+        "504":
+          description: Git patch generation exceeded its deadline.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
   /api/v1/repositories/{repoId}/ignore-preview:
     parameters:
       - $ref: "#/components/parameters/ApiVersion"
@@ -5690,6 +5744,15 @@ components:
         files:
           type: array
           items: { $ref: "#/components/schemas/CommitFileStat" }
+    CommitPatch:
+      type: object
+      additionalProperties: false
+      required: [repoId, oid, suggestedFilename, content]
+      properties:
+        repoId: { $ref: "#/components/schemas/RepoId" }
+        oid: { type: string }
+        suggestedFilename: { type: string }
+        content: { type: string }
     CommitStats:
       type: object
       additionalProperties: false
