@@ -47,7 +47,7 @@ export const apiErrorMessages = {
   "apiError.CREDENTIALS_UNAVAILABLE": ["The credential store could not be accessed. The system keychain may be locked or unavailable. Unlock it and retry the action.", "无法访问凭证存储。系统钥匙串可能已锁定或不可用。请解锁后重试。"],
   "apiError.IDENTITY_UNAVAILABLE": ["Git identity settings could not be read or saved. Git configuration may be inaccessible. Check configuration permissions and try again.", "无法读取或保存 Git 身份设置。Git 配置可能无法访问。请检查配置权限后重试。"],
   "apiError.TAG_NOT_FOUND": ["This tag no longer exists. It may have been deleted or changed elsewhere. Refresh tags and choose an existing tag.", "此标签已不存在。它可能已在其他位置被删除或更改。请刷新标签并选择现有标签。"],
-  "apiError.STASH_NOT_FOUND": ["This stash entry could not be found. The stash list may have changed. Refresh the list before choosing an entry again.", "找不到此 Git 暂存记录。记录列表可能已变化。请刷新列表后重新选择。"],
+  "apiError.STASH_NOT_FOUND": ["This stash entry could not be found. The stash list may have changed. Refresh the list before choosing an entry again.", "找不到此 Git Stash 贮藏记录。列表可能已变化，请刷新后重新选择。"],
   "apiError.ACCOUNT_INPUT_INVALID": ["The account settings are not valid. A required value may be missing or incorrect. Check the provider and account fields before retrying.", "账号设置无效。必填值可能缺失或有误。请检查提供方和账号字段后重试。"],
   "apiError.ACCOUNT_NOT_FOUND": ["This account is no longer available. It may have been removed. Open account settings and choose or add an account.", "此账号已不可用。它可能已被移除。请打开账号设置，选择或添加账号。"],
   "apiError.ACCOUNT_TOKEN_REJECTED": ["The provider rejected this token. It may have expired or lack permission. Sign in again or replace it with a token with the required access.", "服务提供方拒绝了此令牌。令牌可能已过期或缺少权限。请重新登录，或更换具有所需权限的令牌。"],

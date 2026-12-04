@@ -75,13 +75,13 @@
   --status-modified: color-mix(in srgb, var(--git-modified) 75%, var(--text));
   --status-untracked: color-mix(in srgb, var(--git-untracked) 75%, var(--text));
   --shadow: 0 18px 56px rgb(0 0 0 / 32%);
-  /* Subtle luminance focus & selection: tonal lift + soft hairline instead of an abrupt outer border. */
-  --focus-surface: color-mix(in srgb, var(--text) 7%, transparent);
+  /* High-contrast keyboard focus tokens aligned with DESIGN.md (2px --accent-strong). */
+  --focus-surface: color-mix(in srgb, var(--accent) 12%, transparent);
   --focus-field-bg: color-mix(in srgb, var(--text) 4%, var(--surface-raised));
-  --focus-border: color-mix(in srgb, var(--text) 24%, var(--line-strong));
-  --focus-ring: 0 0 0 1px color-mix(in srgb, var(--text) 14%, transparent), 0 1px 3px rgb(0 0 0 / 18%);
-  --focus-ring-inset: inset 0 0 0 1px color-mix(in srgb, var(--text) 16%, transparent);
-  --focus-ring-danger: 0 0 0 1px color-mix(in srgb, var(--danger) 42%, transparent);
+  --focus-border: var(--accent-strong);
+  --focus-ring: 0 0 0 2px color-mix(in srgb, var(--accent-strong) 85%, transparent);
+  --focus-ring-inset: inset 0 0 0 2px var(--accent-strong);
+  --focus-ring-danger: 0 0 0 2px color-mix(in srgb, var(--danger) 85%, transparent);
 
   /* Git state colors: only for expressing file and ref state. */
   --git-modified: #81c8e8;
@@ -135,12 +135,12 @@
   --danger: #ab4d4d;
   --danger-soft: rgb(171 77 77 / 9%);
   --shadow: 0 18px 56px rgb(35 48 60 / 18%);
-  --focus-surface: color-mix(in srgb, var(--text) 5%, transparent);
+  --focus-surface: color-mix(in srgb, var(--accent) 10%, transparent);
   --focus-field-bg: var(--surface-raised);
-  --focus-border: color-mix(in srgb, var(--text) 22%, var(--line-strong));
-  --focus-ring: 0 0 0 1px color-mix(in srgb, var(--text) 12%, transparent), 0 1px 3px rgb(20 35 50 / 8%);
-  --focus-ring-inset: inset 0 0 0 1px color-mix(in srgb, var(--text) 14%, transparent);
-  --focus-ring-danger: 0 0 0 1px color-mix(in srgb, var(--danger) 38%, transparent);
+  --focus-border: var(--accent-strong);
+  --focus-ring: 0 0 0 2px color-mix(in srgb, var(--accent-strong) 85%, transparent);
+  --focus-ring-inset: inset 0 0 0 2px var(--accent-strong);
+  --focus-ring-danger: 0 0 0 2px color-mix(in srgb, var(--danger) 85%, transparent);
 
   --git-modified: #086d98;
   --git-added: #287b46;

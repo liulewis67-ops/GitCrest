@@ -2149,6 +2149,43 @@ impl GitCommandService {
         .await
     }
 
+    /// Creates a new Git stash entry, optionally scoped to specific repository-relative paths.
+    pub async fn execute_stash_push(
+        &self,
+        repository_path: &Path,
+        message: Option<&str>,
+        include_untracked: bool,
+        paths: &[String],
+        task: TaskContext,
+    ) -> Result<(), TaskFailure> {
+        let mut args: Vec<OsString> = vec!["stash".into(), "push".into()];
+        if include_untracked {
+            args.push("--include-untracked".into());
+        }
+        if let Some(message) = message.map(str::trim).filter(|value| !value.is_empty()) {
+            args.push("-m".into());
+            args.push(message.into());
+        }
+        if !paths.is_empty() {
+            args.push("--".into());
+            for path in paths {
+                args.push(path.into());
+            }
+        }
+        run_command(
+            &self.git_program,
+            args,
+            None,
+            None,
+            Vec::new(),
+            Vec::new(),
+            Some(repository_path),
+            "Create stash",
+            task,
+        )
+        .await
+    }
+
     /// The object a tag points at on the remote, or `None` when the remote has no such tag.
     pub async fn read_remote_tag(
         &self,

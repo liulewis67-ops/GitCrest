@@ -64,7 +64,7 @@ export function WelcomePage({ repositories, openingRepository, connected, shortc
       <div className="welcomeActions" role="group" aria-label={t("welcome.repositoryActions")}>
         <Button variant="primary" disabled={openingRepository} onClick={openLocal} aria-keyshortcuts={ariaShortcut(shortcuts.openRepository, isMacPlatform)} title={t("welcome.openLocalTitle", { shortcut: displayShortcut(shortcuts.openRepository, isMacPlatform) })}><Icon name="plus" />{openingRepository ? t("welcome.opening") : t("welcome.openLocal")}</Button>
         <Button disabled={!connected} onClick={onCloneRepository} aria-keyshortcuts={ariaShortcut(shortcuts.cloneRepository, isMacPlatform)} title={t("welcome.cloneTitle", { shortcut: displayShortcut(shortcuts.cloneRepository, isMacPlatform) })}><Icon name="download" />{t("welcome.clone")}</Button>
-        <Button disabled={openingRepository || !connected} onClick={() => { setRecoveryCandidate(undefined); onInitializeRepository(); }} aria-keyshortcuts={ariaShortcut(shortcuts.initializeRepository, isMacPlatform)} title={t("welcome.initTitle", { shortcut: displayShortcut(shortcuts.initializeRepository, isMacPlatform) })}>{t("welcome.init")}</Button>
+        <Button disabled={openingRepository || !connected} onClick={() => { setRecoveryCandidate(undefined); onInitializeRepository(); }} aria-keyshortcuts={ariaShortcut(shortcuts.initializeRepository, isMacPlatform)} title={t("welcome.initTitle", { shortcut: displayShortcut(shortcuts.initializeRepository, isMacPlatform) })}><Icon name="folderPlus" />{t("welcome.init")}</Button>
       </div>
     </div>
     {openError && !recoveryRepository && <div className="welcomeError" role="alert"><ErrorMessage error={openError} /></div>}

@@ -1,4 +1,5 @@
 import { useI18n } from "../../shared/i18n";
+import { Icon } from "../../shared/ui/Icon";
 import { lazy, Suspense, useEffect, useRef, type ReactNode } from "react";
 import type { GitCrestApiClient, RepositoryResponse } from "../../api/client";
 import { ariaShortcut, type ShortcutPreferences } from "../../features/settings";
@@ -69,7 +70,7 @@ export function CommitInspector({
         <span className="sidePanelTitle">{t("details.aria")}</span>
         <span className="sidePanelSpacer" />
         {actions}
-        <button ref={closeRef} className="quietButton compact iconButton" type="button" aria-label={t("panel.closeDetails")} title={t("panel.closeDetails")} onClick={onClose}><span aria-hidden="true">✕</span></button>
+        <button ref={closeRef} className="quietButton compact iconButton" type="button" aria-label={t("panel.closeDetails")} title={t("panel.closeDetails")} onClick={onClose}><Icon name="close" /></button>
       </div>
       {isFullGitObjectId(selectedCommit) && api ? <Suspense fallback={<div className="detailsEmpty" role="status" aria-live="polite">{t("details.loading")}</div>}>
         <CommitDetails

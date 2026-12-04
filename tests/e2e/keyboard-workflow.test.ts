@@ -80,7 +80,7 @@ it("uses keyboard workflows for repository changes and reviews an AI conflict su
     await enterButtonByTab(window, "Refresh working tree status");
     const changesList = window.getByRole("complementary", { name: "Working tree changes" });
     await changesList.getByText("keyboard.ts", { exact: true }).waitFor();
-    expect(await window.getByRole("button", { name: "Stage all", exact: true }).isDisabled()).toBe(false);
+    expect(await window.getByRole("button", { name: "More change actions", exact: true }).isDisabled()).toBe(false);
     await window.keyboard.press("Control+Shift+a");
     await expect.poll(() => window.getByRole("checkbox", { name: "Select keyboard.ts", exact: true }).isChecked(), { timeout: 15_000 }).toBe(true);
 

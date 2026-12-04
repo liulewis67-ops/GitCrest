@@ -13,7 +13,7 @@ use crate::{
         diff::DiffScope,
         git_result::GitFailureCode,
         shelf::{ShelfRecord, ShelfSnapshot},
-        status::{overlapping_worktree_paths, StatusFile},
+        status::{overlapping_worktree_paths, ChangeKind, StatusFile},
         time::unix_time_ms,
     },
     features::shelves,
@@ -23,8 +23,8 @@ use crate::{
 
 use super::{
     dto::{
-        StashApplyRequest, StashDropRequest, StashDropStatus, StashDropped, StashImportRequest,
-        StashImported, StashPreview, StashPreviewQuery,
+        StashApplyRequest, StashCreateRequest, StashDropRequest, StashDropStatus, StashDropped,
+        StashImportRequest, StashImported, StashPreview, StashPreviewQuery,
     },
     ops,
     service::StashError,
@@ -340,4 +340,186 @@ pub(super) async fn import_stash(
         dropped: matches!(drop_status, StashDropStatus::Dropped),
         drop_status,
     }))
+}
+
+fn validate_stash_paths(raw_paths: Vec<String>) -> Result<Vec<String>, ApiError> {
+    let mut seen = std::collections::HashSet::new();
+    let mut normalized = Vec::with_capacity(raw_paths.len());
+    for raw in raw_paths {
+        let trimmed = raw.trim();
+        if trimmed.is_empty()
+            || trimmed.contains('\0')
+            || trimmed.starts_with('/')
+            || trimmed.starts_with('\\')
+            || trimmed.starts_with('-')
+            || trimmed.as_bytes().get(1) == Some(&b':')
+        {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                ApiErrorCode::RequestInvalid,
+                "Stash file paths must be repository-relative paths.",
+            ));
+        }
+        let path = trimmed.replace('\\', "/");
+        if path
+            .split('/')
+            .any(|segment| segment.is_empty() || segment == "." || segment == ".." || segment == ".git")
+        {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                ApiErrorCode::RequestInvalid,
+                "Stash file paths must stay inside the repository.",
+            ));
+        }
+        if seen.insert(path.clone()) {
+            normalized.push(path);
+        }
+    }
+    Ok(normalized)
+}
+
+pub(super) async fn create_stash(
+    State(state): State<AppState>,
+    Path(repo_id): Path<String>,
+    request: Result<Json<StashCreateRequest>, JsonRejection>,
+) -> Result<(StatusCode, Json<TaskSnapshot>), ApiError> {
+    let Json(request) = request.map_err(|_| invalid_body())?;
+    let message = match request.message {
+        Some(raw) => {
+            if raw.contains('\0') || raw.chars().count() > 500 {
+                return Err(ApiError::new(
+                    StatusCode::BAD_REQUEST,
+                    ApiErrorCode::RequestInvalid,
+                    "The stash message must be at most 500 characters.",
+                ));
+            }
+            let trimmed = raw.trim().to_string();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed)
+            }
+        }
+        None => None,
+    };
+    let paths = validate_stash_paths(request.paths)?;
+    let target = state
+        .repository_targets
+        .task_target(&repo_id)
+        .await
+        .map_err(ApiError::from_repository_error)?;
+    let metadata = state
+        .repositories
+        .refresh_metadata(&repo_id)
+        .await
+        .map_err(ApiError::from_repository_error)?;
+    if metadata.state != "normal" {
+        return Err(ApiError::state_conflict(
+            "Finish the running merge, rebase or similar operation before creating a stash.",
+        ));
+    }
+    if metadata.head.is_none() {
+        return Err(ApiError::state_conflict(
+            "Create an initial commit before stashing changes.",
+        ));
+    }
+    let status = state
+        .status
+        .snapshot(&repo_id)
+        .await
+        .map_err(ApiError::from_repository_error)?;
+    if status.files.iter().any(StatusFile::is_conflicted) {
+        return Err(ApiError::state_conflict(
+            "Resolve existing merge conflicts before creating a stash.",
+        ));
+    }
+    let mut include_untracked = request.include_untracked;
+    if paths.is_empty() {
+        let has_stashable = status.files.iter().any(|file| match file.kind {
+            ChangeKind::Ignored => false,
+            ChangeKind::Untracked => include_untracked,
+            _ => true,
+        });
+        if !has_stashable {
+            return Err(ApiError::state_conflict(
+                "There are no local changes to stash.",
+            ));
+        }
+    } else {
+        let selected_set: std::collections::HashSet<&str> =
+            paths.iter().map(String::as_str).collect();
+        let mut matched_any = false;
+        for file in &status.files {
+            if selected_set.contains(file.path.as_str()) && file.kind != ChangeKind::Ignored {
+                matched_any = true;
+                if file.kind == ChangeKind::Untracked {
+                    include_untracked = true;
+                }
+            }
+        }
+        if !matched_any {
+            return Err(ApiError::state_conflict(
+                "None of the selected files have local changes to stash.",
+            ));
+        }
+    }
+    let repo_path = target.repository_path;
+    let commands = state.git_commands.clone();
+    let task = state
+        .tasks
+        .submit(
+            Some(repo_id),
+            None,
+            target.resource_key,
+            "stashPush",
+            move |context| async move {
+                commands
+                    .execute_stash_push(
+                        &repo_path,
+                        message.as_deref(),
+                        include_untracked,
+                        &paths,
+                        context,
+                    )
+                    .await?;
+                Ok(None)
+            },
+        )
+        .await
+        .map_err(ApiError::task_submit)?;
+    Ok((StatusCode::ACCEPTED, Json(task)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_stash_paths;
+
+    #[test]
+    fn validate_stash_paths_normalizes_and_dedups() {
+        let paths = validate_stash_paths(vec![
+            "src\\a.ts".into(),
+            "src/a.ts".into(),
+            "README.md".into(),
+        ])
+        .ok()
+        .expect("valid paths");
+        assert_eq!(paths, vec!["src/a.ts", "README.md"]);
+    }
+
+    #[test]
+    fn validate_stash_paths_rejects_traversal_and_flags() {
+        for bad in [
+            "",
+            "../secret",
+            "/etc/passwd",
+            "C:\\Windows\\win.ini",
+            "-u",
+            ".git/config",
+        ] {
+            assert!(
+                validate_stash_paths(vec![bad.into()]).is_err(),
+                "expected error for {bad}"
+            );
+        }
+    }
 }

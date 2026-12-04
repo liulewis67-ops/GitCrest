@@ -15,7 +15,9 @@ import { ariaShortcut, displayShortcut, type ShortcutPreferences } from "../../f
 import { useI18n } from "../../shared/i18n";
 import { computeVirtualWindow } from "../../shared/lib/virtual-window";
 import { ContextMenu, type ContextMenuItem } from "../../shared/ui/ContextMenu";
+import { Icon as UiIcon } from "../../shared/ui/Icon";
 import { InlineHint } from "../../shared/ui/InlineHint";
+import { MenuButton } from "../../shared/ui/MenuButton";
 
 const VIRTUALIZE_CHANGE_TREE_THRESHOLD = 120;
 const CHANGE_TREE_ROW_HEIGHT = 28;
@@ -23,14 +25,15 @@ const CHANGE_TREE_OVERSCAN = 12;
 
 const ShelfCenter = lazy(() => import("../../features/shelves").then(({ ShelfCenter }) => ({ default: ShelfCenter })));
 const StashList = lazy(() => import("../../features/shelves").then(({ StashList }) => ({ default: StashList })));
+const CreateStashDialog = lazy(() => import("../../features/shelves").then(({ CreateStashDialog }) => ({ default: CreateStashDialog })));
 
 type ShelfAfterCreateAction = { switchTarget: string; existingShelfIds: string[] };
 type ShelfSwitchState = { repoId: string; target: string; existingShelfIds: string[] };
 type DiffScope = "workingTree" | "index";
 const TABS = [
-  { id: "commit", label: "cp.commitTab", bodyClass: "commitPanelBody" },
-  { id: "shelves", label: "nav.shelves", bodyClass: "commitPanelBody shelvesBody" },
-  { id: "stash", label: "stash.title", bodyClass: "commitPanelBody stashBody" },
+  { id: "commit", label: "cp.commitTab", hint: undefined, bodyClass: "commitPanelBody" },
+  { id: "shelves", label: "nav.shelves", hint: "cp.shelvesHint", bodyClass: "commitPanelBody shelvesBody" },
+  { id: "stash", label: "stash.title", hint: "cp.stashHint", bodyClass: "commitPanelBody stashBody" },
 ] as const;
 export type CommitPanelTab = (typeof TABS)[number]["id"];
 
@@ -55,14 +58,12 @@ function Checkbox({ checked, indeterminate, disabled, label, title, onToggle }: 
   return <input ref={ref} className="treeCheckbox" type="checkbox" checked={checked} disabled={disabled} aria-label={label} title={title} onChange={onToggle} />;
 }
 
-function Icon({ name }: { name: "refresh" | "shelve" | "expand" | "collapse" | "stageAll" | "unstageAll" }) {
+function Icon({ name }: { name: "refresh" | "shelve" | "expand" | "collapse" }) {
   const paths = {
     refresh: <><path d="M13 8a5 5 0 1 1-1.46-3.54" /><path d="M13 3v2.5h-2.5" /></>,
     shelve: <><path d="M2.5 9.5v3h11v-3" /><path d="M8 2.5v7" /><path d="m5 6.5 3 3 3-3" /></>,
     expand: <><path d="m5 6 3-3 3 3" /><path d="m5 10 3 3 3-3" /></>,
     collapse: <><path d="m5 3 3 3 3-3" /><path d="m5 13 3-3 3 3" /></>,
-    stageAll: <><rect x="2.5" y="2.5" width="11" height="11" rx="2" /><path d="M8 5.5v5M5.5 8h5" /></>,
-    unstageAll: <><rect x="2.5" y="2.5" width="11" height="11" rx="2" /><path d="M5.5 8h5" /></>,
   };
   return <svg className="toolbarIcon" viewBox="0 0 16 16" aria-hidden="true">{paths[name]}</svg>;
 }
@@ -165,7 +166,7 @@ const CommitFileRow = memo(function CommitFileRow({
         <span className={`statusFileCode status-${file.kind}`} aria-label={file.kind}>{changeCode(file.kind)}</span>
         <span className={`changeTreeName status-${file.kind}`}>{file.path.slice(slash + 1)}</span>
         {slash >= 0 && <span className="changeTreeDirectory">{file.path.slice(0, slash)}</span>}
-        {stage === "staged" && <span className="changeTreeTag">{t("cp.stagedTag")}</span>}
+        {stage === "staged" && <span className="changeTreeTag staged">{t("cp.stagedTag")}</span>}
         {stage === "partial" && <span className="changeTreeTag">{partialMode === "workingTree" ? t("cp.partialAllTag") : t("cp.partialTag")}</span>}
         {file.modeChanged && <span className="modeChangedTag" title={t("nav.modeChanged")}>{t("nav.mode")}</span>}
       </button>
@@ -250,13 +251,17 @@ export function CommitPanel({
   const visibleGroups = tree.filter((group) => group.files.length > 0);
   const filesLabel = (count: number) => t(count === 1 ? "cp.filesOne" : "cp.filesMany", { count });
   const [fileMenu, setFileMenu] = useState<FileMenu>();
+  const [stashDialogPaths, setStashDialogPaths] = useState<string[]>();
   const changeTreeRef = useRef<HTMLDivElement>(null);
   const changeTreeScroll = useRef(0);
   const [localSelection, setLocalSelection] = useState<RepoCommitSelectionState>(EMPTY_SELECTION_STATE);
   const activeSelection = commitSelection ?? localSelection;
   const unversioned = tree.find((group) => group.id === "unversioned")?.files;
   const checkedUnversionedPaths = unversioned?.filter(({ file }) => isFileSelectedForCommit(file, activeSelection)).map(({ file }) => file.path) ?? [];
+  const stashableFiles = (status?.files ?? []).filter((file) => file.kind !== "ignored" && file.kind !== "conflicted");
+  const checkedStashablePaths = stashableFiles.filter((file) => isFileSelectedForCommit(file, activeSelection)).map((file) => file.path);
   const shelveBlocked = !connected || repository.availability !== "available" || hasActiveRepositoryTask;
+  const stashCreateBlocked = shelveBlocked || !api || hasConflicts || stashableFiles.length === 0;
 
   useLayoutEffect(() => {
     if (tab === "commit" && changeTreeRef.current) changeTreeRef.current.scrollTop = changeTreeScroll.current;
@@ -366,6 +371,17 @@ export function CommitPanel({
     if (onShelveFiles && (tracked || group === "unversioned")) {
       const scope: DiffScope = scopes.includes("workingTree") ? "workingTree" : "index";
       add({ id: "shelve", label: t("ctx.shelve"), title: t("ctx.shelveTitle"), icon: <MenuIcon name="shelve" />, separatorBefore: true, disabled: shelveBlocked, onSelect: () => onShelveFiles(targetPaths, scope) });
+    }
+    if (api && (tracked || group === "unversioned")) {
+      const stashTargets = checkedStashablePaths.includes(file.path) && checkedStashablePaths.length > 1 ? checkedStashablePaths : [file.path];
+      add({
+        id: "stash",
+        label: stashTargets.length > 1 ? t("stash.createSelected", { count: stashTargets.length }) : t("stash.createFile"),
+        icon: <MenuIcon name="shelve" />,
+        separatorBefore: !onShelveFiles,
+        disabled: stashCreateBlocked,
+        onSelect: () => setStashDialogPaths(stashTargets),
+      });
     }
     if (onIgnorePath && group === "unversioned") {
       const ignoreBlocked = !connected || repository.availability !== "available";
@@ -502,17 +518,55 @@ export function CommitPanel({
         <InlineHint id="changes" label={t("hint.changesTitle")}>{t("hint.changes")}</InlineHint>
         <div className="commitPanelToolbar" role="toolbar" aria-label={t("cp.toolbar")}>
           <button className="quietButton compact iconButton" type="button" disabled={statusLoading} onClick={() => onRefreshStatus(repository.repoId, true)} aria-keyshortcuts={ariaShortcut(shortcuts.refreshStatus, isMacPlatform)} aria-label={statusLoading ? t("main.refreshingLabel") : t("main.refreshLabel")} title={statusLoading ? t("main.refreshingLabel") : t("main.refreshTitle", { shortcut: displayShortcut(shortcuts.refreshStatus, isMacPlatform) })}><span className={statusLoading ? "spinGlyph" : undefined}><Icon name="refresh" /></span></button>
-          <button className="quietButton compact iconButton" type="button"
-            disabled={checkedUnversionedPaths.length ? stagingBlocked : workingCount === 0 || bulkBlocked}
-            aria-keyshortcuts={checkedUnversionedPaths.length ? undefined : ariaShortcut(shortcuts.stageAll, isMacPlatform)}
-            aria-label={checkedUnversionedPaths.length ? t("cp.stageSelected", { count: checkedUnversionedPaths.length }) : t("nav.stageAll")}
-            title={checkedUnversionedPaths.length ? t("cp.stageSelected", { count: checkedUnversionedPaths.length }) : t("nav.stageAllTitle", { shortcut: displayShortcut(shortcuts.stageAll, isMacPlatform) })}
-            onClick={() => checkedUnversionedPaths.length ? addUnversioned(checkedUnversionedPaths) : onStageChanges("stageAll")}><Icon name="stageAll" /></button>
-          <button className="quietButton compact iconButton" type="button" disabled={!status || stagedCount === 0 || bulkBlocked} aria-label={t("nav.unstageAll")} title={t("nav.unstageAll")} onClick={() => onStageChanges("unstageAll")}><Icon name="unstageAll" /></button>
           <button className="quietButton compact iconButton" type="button" disabled={!connected || repository.availability !== "available" || hasActiveRepositoryTask} aria-keyshortcuts={ariaShortcut(shortcuts.shelve, isMacPlatform)} aria-label={t("cp.shelve")} title={t("cp.shelveTitle", { shortcut: displayShortcut(shortcuts.shelve, isMacPlatform) })} onClick={onShelve}><Icon name="shelve" /></button>
           <span className="toolbarDivider" aria-hidden="true" />
-          <button className="quietButton compact iconButton" type="button" disabled={visibleGroups.length === 0} aria-label={t("cp.expandAll")} title={t("cp.expandAll")} onClick={() => setCollapsed(new Set())}><Icon name="expand" /></button>
-          <button className="quietButton compact iconButton" type="button" disabled={visibleGroups.length === 0} aria-label={t("cp.collapseAll")} title={t("cp.collapseAll")} onClick={() => setCollapsed(new Set(tree.map((group) => group.id)))}><Icon name="collapse" /></button>
+          {(() => {
+            const hasCollapsed = visibleGroups.some((group) => collapsed.has(group.id));
+            return (
+              <button
+                className="quietButton compact iconButton"
+                type="button"
+                disabled={visibleGroups.length === 0}
+                aria-label={hasCollapsed ? t("cp.expandAll") : t("cp.collapseAll")}
+                title={hasCollapsed ? t("cp.expandAll") : t("cp.collapseAll")}
+                onClick={() => setCollapsed(hasCollapsed ? new Set() : new Set(tree.map((group) => group.id)))}
+              >
+                <Icon name={hasCollapsed ? "expand" : "collapse"} />
+              </button>
+            );
+          })()}
+          <MenuButton
+            className="quietButton compact iconButton"
+            label={t("cp.moreActions")}
+            menuLabel={t("cp.moreActions")}
+            explainUnavailable
+            items={[
+              {
+                id: "stage-all",
+                label: checkedUnversionedPaths.length ? t("cp.stageSelected", { count: checkedUnversionedPaths.length }) : t("nav.stageAll"),
+                title: checkedUnversionedPaths.length ? t("cp.stageSelected", { count: checkedUnversionedPaths.length }) : t("nav.stageAllTitle", { shortcut: displayShortcut(shortcuts.stageAll, isMacPlatform) }),
+                disabled: checkedUnversionedPaths.length ? stagingBlocked : workingCount === 0 || bulkBlocked,
+                onSelect: () => { if (checkedUnversionedPaths.length) addUnversioned(checkedUnversionedPaths); else onStageChanges("stageAll"); },
+              },
+              {
+                id: "unstage-all",
+                label: t("nav.unstageAll"),
+                title: t("nav.unstageAll"),
+                disabled: !status || stagedCount === 0 || bulkBlocked,
+                onSelect: () => onStageChanges("unstageAll"),
+              },
+              {
+                id: "create-stash",
+                label: checkedStashablePaths.length > 0 ? t("stash.createSelected", { count: checkedStashablePaths.length }) : t("stash.create"),
+                title: stashableFiles.length === 0 ? t("stash.noStashableFiles") : t("stash.create"),
+                separatorBefore: true,
+                disabled: stashCreateBlocked,
+                onSelect: () => setStashDialogPaths(checkedStashablePaths),
+              },
+            ]}
+          >
+            <UiIcon name="more" />
+          </MenuButton>
         </div>
         <div className="changeTree" ref={changeTreeRef} onScroll={(event) => {
           const node = event.currentTarget;
@@ -560,6 +614,17 @@ export function CommitPanel({
           returnFocusTo={fileMenu.anchor}
           onClose={() => setFileMenu(undefined)}
         />}
+        {stashDialogPaths && api && <Suspense fallback={null}>
+          <CreateStashDialog
+            api={api}
+            repoId={repository.repoId}
+            files={status?.files ?? []}
+            initialPaths={stashDialogPaths}
+            disabled={shelveBlocked}
+            onClose={() => setStashDialogPaths(undefined)}
+            onTaskStarted={(task) => { setStashDialogPaths(undefined); onStashTaskSubmitted(task); }}
+          />
+        </Suspense>}
       </>,
 
     shelves: tab === "shelves" && api && <Suspense fallback={<div className="navEmpty" role="status" aria-live="polite">{t("nav.loadingShelves")}</div>}>
@@ -603,8 +668,8 @@ export function CommitPanel({
   return (
     <aside className="sidePanel commitPanel" aria-label={t("chg.aria")}>
       <div className="commitPanelTabs" role="tablist" aria-label={t("cp.tabsAria")}>
-        {TABS.map(({ id, label }, index) => (
-          <button key={id} type="button" role="tab" id={`commit-panel-tab-${id}`} aria-selected={tab === id} aria-controls={`commit-panel-${id}`} tabIndex={tab === id ? 0 : -1} className={tab === id ? "commitPanelTab active" : "commitPanelTab"} onClick={() => changeTab(id)} onKeyDown={(event) => {
+        {TABS.map(({ id, label, hint }, index) => (
+          <button key={id} type="button" role="tab" id={`commit-panel-tab-${id}`} aria-selected={tab === id} aria-controls={`commit-panel-${id}`} tabIndex={tab === id ? 0 : -1} title={hint ? t(hint) : undefined} className={tab === id ? "commitPanelTab active" : "commitPanelTab"} onClick={() => changeTab(id)} onKeyDown={(event) => {
             const nextIndex = event.key === "Home" ? 0
               : event.key === "End" ? TABS.length - 1
                 : event.key === "ArrowLeft" ? (index + TABS.length - 1) % TABS.length

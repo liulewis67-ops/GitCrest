@@ -189,7 +189,7 @@ export function WorktreeSwitcher({ api, repoId, refreshKey, disabled, onOpen, on
     >
       <span className="worktreeSwitcherCheck" aria-hidden="true">{worktree.isCurrent ? <svg viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-7" /></svg> : <FolderIcon />}</span>
       <span className="worktreeSwitcherName"><span title={name}>{name}</span><small title={worktree.path}>{worktree.path}</small></span>
-      {worktree.isDirty && !worktree.isCurrent && <span className="worktreeDirty" title={t("wt.dirtyTitle")} aria-label={t("wt.dirtyAria")}>●</span>}
+      {worktree.isDirty && !worktree.isCurrent && <span className="worktreeDirty" title={t("wt.dirtyTitle")} aria-label={t("wt.dirtyAria")}><span className="worktreeDirtyDot" aria-hidden="true" /></span>}
       {worktree.locked && <span title={t("rw.isLocked")} aria-label={t("rw.isLocked")}><UiIcon name="lock" /></span>}
       <span className="worktreeSwitcherBranch" title={branch}>{worktree.prunable ? t("wt.missing") : branch}</span>
     </button>

@@ -91,4 +91,40 @@ describe("Git stash list", () => {
     await act(async () => resolveDetail(detail(STASH, ["src/a.ts"])));
     expect(screen.queryByRole("button", { name: "Open commit diff for src/a.ts" })).toBeNull();
   });
+
+  it("creates a Git stash for selected tracked and untracked files", async () => {
+    const createStash = vi.fn().mockResolvedValue({ taskId: "task_1", status: "queued", operation: "stashPush" });
+    const onTaskStarted = vi.fn();
+    const api = fakeApi({
+      getRepositoryStashes: vi.fn().mockResolvedValue({ repoId: "repo_a", stashes: [] }),
+      createStash,
+    });
+    const statusSnapshot = {
+      repoId: "repo_a",
+      refreshedAtMs: 1,
+      files: [
+        { path: "src/a.ts", originalPath: null, indexStatus: " ", worktreeStatus: "M", kind: "modified", categories: ["unstaged"], modeChanged: false },
+        { path: "src/b.ts", originalPath: null, indexStatus: " ", worktreeStatus: "M", kind: "modified", categories: ["unstaged"], modeChanged: false },
+        { path: "notes.txt", originalPath: null, indexStatus: "?", worktreeStatus: "?", kind: "untracked", categories: ["untracked"], modeChanged: false },
+      ],
+    };
+    render(<StashList api={api} repoId="repo_a" refreshKey={0} statusSnapshot={statusSnapshot as never} onOpenFile={vi.fn()} onTaskStarted={onTaskStarted} />);
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Create stash…" })[0]);
+    const boxB = screen.getByRole("checkbox", { name: /src\/b\.ts/ }) as HTMLInputElement;
+    const boxUntracked = screen.getByRole("checkbox", { name: /notes\.txt/ }) as HTMLInputElement;
+    expect(boxB.checked).toBe(true);
+    expect(boxUntracked.checked).toBe(false);
+    fireEvent.click(boxB);
+    fireEvent.click(boxUntracked);
+    fireEvent.change(screen.getByPlaceholderText("Describe why you are setting these changes aside"), { target: { value: "wip subset" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create stash" }));
+
+    await waitFor(() => expect(createStash).toHaveBeenCalledWith("repo_a", {
+      message: "wip subset",
+      includeUntracked: true,
+      paths: ["src/a.ts", "notes.txt"],
+    }));
+    expect(onTaskStarted).toHaveBeenCalledOnce();
+  });
 });

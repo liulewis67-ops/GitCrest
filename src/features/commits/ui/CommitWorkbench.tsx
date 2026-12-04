@@ -173,19 +173,30 @@ export function CommitWorkbench({
         <span id="commit-summary-length" className={`commitSummaryLength${summaryTooLong ? " over" : ""}`} title={t("cw.summaryLengthHint", { limit: SUMMARY_SOFT_LIMIT })}>{t("cw.summaryLength", { count: summaryLength, limit: SUMMARY_SOFT_LIMIT })}</span>
       </div>
       <details className="flowDisclosure composerDetails" open={descriptionOpen} onToggle={(event) => setDescriptionOpen(event.currentTarget.open)}>
-      <summary>{t("ux.addDescription")}</summary><textarea
-        id="commit-description"
-        className="commitDescription"
-        ref={descriptionRef}
-        aria-label={t("cw.descriptionAria")}
-        aria-keyshortcuts={commitKeyShortcuts}
-        placeholder={t("cw.descriptionPlaceholder")}
-        value={commit.description}
-        rows={4}
-        disabled={!repository || !connected || commit.busy}
-        onChange={(event) => onChangeDescription(event.target.value)}
-        onKeyDown={handleSubmitShortcut}
-      />
+      <summary>{t("ux.addDescription")}</summary>
+      <div className="composerDetailsBody">
+        <textarea
+          id="commit-description"
+          className="commitDescription"
+          ref={descriptionRef}
+          aria-label={t("cw.descriptionAria")}
+          aria-keyshortcuts={commitKeyShortcuts}
+          placeholder={t("cw.descriptionPlaceholder")}
+          value={commit.description}
+          rows={4}
+          disabled={!repository || !connected || commit.busy}
+          onChange={(event) => onChangeDescription(event.target.value)}
+          onKeyDown={handleSubmitShortcut}
+        />
+        <div className="composerTemplateField">
+          <label htmlFor="commit-template">{t("cw.template")}</label>
+          <SearchableSelect id="commit-template" className="composerTemplate" aria-label={t("cw.template")} value={commit.template} disabled={!repository || !connected || commit.busy} onChange={(event) => onChangeTemplate(event.target.value)}>
+            <option value="plain">{t("cw.plain")}</option>
+            <option value="conventional">{t("cw.conventional")}</option>
+            <option value="fix">{t("cw.fix")}</option>
+          </SearchableSelect>
+        </div>
+      </div>
       </details>
       {identityMissing && repository && api && <div className="commitAdvisory identityNotice" role="alert">
         <strong>{t("id.missingTitle")}</strong>
@@ -205,6 +216,7 @@ export function CommitWorkbench({
           : null}
       </div>}
       <div className="composerActions">
+        <p className="composerStatus"><span title={target}>{target}</span><span className={selectedCount === 0 ? "empty" : undefined}>{selectionLabel}</span></p>
         <div className={`commitSplit${commit.actionIsDanger ? " danger" : ""}`}>
           <button className="primaryButton commitButton" type="button" disabled={!commit.canCommit} title={disabledReason ?? (commit.actionIsDanger ? t("cw.tDanger") : t("cw.tRun"))} onClick={() => onSubmit(commit.activeAction)}>{commit.busy ? t("cw.submitting") : commit.actionLabel}</button>
           <button ref={actionButtonRef} className="commitSplitMenuButton" type="button" disabled={!repository || commit.busy} aria-label={t("cw.chooseAction")} aria-haspopup="menu" aria-expanded={commit.actionMenuOpen} onClick={onToggleActionMenu}><UiIcon name="chevronDown" /></button>
@@ -215,15 +227,6 @@ export function CommitWorkbench({
             <button className="dangerMenuItem" type="button" role="menuitemradio" aria-checked={commit.activeAction === "commitAndPushForce"} disabled={!commit.canCommit} onClick={() => onChooseAction("commitAndPushForce")}>{t("cw.mForce")}</button>
           </div>}
         </div>
-      </div>
-      <div className="composerFooter">
-        <p className="composerStatus"><span title={target}>{target}</span><span className={selectedCount === 0 ? "empty" : undefined}>{selectionLabel}</span></p>
-          <label className="srOnly" htmlFor="commit-template">{t("cw.template")}</label>
-          <SearchableSelect id="commit-template" className="composerTemplate" aria-label={t("cw.template")} value={commit.template} disabled={!repository || !connected || commit.busy} onChange={(event) => onChangeTemplate(event.target.value)}>
-            <option value="plain">{t("cw.plain")}</option>
-            <option value="conventional">{t("cw.conventional")}</option>
-            <option value="fix">{t("cw.fix")}</option>
-          </SearchableSelect>
       </div>
     </section>
   );

@@ -396,7 +396,10 @@ describe("CommitPanel", () => {
 
     const add = action === "menu"
       ? within(openMenu("untracked new.txt")).getByRole("menuitem", { name: "Add selected files to Git (2)" })
-      : screen.getByRole("button", { name: "Stage selected files (2)" });
+      : (() => {
+        fireEvent.click(screen.getByRole("button", { name: "More change actions" }));
+        return within(screen.getByRole("menu", { name: "More change actions" })).getByRole("menuitem", { name: "Stage selected files (2)" });
+      })();
     fireEvent.click(add);
     expect(onStageChanges).toHaveBeenCalledExactlyOnceWith("stagePaths", ["new.txt", "other.txt"]);
   });

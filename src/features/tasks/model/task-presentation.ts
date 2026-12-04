@@ -11,7 +11,7 @@ const operations: Record<string, MessageKey> = {
   worktreeCreate: "tk.op.worktreeCreate", worktreeRemove: "tk.op.worktreeRemove", worktreePrune: "tk.op.worktreePrune",
   remoteAdd: "tk.op.remoteAdd", remoteDelete: "tk.op.remoteDelete", remoteSetUrl: "tk.op.remoteSetUrl", remoteSetDefault: "tk.op.remoteSetDefault", remoteSetUpstream: "tk.op.remoteSetUpstream", remoteBranchDelete: "tk.op.remoteBranchDelete",
   resolveConflicts: "cf.title", merge: "tk.op.merge", cherryPick: "tk.op.cherryPick", revert: "tk.op.revert", rebase: "tk.op.rebase", rebaseRollback: "tk.op.rebaseRollback", reset: "tk.op.reset", resetRestore: "tk.op.resetRestore",
-  pushTag: "tk.op.pushTag", deleteRemoteTag: "tk.op.deleteRemoteTag", stashApply: "tk.op.stashApply", stashPop: "tk.op.stashPop", stashDrop: "tk.op.stashDrop",
+  pushTag: "tk.op.pushTag", deleteRemoteTag: "tk.op.deleteRemoteTag", stashPush: "tk.op.stashPush", stashApply: "tk.op.stashApply", stashPop: "tk.op.stashPop", stashDrop: "tk.op.stashDrop",
   workflowConflictSave: "tk.op.conflictSave", workflowConflictResolved: "tk.op.conflictResolved",
   shelfCreate: "tk.op.shelfCreate", shelfDelete: "tk.op.shelfDelete", undoRecentOperation: "tk.op.undo",
   operationAction: "tk.op.operationAction",

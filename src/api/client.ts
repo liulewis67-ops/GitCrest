@@ -415,6 +415,18 @@ export class GitCrestApiClient {
     });
   }
 
+  createStash(repoId: RepoId, request: { message?: string; includeUntracked?: boolean; paths?: string[] }): Promise<TaskSnapshotResponse> {
+    return this.request<TaskSnapshotResponse>(`/api/v1/repositories/${encodeURIComponent(repoId)}/stashes`, true, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        message: request.message,
+        includeUntracked: Boolean(request.includeUntracked),
+        paths: request.paths ?? [],
+      }),
+    });
+  }
+
   previewStash(repoId: RepoId, oid: string): Promise<StashPreviewResponse> {
     const query = new URLSearchParams({ oid });
     return this.request<StashPreviewResponse>(`/api/v1/repositories/${encodeURIComponent(repoId)}/stashes/preview?${query}`);

@@ -25,6 +25,11 @@ const paths = {
   minus: <path d="M4 8h8" />,
   error: <><circle cx="8" cy="8" r="5.5" /><path d="m6 6 4 4M10 6l-4 4" /></>,
   warning: <><path d="M7.13 2.5a1 1 0 0 1 1.74 0l5.5 9.5a1 1 0 0 1-.87 1.5H2.5a1 1 0 0 1-.87-1.5Z" /><path d="M8 6.5v2.5M8 11.2v.05" /></>,
+  folderPlus: <><path d="M2 4.5a1 1 0 0 1 1-1h3.5l1.5 1.5H13a1 1 0 0 1 1 1v5.5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1Z" /><path d="M8 7v3.5M6.25 8.75h3.5" /></>,
+  cornerDownRight: <path d="M3.5 4v3.5a2 2 0 0 0 2 2h7M9.5 6.5 12.5 9.5 9.5 12.5" />,
+  merge: <><circle cx="4.5" cy="3.5" r="1.5" /><circle cx="4.5" cy="12.5" r="1.5" /><circle cx="11.5" cy="6" r="1.5" /><path d="M4.5 5v6M11.5 7.5A3.5 3.5 0 0 1 8 11H4.5" /></>,
+  maximize: <path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9" />,
+  minimize: <path d="M13.5 6.5h-4v-4M9.5 6.5 14 2M2.5 9.5h4v4M6.5 9.5 2 14" />,
 } as const;
 export type IconName = keyof typeof paths;
 /** Authored 16px icons share one stroke weight and inherit semantic foreground color. */

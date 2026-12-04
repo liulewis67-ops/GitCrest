@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import type { GitCrestApiClient, StashEntryResponse, StashImportedResponse, StatusSnapshotResponse, TaskSnapshotResponse } from "../../../api/client";
 import { useI18n } from "../../../shared/i18n";
 import { MenuButton } from "../../../shared/ui/MenuButton";
+import { CreateStashDialog } from "./CreateStashDialog";
 import { StashActionDialog, type StashAction } from "./StashActionDialog";
 
 type StashFile = { path: string; oid: string; untracked: boolean; additions: number | null; deletions: number | null };
@@ -42,7 +43,9 @@ export function StashList({ api, repoId, refreshKey, statusSnapshot, disabled = 
   const [attempt, setAttempt] = useState(0);
   const [imported, setImported] = useState<StashImportedResponse>();
   const [action, setAction] = useState<{ kind: StashAction; stash: StashEntryResponse }>();
+  const [createOpen, setCreateOpen] = useState(false);
   const openStash = stashes?.find((stash) => stash.oid === openEntry?.oid && stash.index === openEntry.index);
+  const stashableCount = (statusSnapshot?.files ?? []).filter((file) => file.kind !== "ignored" && file.kind !== "conflicted").length;
   const openOid = openStash?.oid;
   const untrackedOid = openStash?.untrackedOid;
 
@@ -91,6 +94,10 @@ export function StashList({ api, repoId, refreshKey, statusSnapshot, disabled = 
   }, [api, repoId, openOid, untrackedOid, openEntry?.index]);
 
   return <section className="stashList" aria-label={t("stash.title")}>
+    <p className="panelScopeHint">{t("cp.stashHint")}</p>
+    <button className="shelfCreateButton" type="button" disabled={disabled || stashableCount === 0} title={stashableCount === 0 ? t("stash.noStashableFiles") : undefined} onClick={() => setCreateOpen(true)}>
+      <span aria-hidden="true"><UiIcon name="plus" /></span> {t("stash.create")}
+    </button>
     {imported && (imported.dropStatus === "failed"
       ? <p className="shelfInlineError" role="alert">{t("stash.importDropFailed", { name: imported.name })}</p>
       : <p className="cloneHelp" role="status">{t("stash.imported", { name: imported.name })}</p>)}
@@ -99,7 +106,7 @@ export function StashList({ api, repoId, refreshKey, statusSnapshot, disabled = 
       {stashes && <p>{t("stash.stale")}</p>}
       <span><ErrorMessage error={error} /></span> <button type="button" className="textButton" onClick={() => setAttempt((value) => value + 1)}>{t("stash.retry")}</button>
     </div>}
-    {!error && stashes?.length === 0 && <EmptyState>{t("stash.empty")}</EmptyState>}
+    {!error && stashes?.length === 0 && <EmptyState actionLabel={stashableCount > 0 ? t("stash.create") : undefined} onAction={stashableCount > 0 ? () => setCreateOpen(true) : undefined} actionDisabled={disabled}>{t("stash.empty")}</EmptyState>}
     {stashes?.map((stash) => {
       const open = openStash === stash;
       return <div className={`shelfListItem${open ? " active" : ""}`} key={`${stash.oid}:${stash.index}`}>
@@ -152,6 +159,14 @@ export function StashList({ api, repoId, refreshKey, statusSnapshot, disabled = 
         setImported(result);
         setAttempt((value) => value + 1);
       }}
+    />}
+    {createOpen && <CreateStashDialog
+      api={api}
+      repoId={repoId}
+      files={statusSnapshot?.files ?? []}
+      disabled={disabled}
+      onClose={() => setCreateOpen(false)}
+      onTaskStarted={(task) => { setCreateOpen(false); onTaskStarted?.(task); }}
     />}
   </section>;
 }

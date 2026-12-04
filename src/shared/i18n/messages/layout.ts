@@ -80,7 +80,10 @@ export const layout = {
   // Commit panel
   "cp.tabsAria": ["Commit panel", "提交面板"],
   "cp.commitTab": ["Commit", "提交"],
+  "cp.shelvesHint": ["GitCrest named patches saved outside Git stash (not included in commits)", "搁置区：GitCrest 独立保存的命名补丁，不进入提交，也不占用 Git Stash"],
+  "cp.stashHint": ["Native Git stash stack for temporarily setting aside uncommitted edits", "Git Stash：Git 原生贮藏栈，用于临时收起未提交改动，不影响暂存区（Stage）"],
   "cp.toolbar": ["Change actions", "变更操作"],
+  "cp.moreActions": ["More change actions", "更多变更操作"],
   "cp.changes": ["Changes", "变更"],
   "cp.unversioned": ["Unversioned Files", "未纳入版本控制的文件"],
   "cp.ignored": ["Ignored Files", "已忽略的文件"],

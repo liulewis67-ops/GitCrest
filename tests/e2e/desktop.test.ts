@@ -457,12 +457,10 @@ describe("desktop startup E2E", () => {
       await writeFile(resolve(fixture.path, "src/undo-me.ts"), "export const undoMe = true;\n");
       await window.getByRole("button", { name: "Refresh working tree status" }).click();
       await window.getByRole("button", { name: "untracked src/undo-me.ts", exact: true }).waitFor();
-      const stageAllButton = window.getByRole("button", { name: "Stage all", exact: true });
-      await window.waitForFunction(() => {
-        const button = [...document.querySelectorAll<HTMLButtonElement>("button")].find((candidate) => candidate.getAttribute("aria-label") === "Stage all");
-        return Boolean(button && !button.disabled);
-      }, undefined, { timeout: 5000 });
-      await stageAllButton.click();
+      await window.getByRole("button", { name: "More change actions", exact: true }).click();
+      const stageAllItem = window.getByRole("menuitem", { name: "Stage all", exact: true });
+      await stageAllItem.waitFor();
+      await stageAllItem.click();
       await expect.poll(async () => (await execFileAsync("git", ["-C", fixture.path, "diff", "--cached", "--name-only", "--", "src/undo-me.ts"])).stdout.trim(), { timeout: 10_000 }).toBe("src/undo-me.ts");
       await expect.poll(() => window.getByRole("checkbox", { name: "Select src/undo-me.ts", exact: true }).isChecked(), { timeout: 15_000 }).toBe(true);
       // Undo is refused while the staging task still counts as running.

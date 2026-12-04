@@ -114,9 +114,11 @@ export const AppTitlebar = memo(function AppTitlebar({
       <button className="quietButton searchShortcut" type="button" onClick={onOpenCommandPalette} aria-keyshortcuts={ariaShortcut(shortcuts.commandPalette, isMacPlatform)}>
         <span aria-hidden="true"><UiIcon name="search" /></span><span>{t("titlebar.searchCommands")}</span><kbd>{displayShortcut(shortcuts.commandPalette, isMacPlatform)}</kbd>
       </button>
-      {/* Always reachable for task history; it only draws attention while something runs. */}
+      {/* Always reachable for task history; keeps its label visible while running so titlebar controls never shift horizontally. */}
       <button className={`quietButton taskCenterButton${activeTaskCount > 0 ? " running" : ""}`} type="button" onClick={onOpenTasks} aria-busy={activeTaskCount > 0} aria-label={t("titlebar.tasksLabel", { count: activeTaskCount })} title={t("titlebar.tasksLabel", { count: activeTaskCount })}>
-        {activeTaskCount > 0 ? <><span className="loadingSpinner small" aria-hidden="true" /><span className="srOnly">{t("shell.tasksRunning", { count: activeTaskCount })}</span></> : <><svg className="titlebarIcon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M3 8h10M3 11.5h6" /></svg><span className="titlebarLabel">{t("titlebar.tasks")}</span></>}
+        {activeTaskCount > 0
+          ? <><span className="loadingSpinner small" aria-hidden="true" /><span className="titlebarLabel">{t("titlebar.tasks")}</span><span className="srOnly">{t("shell.tasksRunning", { count: activeTaskCount })}</span></>
+          : <><svg className="titlebarIcon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M3 8h10M3 11.5h6" /></svg><span className="titlebarLabel">{t("titlebar.tasks")}</span></>}
         {operationsNeedingAttention > 0 && <><span className="taskAttentionDot" aria-hidden="true" /><span className="srOnly">{t("shell.operationsAttention", { count: operationsNeedingAttention })}</span></>}
       </button>
       <SettingsMenu shortcuts={shortcuts} isMacPlatform={isMacPlatform} onOpenSettings={onOpenSettings} />

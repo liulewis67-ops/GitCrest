@@ -69,25 +69,25 @@ body {
   small { font-size: max(var(--type-2xs), .8em); }
 }
 button:focus-visible, [role="separator"]:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring-inset);
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
 }
 input:not([type="checkbox"]):not([type="radio"]):focus-visible, select:focus-visible, textarea:focus-visible {
-  outline: none;
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 1px;
   border-color: var(--focus-border);
   background-color: var(--focus-field-bg);
-  box-shadow: var(--focus-ring);
 }
 input:is([type="checkbox"], [type="radio"]):focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
 }
 .quietButton:focus-visible, .gcButton-quiet:focus-visible, .textButton:focus-visible, .iconTextButton:focus-visible {
   background-color: var(--focus-surface);
 }
 .primaryButton:focus-visible, .gcButton-primary:focus-visible {
-  filter: brightness(1.06);
-  box-shadow: var(--focus-ring);
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
 }
 @media (forced-colors: active) {
   button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [role="separator"]:focus-visible, summary:focus-visible {
@@ -119,7 +119,7 @@ button:disabled { cursor: not-allowed; }
 @keyframes flowReveal { from { opacity: 0; } to { opacity: 1; } }
 .sharedDialog:not(.sharedDialogFullPage), .flowDisclosure[open] > .flowDisclosureBody, .composerNextStep > *, .identityNotice { animation: flowReveal 160ms ease-out; }
 
-.searchableSelectPopup { position: fixed; z-index: 10000; display: flex; flex-direction: column; max-width: calc(100vw - 16px); padding: 4px; border: var(--border-hairline) solid var(--line-strong); border-radius: var(--radius-5); background: var(--surface-raised); color: var(--text); box-shadow: var(--shadow); font: var(--type-sm)/1.4 var(--font-ui); }
+.searchableSelectPopup { position: fixed; z-index: 10000; display: flex; flex-direction: column; max-width: calc(100vw - 16px); padding: 4px; border: var(--border-hairline) solid var(--line-strong); border-radius: var(--radius-6); background: var(--surface-raised); color: var(--text); box-shadow: var(--shadow); font: var(--type-sm)/1.4 var(--font-ui); }
 .searchableSelectSearch { display: flex; flex: none; align-items: center; gap: 7px; padding: 5px; border-bottom: var(--border-hairline) solid var(--line); }
 .searchableSelectSearch > svg { flex: none; width: 14px; height: 14px; color: var(--text-secondary); }
 .searchableSelectPopup .searchableSelectSearch > input { width: 100%; min-width: 0; height: 30px; margin: 0; padding: 4px 6px; border: var(--border-hairline) solid var(--line-strong); border-radius: var(--radius-4); background: var(--canvas); color: var(--text); font: inherit; }
@@ -223,7 +223,8 @@ button:disabled { cursor: not-allowed; }
 .newRepositoryTab:hover, .newRepositoryTab[aria-expanded="true"] { background: var(--surface); color: var(--text); }
 .newRepositoryTabMenu { position: fixed; z-index: 50; display: grid; gap: 2px; padding: 4px; border: var(--border-hairline) solid var(--line-strong); border-radius: var(--radius-6); background: var(--surface-raised); box-shadow: var(--shadow); -webkit-app-region: no-drag; }
 .newRepositoryTabMenu button { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; border: 0; border-radius: var(--radius-4); background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
-.newRepositoryTabMenu button:hover:not(:disabled), .newRepositoryTabMenu button:focus-visible { background: var(--accent-soft); outline: none; }
+.newRepositoryTabMenu button:hover:not(:disabled) { background: var(--accent-soft); }
+.newRepositoryTabMenu button:focus-visible { background: var(--accent-soft); outline: none; box-shadow: var(--focus-ring-inset); }
 .newRepositoryTabMenu button:disabled { color: var(--text-muted); cursor: not-allowed; }
 .newRepositoryTabMenuText { display: grid; gap: 2px; min-width: 0; }
 .newRepositoryTabMenuText strong { font-size: var(--type-sm); font-weight: var(--weight-600); }
@@ -269,14 +270,13 @@ button:disabled { cursor: not-allowed; }
     radial-gradient(ellipse at 18% 20%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 34%),
     var(--canvas);
 }
-.primaryButton, .secondaryButton { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 34px; padding: 0 12px; border: var(--border-hairline) solid var(--line-strong); border-radius: var(--radius-6); background: var(--surface-raised); color: var(--text); font-size: var(--type-sm); font-weight: var(--weight-600); white-space: nowrap; cursor: pointer; transition: background-color .12s ease, border-color .12s ease, transform .12s ease; }
+.primaryButton, .secondaryButton { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: 34px; padding: 0 12px; border: var(--border-hairline) solid var(--line-strong); border-radius: var(--radius-6); background: var(--surface-raised); color: var(--text); font-size: var(--type-sm); font-weight: var(--weight-600); white-space: nowrap; cursor: pointer; transition: background-color .12s ease-out, border-color .12s ease-out, color .12s ease-out; }
 .primaryButton { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
 .primaryButton:hover:not(:disabled) { border-color: var(--accent-strong); background: var(--accent-strong); }
 .secondaryButton:hover:not(:disabled) { border-color: var(--line-strong); background: var(--surface-soft); }
-.primaryButton:active:not(:disabled), .secondaryButton:active:not(:disabled) { transform: translateY(1px); }
-.primaryButton:disabled { border-color: var(--line); background: var(--surface-raised); color: var(--text-secondary); }
+.primaryButton:disabled { border-color: var(--line); background: var(--surface-raised); color: var(--text-secondary); opacity: .65; }
 .primaryButton small { margin-left: 3px; color: currentColor; font-size: var(--type-xs); font-weight: var(--weight-500); opacity: .8; }
-.secondaryButton:disabled { color: var(--text-secondary); opacity: .72; }
+.secondaryButton:disabled { color: var(--text-secondary); opacity: .65; }
 
 /* Shared controls: regular 34px, compact 30px; layout classes never set action tone. */
 .gcButton { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: var(--space-2); min-height: 34px; padding: 0 12px; border: var(--border-hairline) solid var(--line-strong); border-radius: var(--radius-6); background: var(--surface-raised); color: var(--text); font: inherit; font-size: var(--type-sm); font-weight: var(--weight-600); white-space: nowrap; cursor: pointer; }
@@ -289,7 +289,7 @@ button:disabled { cursor: not-allowed; }
 .gcButton-danger { border-color: color-mix(in srgb, var(--danger) 65%, var(--line)); background: var(--danger-soft); color: var(--danger); }
 .gcButton-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 20%, var(--surface)); }
 .gcButton:disabled { cursor: not-allowed; opacity: .65; }
-.gcButton:focus-visible { outline: none; box-shadow: var(--focus-ring-inset); }
+.gcButton:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
 .textButton { display: inline-flex; align-items: center; gap: 6px; padding: 5px; background: transparent; color: var(--accent-strong); font-size: var(--type-sm); cursor: pointer; }
 .textButton:hover { text-decoration: underline; text-underline-offset: 3px; }
 .compact { min-height: 26px; padding-inline: 7px; font-size: var(--type-sm); }
@@ -335,7 +335,7 @@ button:disabled { cursor: not-allowed; }
 /* The worktree picker sits before the branch and shares its look; its menu follows GitHub Desktop's layout. */
 .worktreeSelector { max-width: 200px; }
 .worktreeSwitcherIcon { flex: none; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linejoin: round; color: var(--text-muted); }
-.worktreeSwitcherMenu { position: fixed; z-index: 50; display: flex; flex-direction: column; gap: var(--space-2); overflow: hidden; padding: var(--space-3); border: var(--border-hairline) solid var(--line-strong); border-radius: var(--radius-9); background: var(--surface-raised); box-shadow: var(--shadow); }
+.worktreeSwitcherMenu { position: fixed; z-index: 30; display: flex; flex-direction: column; gap: var(--space-2); overflow: hidden; padding: var(--space-3); border: var(--border-hairline) solid var(--line-strong); border-radius: var(--radius-8); background: var(--surface-raised); box-shadow: var(--shadow); }
 .worktreeSwitcherList, .branchSwitcherDialog > .branchSwitchChoices { flex: 0 1 auto; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; padding: 2px 4px 2px 2px; }
 .worktreeSwitcherGroups { display: grid; gap: var(--space-2); }
 .worktreeSwitcherGroups > [role="group"] { display: grid; gap: 2px; min-width: 0; }
@@ -598,7 +598,8 @@ button:disabled { cursor: not-allowed; }
 .actionMenu { position: fixed; z-index: 60; display: grid; min-width: 200px; padding: var(--space-1); border: var(--border-hairline) solid var(--line-strong); border-radius: var(--radius-6); background: var(--surface-raised); box-shadow: var(--shadow); }
 .actionMenuGroup.separated { margin-top: var(--space-1); padding-top: var(--space-1); border-top: var(--border-hairline) solid var(--line); }
 .actionMenu button { width: 100%; padding: 6px var(--space-2); border: 0; border-radius: var(--radius-4); background: transparent; color: var(--text); font: inherit; font-size: var(--type-sm); text-align: left; cursor: pointer; }
-.actionMenu button:hover:not(:disabled), .actionMenu button:focus-visible { background: var(--accent-soft); outline: none; }
+.actionMenu button:hover:not(:disabled) { background: var(--accent-soft); }
+.actionMenu button:focus-visible { background: var(--accent-soft); outline: none; box-shadow: var(--focus-ring-inset); }
 .actionMenu button:disabled { color: var(--text-muted); cursor: not-allowed; }
 .actionMenu button.danger { color: var(--danger); }
 /* Right-click menus: an icon column keeps labels aligned whether or not an item has an icon. */
@@ -666,16 +667,19 @@ button:disabled { cursor: not-allowed; }
 .branchFavorite { width: 22px; height: 22px; flex: 0 0 22px; border: 0; border-radius: var(--radius-4); background: transparent; color: var(--text-muted); cursor: pointer; font: inherit; font-size: var(--type-sm); }
 .branchFavorite:hover, .branchFavorite.active { background: var(--surface-raised); color: var(--amber); }
 .branchFavorite:focus-visible { outline: none; background-color: var(--focus-surface); box-shadow: var(--focus-ring-inset); }
-.branchRowMenu { position: fixed; z-index: 50; display: grid; min-width: 168px; padding: 4px; border: var(--border-hairline) solid var(--line-strong); border-radius: var(--radius-6); background: var(--surface-raised); box-shadow: var(--shadow); }
+.branchRowMenu { position: fixed; z-index: 60; display: grid; min-width: 168px; padding: 4px; border: var(--border-hairline) solid var(--line-strong); border-radius: var(--radius-6); background: var(--surface-raised); box-shadow: var(--shadow); }
 .branchRowMenu button { padding: 6px 9px; border: 0; border-radius: var(--radius-4); background: transparent; color: var(--text); font: inherit; font-size: var(--type-sm); text-align: left; cursor: pointer; }
-.branchRowMenu button:hover:not(:disabled), .branchRowMenu button:focus-visible { background: var(--accent-soft); outline: none; }
+.branchRowMenu button:hover:not(:disabled) { background: var(--accent-soft); }
+.branchRowMenu button:focus-visible { background: var(--accent-soft); outline: none; box-shadow: var(--focus-ring-inset); }
 .branchRowMenu button:disabled { color: var(--text-muted); cursor: not-allowed; }
 .branchWorktreeMark { flex: 0 0 auto; color: var(--text-muted); font-size: var(--type-sm); }
 .branchRowMenu button.danger { color: var(--danger); }
 .branchActions { display: none; flex: 0 0 auto; gap: 2px; margin-left: auto; }
-.branchActions .branchAction { min-width: 20px; padding: 1px 4px; font-size: var(--type-sm); line-height: 1.2; }
+.branchActions .branchAction { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; min-height: 22px; padding: 2px 4px; font-size: var(--type-sm); line-height: 1.2; }
+.branchActions .branchAction .gcIcon { width: 13px; height: 13px; }
 .branchItem:hover .branchActions, .branchItem:focus-within .branchActions { display: inline-flex; }
-.worktreeDirty { color: var(--warning); font-size: var(--type-xs); }
+.worktreeDirty { display: inline-flex; align-items: center; justify-content: center; color: var(--warning); font-size: var(--type-xs); }
+.worktreeDirtyDot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .worktreesNavigation .branchItem { flex-wrap: wrap; }
 .branchAction { padding: 1px 6px; border: var(--border-hairline) solid var(--line); border-radius: var(--radius-4); background: var(--surface); color: var(--text-secondary); cursor: pointer; font: inherit; font-size: var(--type-xs); }
 .branchAction:hover:not(:disabled) { border-color: var(--line-strong); background: var(--accent-soft); }
@@ -1048,7 +1052,7 @@ button:disabled { cursor: not-allowed; }
 /* The message fields lift on focus instead of taking the hard outline other controls get: a faint accent hairline
    just outside the edge, and a tight contact shadow beneath it. */
 .commitSummaryField input, .commitDescription { transition: box-shadow .12s ease-out, background-color .12s ease-out; }
-.commitSummaryField input:focus-visible, .commitDescription:focus-visible { outline: none; background: var(--surface-raised); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent), 0 2px 3px -1px rgb(0 0 0 / 14%); }
+.commitSummaryField input:focus-visible, .commitDescription:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 1px; border-color: var(--focus-border); background: var(--surface-raised); }
 .commitSummaryLength { position: absolute; top: 50%; right: 8px; transform: translateY(-50%); color: var(--text-muted); font-size: var(--type-xs); font-variant-numeric: tabular-nums; cursor: default; }
 .commitSummaryLength.over { color: var(--warning); font-weight: var(--weight-640); }
 .commitAdvisory { margin: 0; color: var(--warning); font-size: var(--type-sm); line-height: 1.35; overflow-wrap: anywhere; }
@@ -1057,9 +1061,9 @@ button:disabled { cursor: not-allowed; }
 .commitSelectionNotice button { padding: 0; border: 0; background: transparent; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }
 .commitSplit { position: relative; display: inline-flex; flex: none; align-items: stretch; }
 .commitSplit .commitButton { border-top-right-radius: 0; border-bottom-right-radius: 0; }
-.commitSplitMenuButton { min-width: 28px; border: var(--border-hairline) solid var(--line-strong); border-left: 0; border-radius: 0 var(--radius-4) var(--radius-4) 0; background: var(--surface); color: var(--text-secondary); cursor: pointer; }
+.commitSplitMenuButton { min-width: 28px; border: var(--border-hairline) solid var(--line-strong); border-left: 0; border-radius: 0 var(--radius-6) var(--radius-6) 0; background: var(--surface); color: var(--text-secondary); cursor: pointer; }
 .commitSplit.danger .commitButton { background: color-mix(in srgb, var(--danger) 84%, var(--surface-raised)); }
-.commitActionMenu { position: absolute; z-index: 20; right: 0; bottom: calc(100% + 5px); display: grid; min-width: 220px; padding: 4px; border: var(--border-hairline) solid var(--line-strong); border-radius: var(--radius-5); background: var(--surface-raised); box-shadow: var(--shadow); }
+.commitActionMenu { position: absolute; z-index: 30; right: 0; bottom: calc(100% + 5px); display: grid; min-width: 220px; padding: 4px; border: var(--border-hairline) solid var(--line-strong); border-radius: var(--radius-6); background: var(--surface-raised); box-shadow: var(--shadow); }
 .commitActionMenu button { padding: 7px 9px; border: 0; border-radius: var(--radius-3); background: transparent; color: var(--text); text-align: left; font: var(--type-sm) var(--font-sans); cursor: pointer; }
 .commitActionMenu button:hover, .commitActionMenu button[aria-checked="true"] { background: var(--surface); }
 .commitActionMenu .dangerMenuItem { color: var(--danger); }
@@ -1067,8 +1071,8 @@ button:disabled { cursor: not-allowed; }
 .disabledCheck input { accent-color: var(--accent); }
 .commitButton { min-height: 28px; padding: 0 10px; font-size: var(--type-sm); }
 
-.paletteBackdrop { position: fixed; z-index: 10; inset: 0; display: flex; justify-content: center; align-items: flex-start; padding: min(19vh, 150px) 20px 20px; background: rgb(8 11 15 / 48%); }
-.commandPalette { width: min(540px, 100%); overflow: hidden; border: var(--border-hairline) solid var(--line-strong); border-radius: var(--radius-9); background: var(--surface-raised); box-shadow: var(--shadow); }
+.paletteBackdrop { position: fixed; z-index: 40; inset: 0; display: flex; justify-content: center; align-items: flex-start; padding: min(19vh, 150px) 20px 20px; background: rgb(8 11 15 / 48%); }
+.commandPalette { width: min(540px, 100%); overflow: hidden; border: var(--border-hairline) solid var(--line-strong); border-radius: var(--radius-8); background: var(--surface-raised); box-shadow: var(--shadow); }
 .srOnly { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .metaItem ~ .metaItem::before { display: inline-block; width: 1px; height: .8em; margin-inline: var(--space-2); background: var(--line-strong); vertical-align: -.05em; content: ""; }
 .paletteSearch { display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 13px; border-bottom: var(--border-hairline) solid var(--line); color: var(--text-secondary); }
@@ -1089,8 +1093,8 @@ button:disabled { cursor: not-allowed; }
 .noCommands { padding: 15px 9px; color: var(--text-muted); font-size: var(--type-sm); }
 .paletteFooter { display: flex; gap: 15px; padding: 9px 12px; border-top: var(--border-hairline) solid var(--line); color: var(--text-muted); font-size: var(--type-2xs); }
 .branchSwitcherBackdrop { align-items: center; padding: 20px; }
-.branchSwitcherDialog { display: flex; flex-direction: column; gap: 12px; width: min(600px, 100%); max-height: min(760px, 90vh); overflow: hidden; padding: 17px; border: var(--border-hairline) solid var(--line-strong); border-radius: var(--radius-9); background: var(--surface-raised); box-shadow: var(--shadow); }
-.branchSwitcherDialog.anchoredBranchPicker { z-index: 8; padding: var(--space-3); gap: var(--space-2); }
+.branchSwitcherDialog { display: flex; flex-direction: column; gap: 12px; width: min(600px, 100%); max-height: min(760px, 90vh); overflow: hidden; padding: 17px; border: var(--border-hairline) solid var(--line-strong); border-radius: var(--radius-8); background: var(--surface-raised); box-shadow: var(--shadow); }
+.branchSwitcherDialog.anchoredBranchPicker { z-index: 30; padding: var(--space-3); gap: var(--space-2); }
 .branchSwitcherDialog > .branchSwitchDetails { min-height: 0; overflow-y: auto; padding: 3px; }
 .branchSwitcherToolbar { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--space-3); min-width: 0; }
 .branchSwitcherToolbar > button { flex: none; }
@@ -1191,8 +1195,8 @@ button:disabled { cursor: not-allowed; }
 .shelfActions { display: grid; gap: 5px; }
 .shelfActions .primaryButton, .shelfActions .secondaryButton { min-height: 27px; padding: 0 7px; font-size: var(--type-2xs); }
 .shelfInlineError { overflow-wrap: anywhere; color: var(--danger); font-size: var(--type-2xs); line-height: 1.45; }
-.shelfBackdrop { z-index: 20; align-items: center; padding: 18px; }
-.shelfComposer, .shelfDeleteDialog, .repositoryRemoveDialog { display: grid; gap: 10px; width: min(620px, 100%); max-height: min(760px, 90vh); overflow: auto; padding: 16px; border: var(--border-hairline) solid var(--line-strong); border-radius: var(--radius-9); background: var(--surface-raised); box-shadow: var(--shadow); }
+.shelfBackdrop { z-index: 45; align-items: center; padding: 18px; }
+.shelfComposer, .shelfDeleteDialog, .repositoryRemoveDialog { display: grid; gap: 10px; width: min(620px, 100%); max-height: min(760px, 90vh); overflow: auto; padding: 16px; border: var(--border-hairline) solid var(--line-strong); border-radius: var(--radius-8); background: var(--surface-raised); box-shadow: var(--shadow); }
 .shelfField { display: grid; gap: 5px; color: var(--text-secondary); font-size: var(--type-xs); font-weight: var(--weight-600); }
 .shelfField input, .shelfField textarea, .shelfField select { width: 100%; min-width: 0; padding: 7px 8px; border: var(--border-hairline) solid var(--line); border-radius: var(--radius-5); background: var(--canvas); color: var(--text); font-size: var(--type-sm); font-weight: 400; }
 .shelfField textarea { resize: vertical; }
@@ -1642,6 +1646,19 @@ button:disabled { cursor: not-allowed; }
   .historyGraphPane .commitRefBadge:not(:first-child) { display: none; }
   .historyGraphPane .commitRefMore { display: inline; }
 }
+.composerDetailsBody { display: grid; gap: var(--space-2); padding-top: 4px; }
+.composerTemplateField { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); color: var(--text-secondary); font-size: var(--type-xs); }
+.composerTemplateField .composerTemplate { max-width: 140px; }
+.composerActions { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-width: 0; }
+.composerActions .composerStatus { flex: 1; min-width: 0; margin: 0; }
+.changeTreeTag.staged { border: var(--border-hairline) solid color-mix(in srgb, var(--git-added) 28%, transparent); background: color-mix(in srgb, var(--git-added) 10%, transparent); color: var(--status-added); }
+.panelScopeHint { margin: 0 0 var(--space-2); color: var(--text-muted); font-size: var(--type-xs); line-height: 1.45; }
+.stashPickerHeader { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); color: var(--text-secondary); font-size: var(--type-xs); font-weight: var(--weight-600); }
+.stashPickerActions { display: inline-flex; align-items: center; gap: var(--space-1); }
+.stashPickerActions .textButton { padding: 2px 4px; font-size: var(--type-xs); font-weight: var(--weight-500); }
+.stashFileOption { display: flex; align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--type-sm); color: var(--text); cursor: pointer; }
+.stashFileOption input { flex: none; accent-color: var(--accent); }
+.stashFilePath { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composerFooter { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .composerFooter .composerStatus { flex: 1; min-width: 0; }
 /* Code-aware diff: a rail listing the file's changed structures beside either diff view. The rail and the
@@ -1845,10 +1862,10 @@ p.structureOutlineNote:has(.loadingSpinner) { flex-direction: row; align-items: 
 .pipelineModes label { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: start; }
 .pipelineModes small { grid-column: 2; }
 .pipelineRuleList { display: grid; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
-.pipelineRuleList li { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; padding: 8px 10px; border: var(--border-hairline) solid var(--line); border-radius: 6px; }
+.pipelineRuleList li { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; padding: 8px 10px; border: var(--border-hairline) solid var(--line); border-radius: var(--radius-6); }
 .pipelineRuleList p { margin: 2px 0 0; }
 .pipelineRuleActions { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
-.pipelineRuleEditor { display: grid; gap: 10px; margin-top: 12px; padding: 12px; border: var(--border-hairline) solid var(--line-strong); border-radius: 6px; }
+.pipelineRuleEditor { display: grid; gap: 10px; margin-top: 12px; padding: 12px; border: var(--border-hairline) solid var(--line-strong); border-radius: var(--radius-6); }
 .pipelineRuleEditor label { display: grid; gap: 4px; }
 .pipelineRuleEditor input:not([type="checkbox"]):not([type="radio"]), .pipelineRuleEditor textarea { width: 100%; min-width: 0; min-height: 34px; padding: 6px 10px; border: var(--border-hairline) solid var(--line-strong); border-radius: var(--radius-5); background: var(--surface-raised); color: var(--text); font: var(--type-sm)/1.5 var(--font-ui); }
 .pipelineRuleEditor input.monoText, .pipelineRuleEditor textarea.monoText { font-family: var(--font-mono); }
@@ -1883,7 +1900,7 @@ p.structureOutlineNote:has(.loadingSpinner) { flex-direction: row; align-items: 
 .pipelineRun .taskCenterActions { margin-top: 8px; }
 .pipelineRun .taskCenterActions:empty { display: none; }
 .pipelineBanner { padding: 6px 14px; font-size: var(--type-xs); color: var(--text); background: var(--surface-2); border-bottom: var(--border-hairline) solid var(--line); }
-.pipelineImportReview { display: grid; gap: 8px; margin-top: 12px; padding: 12px; border: var(--border-hairline) solid var(--line-strong); border-radius: 6px; }
+.pipelineImportReview { display: grid; gap: 8px; margin-top: 12px; padding: 12px; border: var(--border-hairline) solid var(--line-strong); border-radius: var(--radius-6); }
 .pipelineImportReview h4 { margin: 0; }
 
 /* Dialog anatomy is shared even when a workflow retains a specialized body layout. */
@@ -1977,7 +1994,7 @@ input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1
 .settingsHint { max-width: 75ch; }
 .fileDiffSides > div { align-items: center; }
 .fileDiffSides > div > .gcIcon { width: 13px; height: 13px; }
-.commandItem.selected { background: var(--focus-surface); box-shadow: var(--focus-ring-inset); }
+.commandItem.selected { background: var(--accent-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
 .resetRecovery summary { color: var(--text-secondary); font-size: var(--type-sm); cursor: pointer; }
 .resetRecovery[open] summary { margin-bottom: 10px; }
 .fileDiffOptions { position: relative; }
