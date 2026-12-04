@@ -3536,13 +3536,28 @@ export interface components {
              */
             strategy: "merge" | "rebase";
         };
+        WorkflowHeadIdentity: {
+            /** @enum {string} */
+            kind: "branch";
+            fullRef: string;
+        } | {
+            /** @enum {string} */
+            kind: "detached";
+        } | {
+            /** @enum {string} */
+            kind: "unborn";
+        };
         WorkflowPreflight: {
             repoId: components["schemas"]["RepoId"];
             /** @enum {string} */
             action: "merge" | "cherryPick" | "revert";
             headOid: string | null;
+            headIdentity: components["schemas"]["WorkflowHeadIdentity"];
+            currentBranch: string | null;
             targetOid: string;
             targetSubject: string;
+            targetParentCount: number;
+            requiresMainline: boolean;
             /** @enum {string|null} */
             operationInProgress: "merge" | "cherryPick" | "revert" | "rebase" | null;
             isClean: boolean;
@@ -3668,6 +3683,7 @@ export interface components {
             action: "merge" | "cherryPick" | "revert";
             targetOid: string;
             expectedHeadOid: string;
+            expectedHeadIdentity?: components["schemas"]["WorkflowHeadIdentity"];
             /** @description Merge only. Always create a merge commit even when a fast-forward is possible; defaults to false. */
             noFastForward?: boolean;
         };

@@ -3,7 +3,7 @@ use std::path::Path;
 use crate::{
     domain::{
         error::WorkflowError,
-        workflow::{WorkflowAction, WorkflowOperation},
+        workflow::{WorkflowAction, WorkflowHeadIdentity, WorkflowOperation},
     },
     ports::git::GitReadPort,
 };
@@ -13,8 +13,12 @@ pub struct WorkflowPreflight {
     pub repo_id: String,
     pub action: WorkflowAction,
     pub head_oid: Option<String>,
+    pub head_identity: WorkflowHeadIdentity,
+    pub current_branch: Option<String>,
     pub target_oid: String,
     pub target_subject: String,
+    pub target_parent_count: u32,
+    pub requires_mainline: bool,
     pub operation_in_progress: Option<WorkflowOperation>,
     pub is_clean: bool,
     pub dirty_paths: Vec<String>,
@@ -60,7 +64,21 @@ pub async fn read_preflight<G: GitReadPort>(
     let target_subject = git
         .read_commit_subject(repository_path, &target_oid)
         .await?;
+    let target_parent_count = git
+        .read_commit_parent_count(repository_path, &target_oid)
+        .await?;
     let head_oid = git.read_head_oid(repository_path).await?;
+    let head_ref = git.read_head_ref(repository_path).await?;
+    let current_branch = if head_oid.is_some() {
+        git.read_current_branch(repository_path).await?
+    } else {
+        None
+    };
+    let head_identity = match (&head_oid, head_ref) {
+        (None, _) => WorkflowHeadIdentity::Unborn,
+        (Some(_), Some(full_ref)) => WorkflowHeadIdentity::Branch { full_ref },
+        (Some(_), None) => WorkflowHeadIdentity::Detached,
+    };
     let state = git.read_worktree_state(repository_path).await?;
     let operation_in_progress = state.operation;
     let is_clean = state.dirty_paths.is_empty() && operation_in_progress.is_none();
@@ -73,17 +91,24 @@ pub async fn read_preflight<G: GitReadPort>(
     };
     let already_merged = merge_relation
         .is_some_and(|relation| relation.kind == crate::domain::workflow::MergeKind::UpToDate);
+    let requires_mainline = matches!(action, WorkflowAction::CherryPick | WorkflowAction::Revert)
+        && target_parent_count > 1;
     let can_start = head_oid.is_some()
         && operation_in_progress.is_none()
         && state.conflicted_paths.is_empty()
         && (is_clean || action == WorkflowAction::Merge)
-        && !already_merged;
+        && !already_merged
+        && !requires_mainline;
     Ok(WorkflowPreflight {
         repo_id,
         action,
         head_oid,
+        head_identity,
+        current_branch,
         target_oid,
         target_subject,
+        target_parent_count,
+        requires_mainline,
         operation_in_progress,
         is_clean,
         dirty_paths: state.dirty_paths,

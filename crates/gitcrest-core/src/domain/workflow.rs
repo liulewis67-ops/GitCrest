@@ -129,3 +129,10 @@ pub struct MergeRelation {
     pub kind: MergeKind,
     pub incoming_commit_count: u32,
 }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WorkflowHeadIdentity {
+    Branch { full_ref: String },
+    Detached,
+    Unborn,
+}

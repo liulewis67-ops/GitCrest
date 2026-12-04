@@ -6386,16 +6386,38 @@ components:
         expectedLocalOid: { type: string, minLength: 40, maxLength: 64, pattern: "^[0-9a-fA-F]+$" }
         expectedTrackingOid: { type: string, minLength: 40, maxLength: 64, pattern: "^[0-9a-fA-F]+$" }
         strategy: { type: string, enum: [merge, rebase], description: Explicit integration strategy selected by the user. }
+    WorkflowHeadIdentity:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [kind, fullRef]
+          properties:
+            kind: { type: string, enum: [branch] }
+            fullRef: { type: string, minLength: 1, maxLength: 1024 }
+        - type: object
+          additionalProperties: false
+          required: [kind]
+          properties:
+            kind: { type: string, enum: [detached] }
+        - type: object
+          additionalProperties: false
+          required: [kind]
+          properties:
+            kind: { type: string, enum: [unborn] }
     WorkflowPreflight:
       type: object
       additionalProperties: false
-      required: [repoId, action, headOid, targetOid, targetSubject, operationInProgress, isClean, dirtyPaths, omittedDirtyPathCount, conflictedPaths, omittedConflictedPathCount, canStart, mergeKind, incomingCommitCount]
+      required: [repoId, action, headOid, headIdentity, currentBranch, targetOid, targetSubject, targetParentCount, requiresMainline, operationInProgress, isClean, dirtyPaths, omittedDirtyPathCount, conflictedPaths, omittedConflictedPathCount, canStart, mergeKind, incomingCommitCount]
       properties:
         repoId: { $ref: "#/components/schemas/RepoId" }
         action: { type: string, enum: [merge, cherryPick, revert] }
         headOid: { type: [string, "null"], minLength: 40, maxLength: 64 }
+        headIdentity: { $ref: "#/components/schemas/WorkflowHeadIdentity" }
+        currentBranch: { type: [string, "null"], maxLength: 1024 }
         targetOid: { type: string, minLength: 40, maxLength: 64 }
         targetSubject: { type: string, maxLength: 4096 }
+        targetParentCount: { type: integer, minimum: 0 }
+        requiresMainline: { type: boolean }
         operationInProgress: { type: [string, "null"], enum: [merge, cherryPick, revert, rebase, null] }
         isClean: { type: boolean }
         dirtyPaths: { type: array, maxItems: 200, items: { type: string } }
@@ -6543,6 +6565,7 @@ components:
         action: { type: string, enum: [merge, cherryPick, revert] }
         targetOid: { type: string, minLength: 40, maxLength: 64, pattern: "^[0-9a-fA-F]+$" }
         expectedHeadOid: { type: string, minLength: 40, maxLength: 64, pattern: "^[0-9a-fA-F]+$" }
+        expectedHeadIdentity: { $ref: "#/components/schemas/WorkflowHeadIdentity" }
         noFastForward: { type: boolean, description: Merge only. Always create a merge commit even when a fast-forward is possible; defaults to false. }
     WorkflowAdoption:
       type: object

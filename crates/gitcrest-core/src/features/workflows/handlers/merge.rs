@@ -10,7 +10,7 @@ use super::super::{
 };
 use crate::{
     api::error::{ApiError, ApiErrorCode},
-    domain::workflow::WorkflowAction,
+    domain::workflow::{WorkflowAction, WorkflowHeadIdentity},
     features::tasks::{TaskFailure, TaskSnapshot},
     state::AppState,
 };
@@ -67,6 +67,9 @@ pub(in crate::features::workflows) async fn start_repository_workflow(
         ));
     }
     let no_fast_forward = request.no_fast_forward;
+    let expected_head_identity = request
+        .expected_head_identity
+        .map(WorkflowHeadIdentity::from);
     let target = state
         .repository_targets
         .task_target(&repo_id)
@@ -83,11 +86,21 @@ pub(in crate::features::workflows) async fn start_repository_workflow(
     .map_err(ApiError::from_workflow_error)?;
     if preview.head_oid.as_deref() != Some(request.expected_head_oid.as_str())
         || preview.target_oid != request.target_oid
+        || expected_head_identity
+            .as_ref()
+            .is_some_and(|expected| expected != &preview.head_identity)
     {
         return Err(ApiError::new(
             StatusCode::PRECONDITION_FAILED,
             ApiErrorCode::WorkflowPreflightStale,
-            "HEAD or the selected commit changed after preflight. Refresh the workflow preview.",
+            "HEAD, active branch, or the selected commit changed after preflight. Refresh the workflow preview.",
+        ));
+    }
+    if preview.requires_mainline {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            ApiErrorCode::WorkflowRequiresClean,
+            "Merge commits require choosing a mainline parent, which is not yet supported.",
         ));
     }
     if !preview.can_start {
@@ -132,6 +145,10 @@ pub(in crate::features::workflows) async fn start_repository_workflow(
                 })?;
                 if current.head_oid.as_deref() != Some(expected_head_oid.as_str())
                     || current.target_oid != target_oid
+                    || expected_head_identity
+                        .as_ref()
+                        .is_some_and(|expected| expected != &current.head_identity)
+                    || current.requires_mainline
                     || !current.can_start
                 {
                     return Err(TaskFailure::Failed(

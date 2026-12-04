@@ -1,14 +1,20 @@
 use serde::Serialize;
 
+use super::requests::WorkflowHeadIdentityDto;
 use crate::api::workflow::{WorkflowActionDto, WorkflowOperationDto};
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(in crate::features::workflows) struct WorkflowPreflightDto {
     pub(in crate::features::workflows) repo_id: String,
     pub(in crate::features::workflows) action: WorkflowActionDto,
     pub(in crate::features::workflows) head_oid: Option<String>,
+    pub(in crate::features::workflows) head_identity: WorkflowHeadIdentityDto,
+    pub(in crate::features::workflows) current_branch: Option<String>,
     pub(in crate::features::workflows) target_oid: String,
     pub(in crate::features::workflows) target_subject: String,
+    pub(in crate::features::workflows) target_parent_count: u32,
+    pub(in crate::features::workflows) requires_mainline: bool,
     pub(in crate::features::workflows) operation_in_progress: Option<WorkflowOperationDto>,
     pub(in crate::features::workflows) is_clean: bool,
     pub(in crate::features::workflows) dirty_paths: Vec<String>,
@@ -26,8 +32,12 @@ impl From<super::super::service::WorkflowPreflight> for WorkflowPreflightDto {
             repo_id: preflight.repo_id,
             action: preflight.action.into(),
             head_oid: preflight.head_oid,
+            head_identity: preflight.head_identity.into(),
+            current_branch: preflight.current_branch,
             target_oid: preflight.target_oid,
             target_subject: preflight.target_subject,
+            target_parent_count: preflight.target_parent_count,
+            requires_mainline: preflight.requires_mainline,
             operation_in_progress: preflight.operation_in_progress.map(Into::into),
             is_clean: preflight.is_clean,
             dirty_paths: preflight.dirty_paths,

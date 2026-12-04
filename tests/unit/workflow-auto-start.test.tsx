@@ -6,7 +6,7 @@ import type { GitCrestApiClient, WorkflowPreflightResponse } from "../../src/api
 import { WorkflowDialog } from "../../src/features/workflows/ui/WorkflowDialog";
 
 afterEach(cleanup);
-const preview: WorkflowPreflightResponse = { repoId: "repo", action: "merge", headOid: "a".repeat(40), targetOid: "b".repeat(40), targetSubject: "Target", operationInProgress: null, isClean: true, dirtyPaths: [], omittedDirtyPathCount: 0, conflictedPaths: [], omittedConflictedPathCount: 0, canStart: true, mergeKind: "mergeCommit", incomingCommitCount: 1 };
+const preview: WorkflowPreflightResponse = { repoId: "repo", action: "merge", headOid: "a".repeat(40), headIdentity: { kind: "branch", fullRef: "refs/heads/main" }, currentBranch: "main", targetOid: "b".repeat(40), targetSubject: "Target", targetParentCount: 1, requiresMainline: false, operationInProgress: null, isClean: true, dirtyPaths: [], omittedDirtyPathCount: 0, conflictedPaths: [], omittedConflictedPathCount: 0, canStart: true, mergeKind: "mergeCommit", incomingCommitCount: 1 };
 function setup(snapshot = preview) {
   const api = { preflightRepositoryWorkflow: vi.fn().mockResolvedValue(snapshot), startRepositoryWorkflow: vi.fn().mockResolvedValue({ taskId: "workflow" }), withSignal: (_signal: AbortSignal) => api };
   const onStarted = vi.fn(); const onClose = vi.fn();

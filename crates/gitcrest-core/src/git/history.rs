@@ -213,3 +213,40 @@ pub(crate) async fn read_current_branch(
     .transpose()
     .map(|branch| branch.map(str::to_owned))
 }
+
+pub(crate) async fn read_head_ref(
+    git_program: &str,
+    repository_path: &Path,
+) -> Result<Option<String>, WorkflowError> {
+    run_git_optional(
+        git_program,
+        repository_path,
+        &["symbolic-ref".into(), "--quiet".into(), "HEAD".into()],
+    )
+    .await?
+    .as_deref()
+    .map(text)
+    .transpose()
+    .map(|reference| reference.map(str::to_owned))
+}
+
+pub(crate) async fn read_commit_parent_count(
+    git_program: &str,
+    repository_path: &Path,
+    target_oid: &str,
+) -> Result<u32, WorkflowError> {
+    let output = run_git(
+        git_program,
+        repository_path,
+        &[
+            "show".into(),
+            "--no-patch".into(),
+            "--format=%P".into(),
+            target_oid.into(),
+        ],
+    )
+    .await?;
+    let parents = text(&output)?;
+    let count = parents.split_ascii_whitespace().count();
+    Ok(u32::try_from(count).unwrap_or(u32::MAX))
+}

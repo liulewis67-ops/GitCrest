@@ -1,11 +1,42 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     api::workflow::{WorkflowActionDto, WorkflowOperationDto},
-    domain::workflow::WorkflowOperation,
+    domain::workflow::{WorkflowHeadIdentity, WorkflowOperation},
 };
 
 use super::super::reset;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub(in crate::features::workflows) enum WorkflowHeadIdentityDto {
+    Branch {
+        #[serde(rename = "fullRef")]
+        full_ref: String,
+    },
+    Detached,
+    Unborn,
+}
+
+impl From<WorkflowHeadIdentity> for WorkflowHeadIdentityDto {
+    fn from(identity: WorkflowHeadIdentity) -> Self {
+        match identity {
+            WorkflowHeadIdentity::Branch { full_ref } => Self::Branch { full_ref },
+            WorkflowHeadIdentity::Detached => Self::Detached,
+            WorkflowHeadIdentity::Unborn => Self::Unborn,
+        }
+    }
+}
+
+impl From<WorkflowHeadIdentityDto> for WorkflowHeadIdentity {
+    fn from(identity: WorkflowHeadIdentityDto) -> Self {
+        match identity {
+            WorkflowHeadIdentityDto::Branch { full_ref } => Self::Branch { full_ref },
+            WorkflowHeadIdentityDto::Detached => Self::Detached,
+            WorkflowHeadIdentityDto::Unborn => Self::Unborn,
+        }
+    }
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -20,6 +51,9 @@ pub(in crate::features::workflows) struct WorkflowRequest {
     pub(in crate::features::workflows) action: WorkflowActionDto,
     pub(in crate::features::workflows) target_oid: String,
     pub(in crate::features::workflows) expected_head_oid: String,
+    /// Expected symbolic branch ref or detached state captured at preflight to guard against same-OID branch switches.
+    #[serde(default)]
+    pub(in crate::features::workflows) expected_head_identity: Option<WorkflowHeadIdentityDto>,
     /// Merge only: always create a merge commit, even when a fast-forward is possible.
     #[serde(default)]
     pub(in crate::features::workflows) no_fast_forward: bool,

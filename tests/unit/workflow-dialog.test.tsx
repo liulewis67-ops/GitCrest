@@ -73,7 +73,7 @@ it("moves focus into the workflow dialog and closes it with Escape", async () =>
 it("aborts the previous preflight and ignores it after the target changes", async () => {
   const first = deferred<Awaited<ReturnType<GitCrestApiClient["preflightRepositoryWorkflow"]>>>();
   const second = {
-    repoId: "repo_fixture", action: "merge" as const, headOid: "c".repeat(40), targetOid: "d".repeat(40), targetSubject: "New target",
+    repoId: "repo_fixture", action: "merge" as const, headOid: "c".repeat(40), headIdentity: { kind: "branch" as const, fullRef: "refs/heads/main" }, currentBranch: "main", targetOid: "d".repeat(40), targetSubject: "New target", targetParentCount: 1, requiresMainline: false,
     operationInProgress: null, isClean: true, dirtyPaths: [], omittedDirtyPathCount: 0, conflictedPaths: [], omittedConflictedPathCount: 0, canStart: true, mergeKind: "mergeCommit" as const, incomingCommitCount: 2,
   };
   const signals: AbortSignal[] = [];
@@ -94,7 +94,7 @@ it("aborts the previous preflight and ignores it after the target changes", asyn
   await waitFor(() => expect(screen.getByText("New target")).toBeTruthy());
   expect(signals[0]?.aborted).toBe(true);
   await act(async () => first.resolve({
-    repoId: "repo_fixture", action: "merge", headOid: "b".repeat(40), targetOid: "a".repeat(40), targetSubject: "Old target",
+    repoId: "repo_fixture", action: "merge", headOid: "b".repeat(40), headIdentity: { kind: "branch", fullRef: "refs/heads/main" }, currentBranch: "main", targetOid: "a".repeat(40), targetSubject: "Old target", targetParentCount: 1, requiresMainline: false,
     operationInProgress: null, isClean: true, dirtyPaths: [], omittedDirtyPathCount: 0, conflictedPaths: [], omittedConflictedPathCount: 0, canStart: true, mergeKind: "mergeCommit" as const, incomingCommitCount: 2,
   }));
   expect(screen.queryByText("Old target")).toBeNull();

@@ -11671,3 +11671,335 @@ async fn selection_commit_unborn_head_hunks_and_hook_failure_preserve_index() {
         "keep staged\n"
     );
 }
+
+#[tokio::test]
+async fn history_commit_actions_enforce_branch_identity_merge_commit_guard_and_empty_apply() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("history-commit-actions-repo");
+    std::fs::create_dir(&root).unwrap();
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {:?} failed: {}",
+            args,
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).trim().to_owned()
+    };
+
+    git(&["init", "--quiet", "--initial-branch=dev"]);
+    git(&["config", "user.name", "History Actions Test"]);
+    git(&["config", "user.email", "history-actions@example.invalid"]);
+    std::fs::write(root.join("base.txt"), "base\n").unwrap();
+    git(&["add", "base.txt"]);
+    git(&["commit", "--quiet", "-m", "root commit"]);
+    let root_oid = git(&["rev-parse", "HEAD"]);
+
+    std::fs::write(root.join("feature_c.txt"), "feature c\n").unwrap();
+    git(&["add", "feature_c.txt"]);
+    git(&["commit", "--quiet", "-m", "add feature c"]);
+    let commit_c = git(&["rev-parse", "HEAD"]);
+
+    std::fs::write(root.join("other.txt"), "other\n").unwrap();
+    git(&["add", "other.txt"]);
+    git(&["commit", "--quiet", "-m", "add other"]);
+
+    // Create a side branch with its own commit and also a merge commit for BE-05 / BE-12.
+    git(&["checkout", "--quiet", "-b", "feature", &root_oid]);
+    std::fs::write(root.join("side_only.txt"), "side only\n").unwrap();
+    git(&["add", "side_only.txt"]);
+    git(&["commit", "--quiet", "-m", "side only change"]);
+    let feature_oid = git(&["rev-parse", "HEAD"]);
+
+    git(&["checkout", "--quiet", "-b", "merge-source", &root_oid]);
+    std::fs::write(root.join("merge_a.txt"), "a\n").unwrap();
+    git(&["add", "merge_a.txt"]);
+    git(&["commit", "--quiet", "-m", "merge side a"]);
+    git(&["checkout", "--quiet", "-b", "merge-target", &root_oid]);
+    std::fs::write(root.join("merge_b.txt"), "b\n").unwrap();
+    git(&["add", "merge_b.txt"]);
+    git(&["commit", "--quiet", "-m", "merge side b"]);
+    git(&[
+        "merge",
+        "--quiet",
+        "--no-ff",
+        "merge-source",
+        "-m",
+        "merge a and b",
+    ]);
+    let merge_commit_oid = git(&["rev-parse", "HEAD"]);
+
+    git(&["checkout", "--quiet", "dev"]);
+
+    let app = test_app(None);
+    let opened = app
+        .clone()
+        .oneshot(json_request(
+            Method::POST,
+            "/api/v1/repositories",
+            &serde_json::json!({ "path": root }).to_string(),
+        ))
+        .await
+        .unwrap();
+    let repo_id = json_body(opened).await["repoId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let preflight = |action: &str, target_oid: &str| {
+        request(
+            &format!(
+                "/api/v1/repositories/{repo_id}/workflows/preflight?action={action}&targetOid={target_oid}"
+            ),
+            Some(WRITE_TOKEN),
+        )
+    };
+    let start_with_identity =
+        |action: &str, target_oid: &str, expected_head_oid: &str, full_ref: &str| {
+            json_request(
+                Method::POST,
+                &format!("/api/v1/repositories/{repo_id}/workflows"),
+                &serde_json::json!({
+                    "action": action,
+                    "targetOid": target_oid,
+                    "expectedHeadOid": expected_head_oid,
+                    "expectedHeadIdentity": { "kind": "branch", "fullRef": full_ref },
+                })
+                .to_string(),
+            )
+        };
+
+    // BE-14: Root commit has 0 parents and is allowed for cherry-pick/revert preflight.
+    let root_preview = json_body(
+        app.clone()
+            .oneshot(preflight("revert", &root_oid))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(root_preview["targetParentCount"], 0);
+    assert_eq!(root_preview["requiresMainline"], false);
+    assert_eq!(root_preview["canStart"], true);
+    assert_eq!(root_preview["currentBranch"], "dev");
+    assert_eq!(
+        root_preview["headIdentity"],
+        serde_json::json!({ "kind": "branch", "fullRef": "refs/heads/dev" })
+    );
+
+    // BE-12: Merge commit is blocked in P0 for both revert and cherry-pick.
+    for action in ["revert", "cherryPick"] {
+        let preview = json_body(
+            app.clone()
+                .oneshot(preflight(action, &merge_commit_oid))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(preview["targetParentCount"], 2);
+        assert_eq!(preview["requiresMainline"], true);
+        assert_eq!(preview["canStart"], false);
+
+        let rejected = app
+            .clone()
+            .oneshot(start_with_identity(
+                action,
+                &merge_commit_oid,
+                preview["headOid"].as_str().unwrap(),
+                "refs/heads/dev",
+            ))
+            .await
+            .unwrap();
+        assert_eq!(rejected.status(), StatusCode::CONFLICT);
+    }
+
+    // BE-01: Revert an old ancestor on the current branch (dev).
+    let revert_preview = json_body(
+        app.clone()
+            .oneshot(preflight("revert", &commit_c))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(revert_preview["canStart"], true);
+    let accepted = app
+        .clone()
+        .oneshot(start_with_identity(
+            "revert",
+            &commit_c,
+            revert_preview["headOid"].as_str().unwrap(),
+            "refs/heads/dev",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(accepted.status(), StatusCode::ACCEPTED);
+    let task_id = json_body(accepted).await["taskId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let done = wait_for_task(&app, &task_id).await;
+    assert_eq!(done["status"], "succeeded");
+    assert!(!root.join("feature_c.txt").exists());
+
+    // BE-02: Re-cherry-pick commit C on the same branch (dev) after revert -> restores feature_c.txt.
+    let cp_preview = json_body(
+        app.clone()
+            .oneshot(preflight("cherryPick", &commit_c))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(cp_preview["canStart"], true);
+    let accepted = app
+        .clone()
+        .oneshot(start_with_identity(
+            "cherryPick",
+            &commit_c,
+            cp_preview["headOid"].as_str().unwrap(),
+            "refs/heads/dev",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(accepted.status(), StatusCode::ACCEPTED);
+    let task_id = json_body(accepted).await["taskId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let done = wait_for_task(&app, &task_id).await;
+    assert_eq!(done["status"], "succeeded");
+    assert_eq!(
+        std::fs::read_to_string(root.join("feature_c.txt"))
+            .unwrap()
+            .replace("\r\n", "\n"),
+        "feature c\n"
+    );
+
+    // BE-03: Cherry-picking an already-applied commit pauses with clear empty-apply message (does not silently succeed).
+    let head_before_empty = git(&["rev-parse", "HEAD"]);
+    let empty_preview = json_body(
+        app.clone()
+            .oneshot(preflight("cherryPick", &commit_c))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let accepted = app
+        .clone()
+        .oneshot(start_with_identity(
+            "cherryPick",
+            &commit_c,
+            empty_preview["headOid"].as_str().unwrap(),
+            "refs/heads/dev",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(accepted.status(), StatusCode::ACCEPTED);
+    let empty_task_id = json_body(accepted).await["taskId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let empty_done = wait_for_task_status(&app, &empty_task_id, "waitingForInput").await;
+    assert_eq!(empty_done["status"], "waitingForInput");
+    assert_eq!(empty_done["failureCode"], "GIT_OPERATION_PAUSED");
+    assert!(empty_done["message"]
+        .as_str()
+        .unwrap_or("")
+        .contains("no changes to apply"));
+    assert_eq!(git(&["rev-parse", "HEAD"]), head_before_empty);
+
+    // Abort the paused empty cherry-pick via recovery so the repo is clean again.
+    let rec_preview = json_body(
+        app.clone()
+            .oneshot(request(
+                &format!(
+                    "/api/v1/repositories/{repo_id}/workflows/recovery-preflight?taskId={empty_task_id}"
+                ),
+                Some(WRITE_TOKEN),
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(rec_preview["canAbort"], true);
+    let abort_resp = app
+        .clone()
+        .oneshot(json_request(
+            Method::POST,
+            &format!("/api/v1/repositories/{repo_id}/workflows/recovery"),
+            &serde_json::json!({
+                "taskId": empty_task_id,
+                "action": "abort",
+                "expectedOperation": "cherryPick",
+                "expectedHeadOid": rec_preview["headOid"],
+                "expectedConflictedPaths": [],
+            })
+            .to_string(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(abort_resp.status(), StatusCode::ACCEPTED);
+    let abort_task_id = json_body(abort_resp).await["taskId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let abort_done = wait_for_task(&app, &abort_task_id).await;
+    assert_eq!(abort_done["status"], "succeeded");
+
+    // BE-09: Same-OID branch switch between preflight and start is rejected with 412 WorkflowPreflightStale.
+    let shared_oid = git(&["rev-parse", "HEAD"]);
+    git(&["branch", "same-oid-twin", &shared_oid]);
+    let twin_preview = json_body(
+        app.clone()
+            .oneshot(preflight("cherryPick", &feature_oid))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(twin_preview["headOid"], shared_oid);
+    assert_eq!(twin_preview["headIdentity"]["fullRef"], "refs/heads/dev");
+    git(&["checkout", "--quiet", "same-oid-twin"]);
+    assert_eq!(git(&["rev-parse", "HEAD"]), shared_oid);
+    let stale_resp = app
+        .clone()
+        .oneshot(start_with_identity(
+            "cherryPick",
+            &feature_oid,
+            &shared_oid,
+            "refs/heads/dev",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(stale_resp.status(), StatusCode::PRECONDITION_FAILED);
+    let stale_body = json_body(stale_resp).await;
+    assert_eq!(stale_body["error"]["code"], "WORKFLOW_PREFLIGHT_STALE");
+    assert_eq!(git(&["rev-parse", "dev"]), shared_oid);
+    assert_eq!(git(&["rev-parse", "same-oid-twin"]), shared_oid);
+
+    // BE-05: Switch back to dev and cherry-pick feature_oid; dev advances while feature ref stays unchanged.
+    git(&["checkout", "--quiet", "dev"]);
+    let dev_cp = app
+        .clone()
+        .oneshot(start_with_identity(
+            "cherryPick",
+            &feature_oid,
+            &shared_oid,
+            "refs/heads/dev",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(dev_cp.status(), StatusCode::ACCEPTED);
+    let dev_cp_id = json_body(dev_cp).await["taskId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let dev_cp_done = wait_for_task(&app, &dev_cp_id).await;
+    assert_eq!(dev_cp_done["status"], "succeeded");
+    assert_eq!(git(&["rev-parse", "feature"]), feature_oid);
+    assert_ne!(git(&["rev-parse", "dev"]), shared_oid);
+    assert!(root.join("side_only.txt").exists());
+}

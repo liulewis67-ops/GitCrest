@@ -192,6 +192,18 @@ impl GitReadPort for GitCommandService {
         history::read_current_branch(&self.git_program, repository_path).await
     }
 
+    async fn read_head_ref(&self, repository_path: &Path) -> Result<Option<String>, WorkflowError> {
+        history::read_head_ref(&self.git_program, repository_path).await
+    }
+
+    async fn read_commit_parent_count(
+        &self,
+        repository_path: &Path,
+        target_oid: &str,
+    ) -> Result<u32, WorkflowError> {
+        history::read_commit_parent_count(&self.git_program, repository_path, target_oid).await
+    }
+
     async fn read_worktree_state(
         &self,
         repository_path: &Path,
@@ -3752,7 +3764,10 @@ async fn workflow_command_result(
                 } else {
                     GitFailureCode::HistoryConflict
                 };
-            let operation_name = match state.operation.unwrap_or(crate::domain::workflow::WorkflowOperation::ResolveConflicts) {
+            let operation = state
+                .operation
+                .unwrap_or(crate::domain::workflow::WorkflowOperation::ResolveConflicts);
+            let operation_name = match operation {
                 crate::domain::workflow::WorkflowOperation::Merge => "Merge",
                 crate::domain::workflow::WorkflowOperation::CherryPick => "Cherry-pick",
                 crate::domain::workflow::WorkflowOperation::Revert => "Revert",
@@ -3760,9 +3775,24 @@ async fn workflow_command_result(
                 crate::domain::workflow::WorkflowOperation::ShelfApply => "Shelf apply",
                 crate::domain::workflow::WorkflowOperation::ResolveConflicts => "Resolve conflicts",
             };
-            Err(failure.with_code(code, format!(
-                "{operation_name} stopped with an unresolved Git operation. Resolve the listed files, then continue or abort it."
-            )))
+            let empty_sequencer_pause = matches!(
+                operation,
+                crate::domain::workflow::WorkflowOperation::CherryPick
+                    | crate::domain::workflow::WorkflowOperation::Revert
+            ) && state.conflicted_paths.is_empty()
+                && state.omitted_conflicted_path_count == 0
+                && state.dirty_paths.is_empty()
+                && state.omitted_dirty_path_count == 0;
+            let message = if empty_sequencer_pause {
+                format!(
+                    "{operation_name} produced no changes to apply. Skip or abort the paused operation from Task Center."
+                )
+            } else {
+                format!(
+                    "{operation_name} stopped with an unresolved Git operation. Resolve the listed files, then continue or abort it."
+                )
+            };
+            Err(failure.with_code(code, message))
         }
         Ok(_) => Err(failure),
         Err(_) => Err(failure.with_code(GitFailureCode::OutcomeUnknown,
