@@ -1,0 +1,99 @@
+import { useMemo } from "react";
+import { useI18n, type MessageKey, type TranslateParams } from "../../../shared/i18n";
+import type { ContextMenuItem } from "../../../shared/ui/ContextMenu";
+import {
+  createCommitActionIntent,
+  type CommitActionContext,
+  type CommitActionId,
+  type CommitActionIntent,
+} from "./commit-action-context";
+import { resolveCommitActionAvailability } from "./commit-action-policy";
+
+type Translator = (key: MessageKey, params?: TranslateParams) => string;
+
+export interface CommitMenuOptions {
+  /** Optional subset filter when an entry point does not wire some actions. */
+  supportedActions?: ReadonlySet<CommitActionId>;
+}
+
+function actionLabel(action: CommitActionId, context: CommitActionContext, t: Translator): string {
+  const branch = context.head.kind === "branch" ? context.head.name : undefined;
+  switch (action) {
+    case "copySha":
+      return t("hv.copySha");
+    case "compareWithHead":
+      return t("hv.compareWithHead");
+    case "compareWithWorkingTree":
+      return t("hv.compareTree");
+    case "cherryPick":
+      return branch ? t("hv.cherryPickInto", { branch }) : t("hv.cherryPick");
+    case "revert":
+      return t("hv.revert");
+    case "merge":
+      return branch ? t("hv.mergeInto", { branch }) : t("hv.merge");
+    case "checkout":
+      return t("hv.checkout");
+    case "createBranch":
+      return t("hv.branchHere");
+    case "createTag":
+      return t("hv.createTag");
+    case "reset":
+      return branch ? t("hv.resetBranchToHere", { branch }) : t("hv.reset");
+  }
+}
+
+const ORDERED_GROUPS: ReadonlyArray<readonly CommitActionId[]> = [
+  ["copySha", "compareWithHead", "compareWithWorkingTree"],
+  ["cherryPick", "revert", "merge"],
+  ["checkout", "createBranch", "createTag"],
+  ["reset"],
+];
+
+/**
+ * Builds the single canonical menu item list shared by the CommitGraph context menu
+ * and the commit details action menu.
+ */
+export function buildCommitMenuItems(
+  context: CommitActionContext,
+  dispatch: (intent: CommitActionIntent) => void,
+  t: Translator,
+  options?: CommitMenuOptions,
+): ContextMenuItem[] {
+  const items: ContextMenuItem[] = [];
+  for (const group of ORDERED_GROUPS) {
+    let isFirstInGroup = true;
+    for (const action of group) {
+      if (options?.supportedActions && !options.supportedActions.has(action)) continue;
+      const availability = resolveCommitActionAvailability(action, context, t);
+      const disabled = availability.kind === "disabled";
+      const reason = availability.kind === "disabled"
+        ? availability.reason
+        : availability.kind === "requiresPreflight"
+          ? availability.hint
+          : undefined;
+      items.push({
+        id: action,
+        label: actionLabel(action, context, t),
+        disabled,
+        title: reason,
+        danger: action === "reset",
+        separatorBefore: isFirstInGroup && items.length > 0,
+        onSelect: () => dispatch(createCommitActionIntent(action, context)),
+      });
+      isFirstInGroup = false;
+    }
+  }
+  return items;
+}
+
+export function useCommitMenuItems(
+  context: CommitActionContext | undefined,
+  dispatch: (intent: CommitActionIntent) => void,
+  options?: CommitMenuOptions,
+): ContextMenuItem[] {
+  const { t } = useI18n();
+  return useMemo(() => {
+    if (!context) return [];
+    return buildCommitMenuItems(context, dispatch, t, options);
+  }, [context, dispatch, options, t]);
+}

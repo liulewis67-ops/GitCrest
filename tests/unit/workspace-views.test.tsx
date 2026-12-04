@@ -212,10 +212,10 @@ describe("CommitActionsMenu", () => {
     expect(screen.queryByRole("menu")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Actions for commit ddddddd" }));
     const menu = screen.getByRole("menu");
-    const revert = within(menu).getByRole("menuitem", { name: "Revert…" }) as HTMLButtonElement;
+    const revert = within(menu).getByRole("menuitem", { name: "Revert Commit" }) as HTMLButtonElement;
     expect(revert.disabled).toBe(true);
     expect(revert.title).toBe("Wait for the current repository task.");
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "Copy SHA" }));
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Copy Commit SHA" }));
     expect(onCopySha).toHaveBeenCalledWith("d".repeat(40));
     expect(screen.queryByRole("menu")).toBeNull();
   });
