@@ -1,6 +1,7 @@
 import { Button } from "../../../shared/ui/Button";
 import { Dialog, DialogHeader } from "../../../shared/ui/Dialog";
 import { ErrorMessage } from "../../../shared/ui/ErrorMessage";
+import { Icon } from "../../../shared/ui/Icon";
 import { describeApiError, type DisplayError } from "../../../shared/i18n/api-errors";
 import { useI18n } from "../../../shared/i18n";
 import { getGitCrestBridge } from "../../../api/bridge";
@@ -119,16 +120,15 @@ export function TaskCenter({ target, tasks, repositories = [], error, actionId, 
         <DialogHeader className="taskCenterHeader">
           <div><h2 id="task-center-title">{t("tk.title")}</h2></div>
           <div className="taskCenterActions">
-            <Button variant="quiet" size="compact" type="button" onClick={onRefresh}>{t("tk.refresh")}</Button>
-
+            <Button variant="quiet" size="compact" type="button" onClick={onRefresh}><Icon name="refresh" />{t("tk.refresh")}</Button>
           </div>
         </DialogHeader>
         {error && <p role="alert" className="taskCenterError"><ErrorMessage error={error} /></p>}
         {target?.missing && <p role="status" className="taskCenterEmpty">{t("tk.targetMissing")}</p>}
         {extra}
         <div className="taskHistoryFilters" role="search" aria-label={t("tk.historyFilters")}>
-          <label className="taskHistorySearch"><span>{t("tk.search")}</span><input type="search" value={query} placeholder={t("tk.searchPlaceholder")} onChange={(event) => setQuery(event.target.value)} /></label>
-          <label><span>{t("tk.dateRange")}</span><select value={range} onChange={(event) => setRange(event.target.value as TaskHistoryRange)}>
+          <label className="taskHistorySearch"><span>{t("tk.search")}</span><div className="taskSearchField"><Icon name="search" className="taskSearchIcon" /><input type="search" value={query} placeholder={t("tk.searchPlaceholder")} onChange={(event) => setQuery(event.target.value)} /></div></label>
+          <label className="taskHistoryRange"><span>{t("tk.dateRange")}</span><select value={range} onChange={(event) => setRange(event.target.value as TaskHistoryRange)}>
             <option value="recent">{t("tk.lastDay")}</option><option value="all">{t("tk.allRetained")}</option><option value="custom">{t("tk.customDates")}</option>
           </select></label>
           {range === "custom" && <div className="taskHistoryDates">
@@ -144,8 +144,10 @@ export function TaskCenter({ target, tasks, repositories = [], error, actionId, 
               {group.tasks.map((task) => (
               <article className="taskCard" key={task.taskId} data-task-id={task.taskId}>
                 <div className="taskCardHeading"><strong data-operation={task.operation}>{taskOperationLabel(task.operation)}</strong><span className={`taskStatus task-${task.status}`} data-status={task.status} role={task.status === "running" ? "status" : undefined}>{t(`tk.status.${task.status}`)}</span></div>
-                <p className="taskOutcome">{taskOutcome(task)}</p>
-                <div className="taskCardMeta">{(task.status === "running" || task.status === "queued" || task.status === "waitingForInput") && <span>{taskPhaseLabel(task.phase)}</span>}{(task.status === "running" || task.status === "queued") && task.progress !== null && <span>{task.progress}%</span>}<time dateTime={new Date(task.updatedAtMs).toISOString()} title={new Date(task.updatedAtMs).toLocaleString()}>{taskRelativeTime(task.updatedAtMs, now)}</time></div>
+                <div className="taskCardBody">
+                  <p className="taskOutcome">{taskOutcome(task)}</p>
+                  <div className="taskCardMeta">{(task.status === "running" || task.status === "queued" || task.status === "waitingForInput") && <span>{taskPhaseLabel(task.phase)}</span>}{(task.status === "running" || task.status === "queued") && task.progress !== null && <span>{task.progress}%</span>}<time dateTime={new Date(task.updatedAtMs).toISOString()} title={new Date(task.updatedAtMs).toLocaleString()}>{taskRelativeTime(task.updatedAtMs, now)}</time></div>
+                </div>
                 {(task.status === "running" || task.status === "queued") && task.progress !== null && <progress max={100} value={task.progress} aria-label={t("tk.progressAria", { op: taskOperationLabel(task.operation) })} />}
                 {taskFailureHint(task) && <p className="taskMessage">{taskFailureHint(task)}</p>}
                 {task.operation === "clone" && (task.status === "failed" || task.status === "cancelled") && <><p className="cloneHelp">{t("tk.cloneHelp")}</p><Button variant="quiet" className="taskCancelButton" type="button" onClick={() => onRetryClone(task)}>{t("tk.retryClone")}</Button></>}
