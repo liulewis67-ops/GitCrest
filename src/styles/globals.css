@@ -64,30 +64,38 @@ body {
 
 /* In the base layer so Tailwind utilities on form controls can override it. */
 @layer base {
-  button, input, textarea { font: inherit; }
+  button, input, select, textarea {
+    font: inherit;
+    transition: background-color 150ms ease-out, border-color 150ms ease-out, box-shadow 150ms ease-out, color 150ms ease-out;
+  }
   button { color: inherit; }
   small { font-size: max(var(--type-2xs), .8em); }
 }
 button:focus-visible, [role="separator"]:focus-visible {
-  outline: 2px solid var(--accent-strong);
-  outline-offset: 2px;
+  outline: none;
+  background-color: var(--focus-surface);
+  box-shadow: var(--focus-ring-inset);
 }
 input:not([type="checkbox"]):not([type="radio"]):focus-visible, select:focus-visible, textarea:focus-visible {
-  outline: 2px solid var(--accent-strong);
-  outline-offset: 1px;
+  outline: none;
   border-color: var(--focus-border);
   background-color: var(--focus-field-bg);
+  box-shadow: var(--focus-ring);
 }
 input:is([type="checkbox"], [type="radio"]):focus-visible {
-  outline: 2px solid var(--accent-strong);
-  outline-offset: 2px;
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 .quietButton:focus-visible, .gcButton-quiet:focus-visible, .textButton:focus-visible, .iconTextButton:focus-visible {
+  outline: none;
   background-color: var(--focus-surface);
+  box-shadow: var(--focus-ring-inset);
 }
 .primaryButton:focus-visible, .gcButton-primary:focus-visible {
-  outline: 2px solid var(--accent-strong);
-  outline-offset: 2px;
+  outline: none;
+  border-color: var(--accent-strong);
+  background: var(--accent-strong);
+  box-shadow: var(--focus-ring);
 }
 @media (forced-colors: active) {
   button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [role="separator"]:focus-visible, summary:focus-visible {
@@ -270,7 +278,7 @@ button:disabled { cursor: not-allowed; }
     radial-gradient(ellipse at 18% 20%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 34%),
     var(--canvas);
 }
-.primaryButton, .secondaryButton { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: 34px; padding: 0 12px; border: var(--border-hairline) solid var(--line-strong); border-radius: var(--radius-6); background: var(--surface-raised); color: var(--text); font-size: var(--type-sm); font-weight: var(--weight-600); white-space: nowrap; cursor: pointer; transition: background-color .12s ease-out, border-color .12s ease-out, color .12s ease-out; }
+.primaryButton, .secondaryButton { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: 34px; padding: 0 12px; border: var(--border-hairline) solid var(--line-strong); border-radius: var(--radius-6); background: var(--surface-raised); color: var(--text); font-size: var(--type-sm); font-weight: var(--weight-600); white-space: nowrap; cursor: pointer; transition: background-color 150ms ease-out, border-color 150ms ease-out, box-shadow 150ms ease-out, color 150ms ease-out; }
 .primaryButton { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
 .primaryButton:hover:not(:disabled) { border-color: var(--accent-strong); background: var(--accent-strong); }
 .secondaryButton:hover:not(:disabled) { border-color: var(--line-strong); background: var(--surface-soft); }
@@ -279,7 +287,7 @@ button:disabled { cursor: not-allowed; }
 .secondaryButton:disabled { color: var(--text-secondary); opacity: .65; }
 
 /* Shared controls: regular 34px, compact 30px; layout classes never set action tone. */
-.gcButton { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: var(--space-2); min-height: 34px; padding: 0 12px; border: var(--border-hairline) solid var(--line-strong); border-radius: var(--radius-6); background: var(--surface-raised); color: var(--text); font: inherit; font-size: var(--type-sm); font-weight: var(--weight-600); white-space: nowrap; cursor: pointer; }
+.gcButton { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: var(--space-2); min-height: 34px; padding: 0 12px; border: var(--border-hairline) solid var(--line-strong); border-radius: var(--radius-6); background: var(--surface-raised); color: var(--text); font: inherit; font-size: var(--type-sm); font-weight: var(--weight-600); white-space: nowrap; cursor: pointer; transition: background-color 150ms ease-out, border-color 150ms ease-out, box-shadow 150ms ease-out, color 150ms ease-out; }
 .gcButton-compact { min-height: 30px; padding: 0 9px; border-radius: var(--radius-5); }
 .gcButton-primary { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
 .gcButton-primary:hover:not(:disabled) { border-color: var(--accent-strong); background: var(--accent-strong); }
@@ -289,7 +297,9 @@ button:disabled { cursor: not-allowed; }
 .gcButton-danger { border-color: color-mix(in srgb, var(--danger) 65%, var(--line)); background: var(--danger-soft); color: var(--danger); }
 .gcButton-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 20%, var(--surface)); }
 .gcButton:disabled { cursor: not-allowed; opacity: .65; }
-.gcButton:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
+.gcButton:focus-visible { outline: none; border-color: var(--focus-border); box-shadow: var(--focus-ring); }
+.gcButton-quiet:focus-visible { border-color: transparent; background-color: var(--focus-surface); box-shadow: var(--focus-ring-inset); }
+.gcButton-danger:focus-visible { border-color: color-mix(in srgb, var(--danger) 55%, var(--line)); box-shadow: var(--focus-ring-danger); }
 .textButton { display: inline-flex; align-items: center; gap: 6px; padding: 5px; background: transparent; color: var(--accent-strong); font-size: var(--type-sm); cursor: pointer; }
 .textButton:hover { text-decoration: underline; text-underline-offset: 3px; }
 .compact { min-height: 26px; padding-inline: 7px; font-size: var(--type-sm); }
@@ -1049,10 +1059,9 @@ button:disabled { cursor: not-allowed; }
 .commitSummaryField input:disabled { opacity: .65; }
 .commitSummaryField { position: relative; display: flex; flex: none; }
 .commitSummaryField input { flex: 1; min-width: 0; padding: 6px 52px 6px 8px; border: var(--border-hairline) solid var(--line); border-radius: var(--radius-4); background: var(--canvas); color: var(--text); font-size: var(--type-sm); font-weight: var(--weight-560); }
-/* The message fields lift on focus instead of taking the hard outline other controls get: a faint accent hairline
-   just outside the edge, and a tight contact shadow beneath it. */
-.commitSummaryField input, .commitDescription { transition: box-shadow .12s ease-out, background-color .12s ease-out; }
-.commitSummaryField input:focus-visible, .commitDescription:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 1px; border-color: var(--focus-border); background: var(--surface-raised); }
+/* Message fields lift smoothly on focus via subtle luminance contrast and a whisper-soft edge. */
+.commitSummaryField input, .commitDescription { transition: background-color 150ms ease-out, border-color 150ms ease-out, box-shadow 150ms ease-out; }
+.commitSummaryField input:focus-visible, .commitDescription:focus-visible { outline: none; border-color: var(--focus-border); background: var(--focus-field-bg); box-shadow: var(--focus-ring); }
 .commitSummaryLength { position: absolute; top: 50%; right: 8px; transform: translateY(-50%); color: var(--text-muted); font-size: var(--type-xs); font-variant-numeric: tabular-nums; cursor: default; }
 .commitSummaryLength.over { color: var(--warning); font-weight: var(--weight-640); }
 .commitAdvisory { margin: 0; color: var(--warning); font-size: var(--type-sm); line-height: 1.35; overflow-wrap: anywhere; }
@@ -1651,6 +1660,15 @@ button:disabled { cursor: not-allowed; }
 .composerTemplateField .composerTemplate { max-width: 140px; }
 .composerActions { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-width: 0; }
 .composerActions .composerStatus { flex: 1; min-width: 0; margin: 0; }
+.actionMenuSectionLabel { padding: 4px var(--space-2) 2px; color: var(--text-muted); font-size: var(--type-xs); font-weight: var(--weight-600); user-select: none; }
+.settingsSubgroupTitle { margin: var(--space-4) 0 var(--space-1); color: var(--text-secondary); font-size: var(--type-xs); font-weight: var(--weight-650); letter-spacing: .02em; }
+.settingsSection > h3 + .settingsSubgroupTitle { margin-top: var(--space-2); }
+.refPickerHeaderActions { display: inline-flex; align-items: center; gap: var(--space-1); }
+.syncNoRemotesAction { gap: 6px; padding-inline: 8px; }
+.syncNoRemotesAction .syncNoRemotes { padding: 0; }
+.syncNoRemotesCta { color: var(--accent-strong); font-weight: var(--weight-560); }
+.fetchAllButton { gap: 5px; }
+.fetchAllButton .gcIcon { width: 14px; height: 14px; }
 .changeTreeTag.staged { border: var(--border-hairline) solid color-mix(in srgb, var(--git-added) 28%, transparent); background: color-mix(in srgb, var(--git-added) 10%, transparent); color: var(--status-added); }
 .panelScopeHint { margin: 0 0 var(--space-2); color: var(--text-muted); font-size: var(--type-xs); line-height: 1.45; }
 .stashPickerHeader { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); color: var(--text-secondary); font-size: var(--type-xs); font-weight: var(--weight-600); }
@@ -1994,7 +2012,7 @@ input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1
 .settingsHint { max-width: 75ch; }
 .fileDiffSides > div { align-items: center; }
 .fileDiffSides > div > .gcIcon { width: 13px; height: 13px; }
-.commandItem.selected { background: var(--accent-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
+.commandItem.selected { background: var(--accent-soft); box-shadow: var(--focus-ring-inset); }
 .resetRecovery summary { color: var(--text-secondary); font-size: var(--type-sm); cursor: pointer; }
 .resetRecovery[open] summary { margin-bottom: 10px; }
 .fileDiffOptions { position: relative; }

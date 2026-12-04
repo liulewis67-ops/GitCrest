@@ -52,6 +52,7 @@ export function ConflictWindow() {
   const [focusRequest, setFocusRequest] = useState(0);
   const [filesOpen, setFilesOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [pendingSwitchPath, setPendingSwitchPath] = useState<string>();
   const dialogAppliedRef = useRef(false);
   const mutationBusy = useRef(false);
   const [handoffBusy, setHandoffBusy] = useState(false);
@@ -467,7 +468,7 @@ export function ConflictWindow() {
     </section> : <div className="conflictWindowLayout resolverLayout">
       <nav className={`conflictFileList resolverFiles${filesOpen ? " open" : ""}`} aria-label={t("cf.filesAria")}>
         <Button size="compact" className="resolverFilesClose" onClick={() => { setFilesOpen(false); document.querySelector<HTMLButtonElement>(".resolverFilesToggle")?.focus(); }}>{t("common.close")}</Button>
-        {currentSession.data.conflictedPaths.map((path) => <Button variant="quiet" className={path === selectedPath ? "selected" : ""} key={path} aria-current={path === selectedPath ? "page" : undefined} onClick={() => { setSelectedPath(path); setFilesOpen(false); }} disabled={busy || hasUnsavedChanges && path !== selectedPath} title={hasUnsavedChanges && path !== selectedPath ? t("cf.saveBeforeSwitchTitle") : path}><span aria-hidden="true">U</span>{path}</Button>)}
+        {currentSession.data.conflictedPaths.map((path) => <Button variant="quiet" className={path === selectedPath ? "selected" : ""} key={path} aria-current={path === selectedPath ? "page" : undefined} onClick={() => { if (hasUnsavedChanges && path !== selectedPath) { setPendingSwitchPath(path); return; } setSelectedPath(path); setFilesOpen(false); }} disabled={busy} title={path}><span aria-hidden="true">U</span>{path}</Button>)}
         {hasUnsavedChanges && <p>{t("cf.saveBeforeSwitch")}</p>}
         {currentSession.data.omittedConflictedPathCount > 0 && <p>{t("cf.outsideLimit", { count: currentSession.data.omittedConflictedPathCount })}</p>}
       </nav>
@@ -519,6 +520,15 @@ export function ConflictWindow() {
         <Button variant="primary" disabled={busy || !editorReady || analysis.hasMarkers} title={analysis.hasMarkers ? t("resolver.markersRemain") : undefined} onClick={() => { if (hasUnsavedChanges) void saveDraft().then((saved) => saved && markResolved(saved)); else void markResolved(); }}>{t(action.busy === "resolve" ? "cf.marking" : hasUnsavedChanges ? "cf.saveAndMark" : "cf.markResolved")}</Button>
       </div>}
     </footer>}
+    {pendingSwitchPath && <Dialog aria-labelledby="resolver-switch-title" onClose={() => setPendingSwitchPath(undefined)} busy={busy}>
+      <DialogHeader><h2 id="resolver-switch-title">{t("cf.switchUnsavedTitle")}</h2></DialogHeader>
+      <div className="resolverDialogBody"><p>{t("cf.switchUnsavedBody", { current: selectedPath, next: pendingSwitchPath })}</p></div>
+      <DialogFooter>
+        <Button data-dialog-initial-focus disabled={busy} onClick={() => setPendingSwitchPath(undefined)}>{t("common.cancel")}</Button>
+        <Button variant="danger" disabled={busy} onClick={() => { const next = pendingSwitchPath; setPendingSwitchPath(undefined); setHasUnsavedChanges(false); setRecoveredDraft(false); setSelectedPath(next); setFilesOpen(false); }}>{t("cf.discardAndSwitch")}</Button>
+        <Button variant="primary" disabled={busy || !editorReady} onClick={() => { const next = pendingSwitchPath; void saveDraft().then((saved) => { if (!saved) return; setPendingSwitchPath(undefined); setSelectedPath(next); setFilesOpen(false); }); }}>{t("cf.saveAndSwitch")}</Button>
+      </DialogFooter>
+    </Dialog>}
     {pendingApply && <Dialog aria-labelledby="resolver-replace-title" onClose={() => setPendingApply(undefined)} returnFocus={() => resolverFocusTarget(dialogAppliedRef.current, ".resolverToolbar [aria-haspopup=menu]")}>
       <DialogHeader><h2 id="resolver-replace-title">{pendingApply.title ?? t("cf.replaceResult")}</h2></DialogHeader>
       <div className="resolverDialogBody"><strong>{selectedPath}</strong><p>{pendingApply.label}</p><p>{pendingApply.description ?? t("cf.confirmApply")}</p></div>

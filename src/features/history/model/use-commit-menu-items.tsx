@@ -64,12 +64,12 @@ function actionLabel(action: CommitActionId, context: CommitActionContext, t: Tr
   }
 }
 
-const ORDERED_GROUPS: ReadonlyArray<readonly CommitActionId[]> = [
-  ["copySha", "compareWithHead", "compareWithWorkingTree"],
-  ["cherryPick", "revert", "merge"],
-  ["checkout", "createBranch", "createTag", "createWorktree"],
-  ["createPatch", "goToParent", "goToChild"],
-  ["interactiveRebaseFromHere", "rewordCommit", "editCommit", "squashCommit", "fixupCommit", "dropCommit", "undoLastCommit", "reset"],
+const ORDERED_GROUPS: ReadonlyArray<{ label: MessageKey; actions: readonly CommitActionId[] }> = [
+  { label: "hv.groupInspect", actions: ["copySha", "compareWithHead", "compareWithWorkingTree"] },
+  { label: "hv.groupApply", actions: ["cherryPick", "revert", "merge"] },
+  { label: "hv.groupBranch", actions: ["checkout", "createBranch", "createTag", "createWorktree"] },
+  { label: "hv.groupNavigate", actions: ["createPatch", "goToParent", "goToChild"] },
+  { label: "hv.groupRewrite", actions: ["interactiveRebaseFromHere", "rewordCommit", "editCommit", "squashCommit", "fixupCommit", "dropCommit", "undoLastCommit", "reset"] },
 ];
 
 /**
@@ -85,7 +85,7 @@ export function buildCommitMenuItems(
   const items: ContextMenuItem[] = [];
   for (const group of ORDERED_GROUPS) {
     let isFirstInGroup = true;
-    for (const action of group) {
+    for (const action of group.actions) {
       if (options?.supportedActions && !options.supportedActions.has(action)) continue;
       if ((action === "goToParent" && context.target.parentOids === undefined)
         || (action === "goToChild" && context.target.childOids === undefined)) {
@@ -118,6 +118,7 @@ export function buildCommitMenuItems(
         title: reason,
         danger: action === "reset" || action === "dropCommit",
         separatorBefore: isFirstInGroup && items.length > 0,
+        groupLabel: isFirstInGroup ? t(group.label) : undefined,
         onSelect: () => dispatch(createCommitActionIntent(action, context)),
       });
       isFirstInGroup = false;

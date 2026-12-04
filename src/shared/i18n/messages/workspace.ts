@@ -88,6 +88,8 @@ export const workspace = {
   "page.pull": ["Pull", "拉取"],
   "page.pullTitle": ["Review worktree state, then pull with merge or rebase ({shortcut})", "检查工作树状态后，以合并或变基方式拉取（{shortcut}）"],
   "page.fetch": ["Fetch", "获取"],
+  "page.fetchAllShort": ["Fetch all", "全部获取"],
+  "sync.addRemoteAction": ["Add remote…", "添加远端…"],
   "page.fetchTitle": ["Fetch from configured remotes ({shortcut})", "从已配置的远程仓库获取（{shortcut}）"],
   "page.switchBranches": ["Switch branches ({shortcut})", "切换分支（{shortcut}）"],
   "page.detached": ["Detached at {oid}", "游离于 {oid}"],

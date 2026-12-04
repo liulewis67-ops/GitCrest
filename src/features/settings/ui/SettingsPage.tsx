@@ -160,6 +160,31 @@ export function SettingsPage({
           <div className="settingsColumn">
             <section className="settingsSection" id="settings-section-general" aria-labelledby="settings-general-title">
               <h3 id="settings-general-title" tabIndex={-1}>{t("settings.section.general")}</h3>
+              <h4 className="settingsSubgroupTitle">{t("settings.subgroup.gitIdentity")}</h4>
+              <div className="settingsCard">
+                <div className="settingsRow">
+                  <div className="settingsRowText"><span>{t("id.title")}</span></div>
+                </div>
+                <GitIdentityEditor api={api} />
+              </div>
+              <div className="settingsCard" id="settings-signing">
+                <div className="settingsRow">
+                  <div className="settingsRowText"><span>{t("sg.title")}</span><HelpDisclosure>{t("sg.description")}</HelpDisclosure></div>
+                </div>
+                <SigningSettings api={api} repoId={repoId} />
+              </div>
+
+              <h4 className="settingsSubgroupTitle">{t("settings.subgroup.workflowSync")}</h4>
+              <div className="settingsCard"><BranchSwitchSettings /></div>
+              <div className="settingsCard"><OperationFlowSettings /></div>
+              <div className="settingsCard">
+                <div className="settingsRow">
+                  <div className="settingsRowText"><span>{t("bf.title")}</span></div>
+                </div>
+                <BackgroundFetchSettings repoId={repoId} />
+              </div>
+
+              <h4 className="settingsSubgroupTitle">{t("settings.subgroup.appPrefs")}</h4>
               <div className="settingsCard">
                 <div className="settingsRow">
                   <div className="settingsRowText"><span id="language-preferences-title">{t("language.label")}</span></div>
@@ -175,29 +200,9 @@ export function SettingsPage({
               </div>
               <div className="settingsCard">
                 <div className="settingsRow">
-                  <div className="settingsRowText"><span>{t("id.title")}</span></div>
-                </div>
-                <GitIdentityEditor api={api} />
-              </div>
-              <div className="settingsCard"><BranchSwitchSettings /></div>
-              <div className="settingsCard"><OperationFlowSettings /></div>
-              <div className="settingsCard" id="settings-signing">
-                <div className="settingsRow">
-                  <div className="settingsRowText"><span>{t("sg.title")}</span><HelpDisclosure>{t("sg.description")}</HelpDisclosure></div>
-                </div>
-                <SigningSettings api={api} repoId={repoId} />
-              </div>
-              <div className="settingsCard">
-                <div className="settingsRow">
                   <div className="settingsRowText"><span>{t("tools.title")}</span></div>
                 </div>
                 <ExternalToolsSettings />
-              </div>
-              <div className="settingsCard">
-                <div className="settingsRow">
-                  <div className="settingsRowText"><span>{t("bf.title")}</span></div>
-                </div>
-                <BackgroundFetchSettings repoId={repoId} />
               </div>
               <div className="settingsCard">
                 <NotificationSettings />

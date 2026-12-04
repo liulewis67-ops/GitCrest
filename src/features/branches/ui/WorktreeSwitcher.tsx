@@ -60,7 +60,8 @@ export function WorktreeSwitcher({ api, repoId, refreshKey, disabled, onOpen, on
     });
     return () => controller.abort();
   }, [api, repoId, refreshKey, open, reload]);
-  useEffect(() => { selection.clear(); setSnapshot(undefined); setPosition(undefined); }, [repoId]);
+  const [batchMode, setBatchMode] = useState(false);
+  useEffect(() => { selection.clear(); setBatchMode(false); setSnapshot(undefined); setPosition(undefined); }, [repoId]);
 
   useEffect(() => {
     if (!open) return;
@@ -176,7 +177,7 @@ export function WorktreeSwitcher({ api, repoId, refreshKey, disabled, onOpen, on
       if (!selection.selected.has(worktree.path)) selection.select([worktree.path]);
       setMenu({ worktree, x: event.clientX, y: event.clientY, anchor: event.currentTarget.querySelector("button")! });
     }}>
-      <input className="refPickerCheckbox" type="checkbox" aria-label={t("picker.select", { name })} checked={selection.selected.has(worktree.path)} onChange={() => {}} onClick={event => selection.toggle(worktree.path, matches.map(tree => tree.path), event.shiftKey)} />
+      {batchMode && <input className="refPickerCheckbox" type="checkbox" aria-label={t("picker.select", { name })} checked={selection.selected.has(worktree.path)} onChange={() => {}} onClick={event => selection.toggle(worktree.path, matches.map(tree => tree.path), event.shiftKey)} />}
       <button
       key={worktree.path}
       className={`worktreeSwitcherRow${worktree.isCurrent ? " current" : ""}`}
@@ -218,9 +219,15 @@ export function WorktreeSwitcher({ api, repoId, refreshKey, disabled, onOpen, on
       <span className="branchSelectorCaret" aria-hidden="true"><UiIcon name="chevronDown" /></span>
     </button>
     {position && <div ref={menuRef} className="worktreeSwitcherMenu" style={{ ...position, width: `min(${MENU_WIDTH}px, calc(100vw - 16px))`, maxHeight: `min(640px, calc(100dvh - ${position.top + 8}px))` }} onKeyDown={event => { if (!menu && !batch) onMenuKeyDown(event); }}>
-      <div className="refPickerHeader"><h2>{t("wt.title")}</h2>{onNewWorktree && <button type="button" className="secondaryButton compact" disabled={disabled} onClick={() => { closeAndRestoreFocus(); onNewWorktree(); }}>{t("picker.newWorktree")}</button>}</div>
+      <div className="refPickerHeader">
+        <h2>{t("wt.title")}</h2>
+        <div className="refPickerHeaderActions">
+          {matches.length > 1 && <button type="button" className="quietButton compact" disabled={disabled} onClick={() => { if (batchMode) selection.clear(); setBatchMode((value) => !value); }}>{t(batchMode ? "picker.batchDone" : "picker.batchSelect")}</button>}
+          {onNewWorktree && <button type="button" className="secondaryButton compact" disabled={disabled} onClick={() => { closeAndRestoreFocus(); onNewWorktree(); }}>{t("picker.newWorktree")}</button>}
+        </div>
+      </div>
       <input ref={filterRef} className="worktreeSwitcherFilter" type="search" value={filter} placeholder={t("wts.filter")} aria-label={t("wts.filter")} onChange={(event) => setFilter(event.target.value)} />
-      <div className="refPickerSelectionBar"><span aria-live="polite">{t("picker.selected", { count: selectedWorktrees.length })}</span><button type="button" className="textButton" onClick={() => selection.select(matches.map(tree => tree.path))}>{t("picker.selectAll")}</button>{selectedWorktrees.length > 0 && <><button type="button" className="textButton" onClick={selection.clear}>{t("picker.clear")}</button><button type="button" className="textButton" disabled={disabled} onClick={() => removeSelected()}>{t("wt.menuRemove")}</button></>}</div>
+      {batchMode && <div className="refPickerSelectionBar"><span aria-live="polite">{t("picker.selected", { count: selectedWorktrees.length })}</span><button type="button" className="textButton" onClick={() => selection.select(matches.map(tree => tree.path))}>{t("picker.selectAll")}</button>{selectedWorktrees.length > 0 && <><button type="button" className="textButton" onClick={selection.clear}>{t("picker.clear")}</button><button type="button" className="textButton" disabled={disabled} onClick={() => removeSelected()}>{t("wt.menuRemove")}</button></>}</div>}
       <div className="worktreeSwitcherList">
         {loadError && <p role="alert" className="dialogError worktreeSwitcherStatus">{t("picker.loadWorktreesFailed")} <button className="textButton" type="button" onClick={() => setReload(value => value + 1)}>{t("rr.retry")}</button></p>}
         {!snapshot && !loadError && <p role="status" className="worktreeSwitcherStatus">{t("picker.loadingWorktrees")}</p>}

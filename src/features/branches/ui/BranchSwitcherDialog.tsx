@@ -121,11 +121,12 @@ export function BranchSwitcherDialog({
   const [worktreePath, setWorktreePath] = useState("");
   const [worktreeEdited, setWorktreeEdited] = useState(false);
   const [menu, setMenu] = useState<{ branch: Branch; x: number; y: number; anchor: HTMLElement }>();
+  const [batchMode, setBatchMode] = useState(false);
   const blocked = !connected || repository?.availability !== "available" || hasActiveRepositoryTask || branchSwitcher.busy;
   const branchMenuItems = useBranchMenuItems(actions ? { ...actions, connected, blocked: blocked || branchesLoading, hasActiveRepositoryTask } : undefined);
   useEffect(() => {
     setMenu(undefined);
-    if (branchSwitcher.open) { setFilter(""); setCursor(0); setWorktreeEdited(false); selection.clear(); }
+    if (branchSwitcher.open) { setFilter(""); setCursor(0); setWorktreeEdited(false); setBatchMode(false); selection.clear(); }
   }, [branchSwitcher.open]);
 
   const suggestedWorktree = suggestWorktreePath(repository?.path, filter.trim());
@@ -228,7 +229,7 @@ export function BranchSwitcherDialog({
         setMenu({ branch, anchor, x: rect.left, y: rect.bottom });
       }
     }}>
-      {api && <input className="refPickerCheckbox" type="checkbox" aria-label={t("picker.select", { name: branch.name })} checked={selection.selected.has(branch.fullName)} onChange={() => {}} onClick={(event) => selection.toggle(branch.fullName, visibleIds, event.shiftKey)} />}
+      {api && batchMode && <input className="refPickerCheckbox" type="checkbox" aria-label={t("picker.select", { name: branch.name })} checked={selection.selected.has(branch.fullName)} onChange={() => {}} onClick={(event) => selection.toggle(branch.fullName, visibleIds, event.shiftKey)} />}
       {content}
       {branch.isCurrent && <span className="branchCurrentLabel">HEAD</span>}
       <BranchSyncBadge branch={branch} showUnpublished {...(branch.isCurrent ? { onPush: actions.onPush, onPull: actions.onPull, pushDisabledReason: actions.pushDisabledReason, pullDisabledReason: actions.pullDisabledReason } : { staticHint: t("br.checkoutToSync") })} />
@@ -284,16 +285,20 @@ export function BranchSwitcherDialog({
             }}
           />
         )}
-        {api && actions && !branchSwitcher.targetName && <div className="refPickerSelectionBar">
+        {api && actions && !branchSwitcher.targetName && (batchMode ? <div className="refPickerSelectionBar">
           <span aria-live="polite">{t("picker.selected", { count: selectedBranches.length })}</span>
           <button type="button" className="textButton" onClick={() => selection.select(visibleIds)}>{t("picker.selectAll")}</button>
-          {selectedBranches.length > 0 ? <>
+          {selectedBranches.length > 0 && <>
             <button type="button" className="textButton" onClick={selection.clear}>{t("picker.clear")}</button>
             <Button size="compact" disabled={blocked} onClick={() => openBatch("pull")}>{t("page.pull")}</Button>
             <Button size="compact" disabled={blocked} onClick={() => openBatch("push")}>{t("page.push")}</Button>
             <Button size="compact" disabled={blocked} onClick={() => openBatch("delete")}>{t("br.delete")}</Button>
-          </> : <Button size="compact" disabled={blocked || !repository.head} onClick={() => { branchSwitcher.close(); actions.onCreateBranchFrom(repository.head!); }}>{t("picker.newBranch")}</Button>}
-        </div>}
+          </>}
+          <Button size="compact" variant="quiet" onClick={() => { selection.clear(); setBatchMode(false); }}>{t("picker.batchDone")}</Button>
+        </div> : <div className="refPickerSelectionBar">
+          <Button size="compact" disabled={blocked || !repository.head} onClick={() => { branchSwitcher.close(); actions.onCreateBranchFrom(repository.head!); }}>{t("picker.newBranch")}</Button>
+          <Button size="compact" variant="quiet" disabled={blocked || visibleIds.length === 0} onClick={() => setBatchMode(true)}>{t("picker.batchSelect")}</Button>
+        </div>)}
         {branchSwitcher.targetName ? (
           <div className="branchSwitchDetails">
             <Button variant="quiet" type="button" disabled={branchSwitcher.busy} onClick={branchSwitcher.chooseAnother}>{t("bs.chooseAnother")}</Button>

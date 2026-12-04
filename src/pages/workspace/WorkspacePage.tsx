@@ -144,12 +144,31 @@ export function WorkspacePage({
               <span className="branchSelectorCaret" aria-hidden="true"><UiIcon name="chevronDown" /></span>
             </button>
           </div>
-          {remoteCount === 0 ? <span className="syncNoRemotes" title={t("sync.noRemotesTitle")}>{t("sync.noRemotes")}</span> : <div className="syncGroup" role="group" aria-label={t("sync.aria")}>
-            <button className="syncButton" type="button" disabled={remoteActionsDisabled} aria-keyshortcuts={ariaShortcut(shortcuts.fetch, isMacPlatform)} aria-describedby={repositoryUnavailable ? "repository-sync-disabled-reason" : undefined} title={repositoryUnavailable ? t("rr.disabled") : t("page.fetchTitle", { shortcut: displayShortcut(shortcuts.fetch, isMacPlatform) })} onClick={() => onFetchRepository()}>{t("page.fetch")}</button>
-            <button className="syncButton" type="button" disabled={remoteActionsDisabled} aria-label={t("page.pull")} aria-keyshortcuts={ariaShortcut(shortcuts.pull, isMacPlatform)} aria-describedby={repositoryUnavailable ? "repository-sync-disabled-reason" : undefined} title={repositoryUnavailable ? t("rr.disabled") : pullDisabledReason || [behind > 0 ? t("sync.incoming", { count: behind }) : "", t("page.pullTitle", { shortcut: displayShortcut(shortcuts.pull, isMacPlatform) })].filter(Boolean).join("\n")} onClick={() => onOpenPullDialog()}>{t("page.pull")}{behind > 0 && <span className="syncCount" aria-hidden="true"><UiIcon name="arrowDown" />{behind}</span>}</button>
-            <button className={`syncButton${ahead > 0 ? " outgoing" : ""}`} type="button" disabled={remoteActionsDisabled} aria-label={t("page.push")} aria-keyshortcuts={ariaShortcut(shortcuts.push, isMacPlatform)} aria-describedby={repositoryUnavailable ? "repository-sync-disabled-reason" : undefined} title={repositoryUnavailable ? t("rr.disabled") : pushDisabledReason || [ahead > 0 ? t("sync.outgoing", { count: ahead }) : "", t("page.pushTitle", { shortcut: displayShortcut(shortcuts.push, isMacPlatform) })].filter(Boolean).join("\n")} onClick={() => onOpenPushDialog()}>{t("page.push")}{ahead > 0 && <span className="syncCount" aria-hidden="true"><UiIcon name="arrowUp" />{ahead}</span>}</button>
-          </div>}
-          <button className="quietButton compact iconButton" type="button" disabled={remoteActionsDisabled || remoteCount === 0} aria-label={t("page.fetchAll")} title={t("page.fetchAll")} onClick={onFetchAllRemotes}><UiIcon name="refresh" /></button>
+          {remoteCount === 0 ? (
+            <button
+              className="quietButton compact syncNoRemotesAction"
+              type="button"
+              disabled={!repositoryReady}
+              title={t("sync.noRemotesTitle")}
+              onClick={() => {
+                if (mode !== "history") onChangeMode("history");
+                if (!sidebarVisible) onToggleSidebar();
+                requestAnimationFrame(() => {
+                  document.querySelector<HTMLElement>(".remotesSection, .remoteManager")?.scrollIntoView?.({ block: "nearest" });
+                });
+              }}
+            >
+              <span className="syncNoRemotes">{t("sync.noRemotes")}</span>
+              <span className="syncNoRemotesCta">{t("sync.addRemoteAction")}</span>
+            </button>
+          ) : <>
+            <div className="syncGroup" role="group" aria-label={t("sync.aria")}>
+              <button className="syncButton" type="button" disabled={remoteActionsDisabled} aria-keyshortcuts={ariaShortcut(shortcuts.fetch, isMacPlatform)} aria-describedby={repositoryUnavailable ? "repository-sync-disabled-reason" : undefined} title={repositoryUnavailable ? t("rr.disabled") : t("page.fetchTitle", { shortcut: displayShortcut(shortcuts.fetch, isMacPlatform) })} onClick={() => onFetchRepository()}>{t("page.fetch")}</button>
+              <button className="syncButton" type="button" disabled={remoteActionsDisabled} aria-label={t("page.pull")} aria-keyshortcuts={ariaShortcut(shortcuts.pull, isMacPlatform)} aria-describedby={repositoryUnavailable ? "repository-sync-disabled-reason" : undefined} title={repositoryUnavailable ? t("rr.disabled") : pullDisabledReason || [behind > 0 ? t("sync.incoming", { count: behind }) : "", t("page.pullTitle", { shortcut: displayShortcut(shortcuts.pull, isMacPlatform) })].filter(Boolean).join("\n")} onClick={() => onOpenPullDialog()}>{t("page.pull")}{behind > 0 && <span className="syncCount" aria-hidden="true"><UiIcon name="arrowDown" />{behind}</span>}</button>
+              <button className={`syncButton${ahead > 0 ? " outgoing" : ""}`} type="button" disabled={remoteActionsDisabled} aria-label={t("page.push")} aria-keyshortcuts={ariaShortcut(shortcuts.push, isMacPlatform)} aria-describedby={repositoryUnavailable ? "repository-sync-disabled-reason" : undefined} title={repositoryUnavailable ? t("rr.disabled") : pushDisabledReason || [ahead > 0 ? t("sync.outgoing", { count: ahead }) : "", t("page.pushTitle", { shortcut: displayShortcut(shortcuts.push, isMacPlatform) })].filter(Boolean).join("\n")} onClick={() => onOpenPushDialog()}>{t("page.push")}{ahead > 0 && <span className="syncCount" aria-hidden="true"><UiIcon name="arrowUp" />{ahead}</span>}</button>
+            </div>
+            <button className="quietButton compact fetchAllButton" type="button" disabled={remoteActionsDisabled} aria-label={t("page.fetchAll")} title={t("page.fetchAll")} onClick={onFetchAllRemotes}><UiIcon name="refresh" /><span>{t("page.fetchAllShort")}</span></button>
+          </>}
         </div>
         <div className="viewSwitcher" role="tablist" aria-label={t("view.navAria")}>
           {WORKSPACE_MODES.map((view, index) => (

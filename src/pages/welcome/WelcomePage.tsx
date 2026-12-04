@@ -75,7 +75,7 @@ export function WelcomePage({ repositories, openingRepository, connected, shortc
           <label className="recentSearch"><Icon name="search" /><input type="search" aria-label={t("welcome.searchRecent")} placeholder={t("welcome.searchRecent")} value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "ArrowDown") { event.preventDefault(); document.querySelector<HTMLButtonElement>(".repositoryRowOpen:not(:disabled)")?.focus(); } else if (event.key === "Escape") setQuery(""); }} /></label>
           <span>{t("welcome.favoritesFirst")}</span>
         </div>
-        <p className="srOnly" id="recent-keyboard-help">{t("welcome.keyboardHelp")}</p>
+        <p className="recentKeyboardHelp" id="recent-keyboard-help">{t("welcome.keyboardHelp")}</p>
         <div className="repositoryList">
           {matches.map((repository) => {
             const missing = unavailable(repository);

@@ -85,6 +85,7 @@ it("offers batch removal on the selection without opening multiple worktrees", a
     worktree("/work/alpha", "alpha"), worktree("/work/beta", "beta"),
   ]);
   fireEvent.click(await screen.findByRole("button", { name: /Current worktree.*app/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Select" }));
   fireEvent.click(screen.getByRole("checkbox", { name: "Select alpha" }));
   fireEvent.click(screen.getByRole("checkbox", { name: "Select beta" }));
   expect(onOpen).not.toHaveBeenCalled();

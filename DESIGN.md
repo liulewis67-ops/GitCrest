@@ -27,7 +27,7 @@ The default theme follows the system. Dark CSS defaults are a boot fallback, not
 | Supporting content | `--text-secondary` | `#a4afbd` | `#505c6a` |
 | Metadata | `--text-muted` | `#8693a2` | `#646f7d` |
 | Primary action / selection | `--accent` | `#6db6d8` | `#147ba5` |
-| Hover / keyboard focus | `--accent-strong` | `#81c8e8` | `#086d98` |
+| Hover / primary emphasis | `--accent-strong` | `#81c8e8` | `#086d98` |
 | Text on primary action | `--on-accent` | `#10232c` | `#fff` |
 | Success | `--green` | `#8fcba0` | `#287b46` |
 | Warning (`--warning` alias) | `--amber` | `#d4b477` | `#8a641f` |
@@ -69,7 +69,7 @@ Spacing tokens are 4, 8, 12, 16 and 24px (`--space-1/2/3/4/6`). History defaults
 
 The workspace toolbar presents worktree and branch as one compact, single-line context group, separated from synchronization actions by a neutral divider. Folder and branch icons identify each picker; the worktree name is secondary and the branch name leads. Both entries retain accessible labels and full-value tooltips, with long names truncated inside flexible controls. All toolbar controls share a 30px baseline. Below 1400px the view switcher follows the flexible context and sync area instead of forcing equal side columns. Both pickers anchor under their trigger and can be opened directly from one another. Row actions open one worktree or review one branch switch; separate checkboxes select targets for batch actions. Right-clicking a selected row acts on that selection; an unselected row starts a single-item context. Batch operations review the exact targets, execute serially, retain per-target results, and return focus to the picker. Pull is fast-forward only, Push never forces, and occupied or unmerged branches and dirty, locked, main or current worktrees retain their existing protections.
 
-Resting panels use neutral surface steps and the shared 0.5px hairline divider token. Focus rings, icon strokes and semantic code markers keep their functional widths. Explicit UI weights use shared role tokens with a one-step dark-mode compensation. Overlays use `--shadow` (baseline `0 18px 56px`, black at 32% in dark and slate at 18% in light). Appearance can change shadow strength. Keep transient menus and dialogs visually above the workbench; do not add shadows to every list row.
+Resting panels use neutral surface steps and the shared 0.5px hairline divider token. Icon strokes and semantic code markers keep their functional widths; focused and selected controls use subtle luminance contrast rather than heavy high-contrast borders. Explicit UI weights use shared role tokens with a one-step dark-mode compensation. Overlays use `--shadow` (baseline `0 18px 56px`, black at 32% in dark and slate at 18% in light). Appearance can change shadow strength. Keep transient menus and dialogs visually above the workbench; do not add shadows to every list row.
 
 ## Shapes
 
@@ -97,13 +97,13 @@ Task Center groups tasks by repository name, newest first. Operation, status, ph
 | Secondary button | `Button variant="secondary"`, neutral fill/border and shared regular/compact sizes |
 | Quiet / compact button | `Button variant="quiet"`, transparent neutral surface; `size="compact"` is 30px; regular is 34px |
 | Danger action | Final destructive actions use `Button variant="danger"`, tinted background and danger text/border; never a text link |
-| Inputs | Neutral surfaces, strong boundary, shared type scale; native disabled semantics and visible focus |
-| Lists / refs | Selected and hover states use accent-soft or raised surfaces; Git-state text and reference badges retain their semantic roles |
-| Menus | MenuButton and ContextMenu share visible inset focus, arrow/Home/End/Escape navigation, viewport fitting and grouped danger actions; internal scrolling keeps the menu open |
+| Inputs | Neutral surfaces, subtle boundary, shared type scale; native disabled semantics and smooth tonal focus lift |
+| Lists / refs | Selected and hover states use accent-soft or subtle luminance elevation; Git-state text and reference badges retain their semantic roles |
+| Menus | MenuButton and ContextMenu share subtle tonal inset focus, arrow/Home/End/Escape navigation, viewport fitting and grouped danger actions; internal scrolling keeps the menu open |
 | Dialogs | Shared Dialog owns initial focus, trapped Tab, busy dismissal protection, Escape and return focus. DialogHeader supplies title and SVG close; DialogFooter aligns Cancel before the main action on the right. Workflow bodies retain their local layout. Settings makes background siblings inert and restores them before returning focus. |
 | Feedback | NoticeRegion is the shared polite live region; InlineHint is dismissible instructional text; task cards show ongoing and completed work |
 
-Focus on buttons, inputs, selects, textareas and separators uses a 2px `--accent-strong` outline with 2px offset; window controls inset their outline. Menu and working-list focus uses the same 2px outline inset to stay visible within rows. Preserve visible keyboard focus and disabled explanations when changing a component. Respect reduced-motion preferences; common hover transitions are 120ms ease-out.
+Focus and active selection rely on subtle luminance contrast rather than heavy high-contrast borders: inputs, selects and textareas lift smoothly to `--focus-field-bg` with a soft neutral `--focus-border` and faint tonal rim (`--focus-ring`); buttons, menus, tabs and working lists shift to `--focus-surface` with a delicate inset luminance edge (`--focus-ring-inset`). State transitions ease naturally over 150ms ease-out (120ms for compact hovers) while respecting reduced-motion preferences; OS high-contrast mode (`forced-colors: active`) preserves a 2px `Highlight` outline. Preserve visible keyboard focus and disabled explanations when changing a component.
 
 Decorative action glyphs use the authored `shared/ui/Icon` SVG set: 16px viewBox, 1.5px rounded stroke and currentColor. Existing geometric Git diagrams and specialized SVGs remain local. Git direction/count notation (↑2 / ↓1), rename arrows within path data and image dimensions are content, not icon substitutes. Icon-only controls retain accessible names; decorative SVGs are hidden from assistive technology. No icon package is required.
 

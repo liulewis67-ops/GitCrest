@@ -13,6 +13,8 @@ export type ContextMenuItem = {
   icon?: ReactNode;
   /** Draws a divider above the item to separate groups of actions. */
   separatorBefore?: boolean;
+  /** Optional muted heading rendered above a group of related actions. */
+  groupLabel?: string;
 };
 
 const VIEWPORT_MARGIN = 6;
@@ -112,6 +114,7 @@ export function ContextMenu({ x, y, label, items, returnFocusTo, onRestoreFocus,
       onContextMenu={(event) => event.preventDefault()}
     >
       {items.map((item, index) => <div className={item.separatorBefore || (index > 0 && Boolean(item.danger) !== Boolean(items[index - 1].danger)) ? "actionMenuGroup separated" : "actionMenuGroup"} key={item.id} role="none">
+        {item.groupLabel && <div className="actionMenuSectionLabel" role="presentation">{item.groupLabel}</div>}
         <button
           type="button"
           role="menuitem"

@@ -9,6 +9,8 @@ export const branches = {
   "picker.select": ["Select {name}", "选择 {name}"],
   "picker.selected": ["{count} selected", "已选 {count} 项"],
   "picker.selectAll": ["Select visible", "选择可见项"],
+  "picker.batchSelect": ["Select", "批量选择"],
+  "picker.batchDone": ["Done", "完成"],
   "picker.clear": ["Clear selection", "取消选择"],
   "picker.pull": ["Pull selected branches", "拉取所选分支"],
   "picker.push": ["Push selected branches", "推送所选分支"],

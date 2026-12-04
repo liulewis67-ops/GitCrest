@@ -39,6 +39,7 @@ it("keeps checkbox selection independent of switching and scopes multi-row conte
   const actions = managedActions();
   const api = {} as GitCrestApiClient;
   const { inspect, filter } = renderDialog(undefined, [], { actions, api });
+  fireEvent.click(screen.getByRole("button", { name: "Select" }));
   fireEvent.click(screen.getByRole("checkbox", { name: "Select feature/alpha" }));
   fireEvent.click(screen.getByRole("checkbox", { name: "Select feature/beta" }), { shiftKey: true });
   expect(inspect).not.toHaveBeenCalled();
