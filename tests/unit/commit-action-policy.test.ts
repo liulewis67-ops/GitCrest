@@ -121,6 +121,8 @@ describe("commit-action-policy", () => {
       "checkout",
       "createBranch",
       "createTag",
+      "createWorktree",
+      "goToParent",
       "reset",
     ]);
     expect(items.find((i) => i.id === "cherryPick")?.label).toBe("Cherry-pick into dev");

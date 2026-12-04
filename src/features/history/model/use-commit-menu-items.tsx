@@ -37,6 +37,12 @@ function actionLabel(action: CommitActionId, context: CommitActionContext, t: Tr
       return t("hv.branchHere");
     case "createTag":
       return t("hv.createTag");
+    case "createWorktree":
+      return t("hv.createWorktree");
+    case "goToParent":
+      return t("hv.goToParent");
+    case "goToChild":
+      return t("hv.goToChild");
     case "reset":
       return branch ? t("hv.resetBranchToHere", { branch }) : t("hv.reset");
   }
@@ -45,7 +51,8 @@ function actionLabel(action: CommitActionId, context: CommitActionContext, t: Tr
 const ORDERED_GROUPS: ReadonlyArray<readonly CommitActionId[]> = [
   ["copySha", "compareWithHead", "compareWithWorkingTree"],
   ["cherryPick", "revert", "merge"],
-  ["checkout", "createBranch", "createTag"],
+  ["checkout", "createBranch", "createTag", "createWorktree"],
+  ["goToParent", "goToChild"],
   ["reset"],
 ];
 
@@ -64,6 +71,10 @@ export function buildCommitMenuItems(
     let isFirstInGroup = true;
     for (const action of group) {
       if (options?.supportedActions && !options.supportedActions.has(action)) continue;
+      if ((action === "goToParent" && context.target.parentOids === undefined)
+        || (action === "goToChild" && context.target.childOids === undefined)) {
+        continue;
+      }
       const availability = resolveCommitActionAvailability(action, context, t);
       const disabled = availability.kind === "disabled";
       const reason = availability.kind === "disabled"

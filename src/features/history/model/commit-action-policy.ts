@@ -33,6 +33,20 @@ export function resolveCommitActionAvailability(
     return { kind: "enabled" };
   }
 
+  if (action === "goToParent") {
+    if (context.target.parentOids && context.target.parentOids.length === 0) {
+      return { kind: "disabled", reason: t("hv.noParentCommit") };
+    }
+    return { kind: "enabled" };
+  }
+
+  if (action === "goToChild") {
+    if (context.target.childOids && context.target.childOids.length === 0) {
+      return { kind: "disabled", reason: t("hv.noChildCommit") };
+    }
+    return { kind: "enabled" };
+  }
+
   if (action === "compareWithHead") {
     if (!context.connected) return { kind: "disabled", reason: t("details.connectFirst") };
     if (!context.repositoryReadable) return { kind: "disabled", reason: t("details.repoUnavailable") };
@@ -54,7 +68,7 @@ export function resolveCommitActionAvailability(
     return { kind: "disabled", reason: blocker };
   }
 
-  if (action === "checkout" || action === "createBranch" || action === "createTag") {
+  if (action === "checkout" || action === "createBranch" || action === "createTag" || action === "createWorktree") {
     return { kind: "requiresPreflight" };
   }
 

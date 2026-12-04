@@ -191,6 +191,9 @@ export function useAppViewModel(ctx: Shell & Connection & Repositories & DiffAre
       case "createTag":
         openTagEditor(intent.targetOid);
         break;
+      case "createWorktree":
+        setWorktreeFrom({ oid: intent.targetOid, label: intent.targetOid.slice(0, 7) });
+        break;
       case "reset":
         workflowDialog.openReset(intent.targetOid, intent.repoId);
         break;

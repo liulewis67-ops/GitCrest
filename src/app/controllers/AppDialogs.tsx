@@ -19,10 +19,11 @@ export function AppDialogs({ ctx }: { ctx: AppContext }) {
     previousRepoIdRef.current = activeRepoId;
     setCreateBranchAt(undefined);
     setCompareRequest(undefined);
+    setWorktreeFrom(undefined);
     workflowDialog.close();
     workflowDialog.closeReset();
     workflowDialog.closeRebase();
-  }, [activeRepoId, setCompareRequest, setCreateBranchAt, workflowDialog]);
+  }, [activeRepoId, setCompareRequest, setCreateBranchAt, setWorktreeFrom, workflowDialog]);
   return (
     <>
           {pipelines.triggers[0] && apiRef.current && <PipelineTriggerDialog key={pipelines.triggers[0].runId} api={apiRef.current} prompt={pipelines.triggers[0]} />}

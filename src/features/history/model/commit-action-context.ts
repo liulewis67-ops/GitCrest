@@ -10,6 +10,9 @@ export type CommitActionId =
   | "checkout"
   | "createBranch"
   | "createTag"
+  | "createWorktree"
+  | "goToParent"
+  | "goToChild"
   | "reset";
 
 export type HeadIdentity =
@@ -21,6 +24,8 @@ export interface CommitTarget {
   oid: string;
   /** Parent OIDs when already known from history or commit detail; omitted when unknown. */
   parentOids?: readonly string[];
+  /** Child OIDs known from the currently loaded commit graph DAG. */
+  childOids?: readonly string[];
   subject?: string;
 }
 

@@ -199,4 +199,38 @@ describe("CommitGraph context menu", () => {
     rerender(<CommitGraph {...props} branchScope="origin/main" />);
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
   });
+
+  it("P1: supports Create Worktree and Go to Parent / Child navigation from loaded DAG", async () => {
+    const api = makeApi();
+    const onSelect = vi.fn();
+    const onCommitAction = vi.fn();
+    render(
+      <CommitGraph
+        api={api}
+        repoId="repo_1"
+        selectedOid={COMMIT_OLD.oid}
+        initialScrollTop={0}
+        onScrollPosition={vi.fn()}
+        onSelect={onSelect}
+        commitActionContext={BASE_ACTION_CTX}
+        onCommitAction={onCommitAction}
+      />,
+    );
+
+    const oldRow = await screen.findByRole("button", { name: /Older normal commit/ });
+    fireEvent.contextMenu(oldRow, { clientX: 100, clientY: 100 });
+    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Go to Parent Commit" }));
+    expect(onSelect).toHaveBeenCalledWith(COMMIT_MERGE.oid);
+
+    fireEvent.contextMenu(oldRow, { clientX: 100, clientY: 100 });
+    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Go to Child Commit" }));
+    expect(onSelect).toHaveBeenCalledWith(COMMIT_HEAD.oid);
+
+    fireEvent.contextMenu(oldRow, { clientX: 100, clientY: 100 });
+    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Create Worktree…" }));
+    expect(onCommitAction).toHaveBeenCalledWith(expect.objectContaining({
+      action: "createWorktree",
+      targetOid: COMMIT_OLD.oid,
+    }));
+  });
 });

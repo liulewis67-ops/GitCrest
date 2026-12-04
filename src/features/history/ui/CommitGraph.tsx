@@ -3,6 +3,7 @@ import { ContextMenu } from "../../../shared/ui/ContextMenu";
 import { MetaList } from "../../../shared/ui/MetaList";
 import { ErrorMessage } from "../../../shared/ui/ErrorMessage";
 import { Icon } from "../../../shared/ui/Icon";
+import { notify } from "../../../shared/notices/notice-store";
 import type { DisplayError } from "../../../shared/i18n/api-errors";
 import { useI18n } from "../../../shared/i18n";
 import { GRAPH_ROW_HEIGHT, useAppearance } from "../../settings";
@@ -262,20 +263,61 @@ export function CommitGraph({ api, repoId, selectedOid, initialScrollTop, refres
     [],
   );
 
+  const childrenByOid = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const commit of commits) {
+      for (const parentOid of commit.parents) {
+        const list = map.get(parentOid);
+        if (list) list.push(commit.oid);
+        else map.set(parentOid, [commit.oid]);
+      }
+    }
+    return map;
+  }, [commits]);
+
   const openMenuContext = useMemo(() => {
     if (!contextMenu || !commitActionContext) return undefined;
     return buildCommitActionContext(commitActionContext, {
       oid: contextMenu.commit.oid,
       parentOids: contextMenu.commit.parents,
+      childOids: childrenByOid.get(contextMenu.commit.oid) ?? [],
       subject: contextMenu.commit.subject,
     });
-  }, [commitActionContext, contextMenu]);
+  }, [childrenByOid, commitActionContext, contextMenu]);
+
+  const navigateToCommit = useCallback((targetOid: string | undefined) => {
+    if (!targetOid) return;
+    const targetIndex = commits.findIndex((item) => item.oid === targetOid);
+    if (targetIndex < 0) {
+      notify.warning(t("hv.commitNotInView", { oid: targetOid.slice(0, 8) }));
+      return;
+    }
+    onSelect(targetOid);
+    const node = viewportRef.current;
+    if (node) {
+      node.scrollTop = Math.max(0, targetIndex * rowHeight - node.clientHeight / 2);
+      const height = node.clientHeight || 520;
+      const first = Math.max(0, Math.floor(node.scrollTop / rowHeight) - OVERSCAN);
+      renderedWindowRef.current = { first, height };
+      setViewport({ top: node.scrollTop, height });
+    }
+    requestAnimationFrame(() => viewportRef.current?.querySelector<HTMLButtonElement>(`[data-commit-oid="${targetOid}"]`)?.focus());
+  }, [commits, onSelect, rowHeight, t]);
 
   const dispatchMenuAction = useCallback(
     (intent: CommitActionIntent) => {
+      if (intent.action === "goToParent") {
+        navigateToCommit(contextMenu?.commit.parents[0]);
+        return;
+      }
+      if (intent.action === "goToChild") {
+        const children = contextMenu ? childrenByOid.get(contextMenu.commit.oid) : undefined;
+        navigateToCommit(children?.[0]);
+        return;
+      }
       onCommitAction?.(intent);
     },
-    [onCommitAction],
+    [childrenByOid, contextMenu, navigateToCommit, onCommitAction],
   );
 
   const contextMenuItems = useCommitMenuItems(openMenuContext, dispatchMenuAction);
