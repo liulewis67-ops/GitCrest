@@ -20,6 +20,32 @@ pub(super) struct HistoryQuery {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(super) struct CommitPatchQuery {
+    pub(super) parent: Option<u32>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct CommitPatchDto {
+    repo_id: String,
+    oid: String,
+    suggested_filename: String,
+    content: String,
+}
+
+impl From<super::model::CommitPatch> for CommitPatchDto {
+    fn from(patch: super::model::CommitPatch) -> Self {
+        Self {
+            repo_id: patch.repo_id,
+            oid: patch.oid,
+            suggested_filename: patch.suggested_filename,
+            content: patch.content,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct BlameQuery {
     pub(super) path: String,
     pub(super) revision: Option<String>,

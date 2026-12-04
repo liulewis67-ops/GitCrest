@@ -11,6 +11,7 @@ export type CommitActionId =
   | "createBranch"
   | "createTag"
   | "createWorktree"
+  | "createPatch"
   | "goToParent"
   | "goToChild"
   | "reset";

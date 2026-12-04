@@ -70,6 +70,7 @@ export interface GitCrestBridge {
   getSidecarConnection: () => Promise<GitCrestSidecarConnection>;
   chooseRepository: () => Promise<string | undefined>;
   chooseCloneParent: () => Promise<string | undefined>;
+  saveTextFile?: (request: { defaultName: string; content: string; title?: string }) => Promise<{ saved: true; path: string } | { saved: false }>;
   /** Opens the repository's Diff window, or adds the file as a tab when one is already open. */
   openDiffWindow: (request: GitCrestDiffWindowRequest) => Promise<void>;
   /** Diff windows only: further Diffs opened for this window's repository. */

@@ -9,7 +9,8 @@ use crate::AppState;
 
 use super::{
     dto::{
-        BlameDocumentDto, BlameQuery, CommitDetailDto, CommitPageDto, HistoryQuery, RefSnapshotDto,
+        BlameDocumentDto, BlameQuery, CommitDetailDto, CommitPageDto, CommitPatchDto,
+        CommitPatchQuery, HistoryQuery, RefSnapshotDto,
     },
     model::HistoryFilters,
     service,
@@ -67,6 +68,30 @@ pub(super) async fn repository_commit_detail(
     service::read_commit(repo_id, &target.repository_path, &oid)
         .await
         .map(CommitDetailDto::from)
+        .map(Json)
+        .map_err(ApiError::from_history_error)
+}
+
+pub(super) async fn repository_commit_patch(
+    State(state): State<AppState>,
+    Path((repo_id, oid)): Path<(String, String)>,
+    query: Result<Query<CommitPatchQuery>, QueryRejection>,
+) -> Result<Json<CommitPatchDto>, ApiError> {
+    let Query(query) = query.map_err(|_| {
+        ApiError::new(
+            StatusCode::BAD_REQUEST,
+            ApiErrorCode::RequestInvalid,
+            "Provide an optional positive 1-based parent number for merge commits.",
+        )
+    })?;
+    let target = state
+        .repository_targets
+        .task_target(&repo_id)
+        .await
+        .map_err(ApiError::from_repository_error)?;
+    service::read_commit_patch(repo_id, &target.repository_path, &oid, query.parent)
+        .await
+        .map(CommitPatchDto::from)
         .map(Json)
         .map_err(ApiError::from_history_error)
 }

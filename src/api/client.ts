@@ -253,6 +253,17 @@ export class GitCrestApiClient {
     return this.request<CommitDetailResponse>(`/api/v1/repositories/${encodeURIComponent(repoId)}/commits/${encodeURIComponent(oid)}`);
   }
 
+  getRepositoryCommitPatch(
+    repoId: RepoId,
+    oid: string,
+    parent?: number,
+  ): Promise<{ repoId: RepoId; oid: string; suggestedFilename: string; content: string }> {
+    const query = parent !== undefined ? `?${new URLSearchParams({ parent: String(parent) })}` : "";
+    return this.request<{ repoId: RepoId; oid: string; suggestedFilename: string; content: string }>(
+      `/api/v1/repositories/${encodeURIComponent(repoId)}/commits/${encodeURIComponent(oid)}/patch${query}`,
+    );
+  }
+
   getRepositoryCommitDiff(repoId: RepoId, oid: string, path: string, context: DiffContext = "hunks"): Promise<DiffDocumentResponse> {
     const query = new URLSearchParams({ path });
     if (context !== "hunks") query.set("context", context);

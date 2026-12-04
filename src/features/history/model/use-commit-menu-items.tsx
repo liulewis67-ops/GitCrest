@@ -39,6 +39,8 @@ function actionLabel(action: CommitActionId, context: CommitActionContext, t: Tr
       return t("hv.createTag");
     case "createWorktree":
       return t("hv.createWorktree");
+    case "createPatch":
+      return t("hv.createPatch");
     case "goToParent":
       return t("hv.goToParent");
     case "goToChild":
@@ -52,7 +54,7 @@ const ORDERED_GROUPS: ReadonlyArray<readonly CommitActionId[]> = [
   ["copySha", "compareWithHead", "compareWithWorkingTree"],
   ["cherryPick", "revert", "merge"],
   ["checkout", "createBranch", "createTag", "createWorktree"],
-  ["goToParent", "goToChild"],
+  ["createPatch", "goToParent", "goToChild"],
   ["reset"],
 ];
 

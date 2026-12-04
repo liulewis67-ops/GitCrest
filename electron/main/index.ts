@@ -352,6 +352,34 @@ ipcMain.handle("gitcrest:choose-clone-parent", async (event) => {
   return selection.canceled ? undefined : selection.filePaths[0];
 });
 
+ipcMain.handle("gitcrest:save-text-file", async (event, payload: unknown) => {
+  const windowAccess = windowAccessByContentsId.get(event.sender.id);
+  const window = BrowserWindow.fromWebContents(event.sender);
+  if (windowAccess !== "readWrite" || !window) {
+    throw new Error("Only the main window can save files.");
+  }
+  if (!payload || typeof payload !== "object") {
+    throw new Error("Invalid save file request.");
+  }
+  const { defaultName, content, title } = payload as { defaultName?: unknown; content?: unknown; title?: unknown };
+  if (typeof defaultName !== "string" || typeof content !== "string" || defaultName.length === 0 || defaultName.length > 255) {
+    throw new Error("Invalid file name or content.");
+  }
+  const selection = await dialog.showSaveDialog(window, {
+    title: typeof title === "string" && title.length > 0 ? title : "Save Patch",
+    defaultPath: defaultName,
+    filters: [
+      { name: "Patch files", extensions: ["patch", "diff"] },
+      { name: "All files", extensions: ["*"] },
+    ],
+  });
+  if (selection.canceled || !selection.filePath) {
+    return { saved: false as const };
+  }
+  await writeFile(selection.filePath, content, "utf8");
+  return { saved: true as const, path: selection.filePath };
+});
+
 ipcMain.handle("gitcrest:show-item-in-folder", (event, value: unknown) => {
   if (windowAccessByContentsId.get(event.sender.id) !== "readWrite") {
     throw new Error("Only the main window can reveal files.");

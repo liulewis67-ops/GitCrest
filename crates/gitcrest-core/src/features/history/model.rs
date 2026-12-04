@@ -42,6 +42,14 @@ pub(crate) struct CommitDetail {
     pub files: Vec<CommitFileStat>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommitPatch {
+    pub repo_id: String,
+    pub oid: String,
+    pub suggested_filename: String,
+    pub content: String,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct CommitStats {
     pub files_changed: usize,

@@ -122,6 +122,7 @@ describe("commit-action-policy", () => {
       "createBranch",
       "createTag",
       "createWorktree",
+      "createPatch",
       "goToParent",
       "reset",
     ]);

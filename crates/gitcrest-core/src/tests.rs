@@ -12119,4 +12119,46 @@ async fn history_commit_actions_enforce_branch_identity_merge_commit_guard_and_e
     assert_eq!(git(&["rev-parse", "feature"]), feature_oid);
     assert_ne!(git(&["rev-parse", "dev"]), shared_oid);
     assert!(root.join("side_only.txt").exists());
+
+    // P1 Create Patch: root commit, normal commit, and merge commit (requires explicit parent).
+    let root_patch_resp = app
+        .clone()
+        .oneshot(request(
+            &format!("/api/v1/repositories/{repo_id}/commits/{root_oid}/patch"),
+            Some(WRITE_TOKEN),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(root_patch_resp.status(), StatusCode::OK);
+    let root_patch = json_body(root_patch_resp).await;
+    assert!(root_patch["suggestedFilename"]
+        .as_str()
+        .unwrap()
+        .ends_with(".patch"));
+    assert!(root_patch["content"].as_str().unwrap().contains("base.txt"));
+
+    let merge_patch_missing_parent = app
+        .clone()
+        .oneshot(request(
+            &format!("/api/v1/repositories/{repo_id}/commits/{merge_commit_oid}/patch"),
+            Some(WRITE_TOKEN),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(merge_patch_missing_parent.status(), StatusCode::BAD_REQUEST);
+
+    let merge_patch_with_parent = app
+        .clone()
+        .oneshot(request(
+            &format!("/api/v1/repositories/{repo_id}/commits/{merge_commit_oid}/patch?parent=1"),
+            Some(WRITE_TOKEN),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(merge_patch_with_parent.status(), StatusCode::OK);
+    let merge_patch = json_body(merge_patch_with_parent).await;
+    assert!(merge_patch["content"]
+        .as_str()
+        .unwrap()
+        .contains("merge_a.txt"));
 }

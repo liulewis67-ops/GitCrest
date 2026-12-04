@@ -19,7 +19,7 @@ const GIT_READ_DEADLINE: Duration = Duration::from_secs(20);
 const HISTORY_INDEX_DEADLINE: Duration = Duration::from_secs(60);
 
 pub(crate) use self::blame::read_blame;
-pub(crate) use self::commit_detail::read_commit;
+pub(crate) use self::commit_detail::{read_commit, read_commit_patch};
 #[cfg(test)]
 use self::commit_history::{read_page, valid_date, valid_filters};
 pub(crate) use self::refs::read_refs;

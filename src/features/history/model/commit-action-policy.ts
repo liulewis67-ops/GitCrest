@@ -63,6 +63,15 @@ export function resolveCommitActionAvailability(
     return { kind: "enabled" };
   }
 
+  if (action === "createPatch") {
+    if (!context.connected) return { kind: "disabled", reason: t("details.connectFirst") };
+    if (!context.repositoryReadable) return { kind: "disabled", reason: t("details.repoUnavailable") };
+    if (context.target.parentOids && context.target.parentOids.length > 1) {
+      return { kind: "disabled", reason: t("hv.patchMergeUnsupported") };
+    }
+    return { kind: "enabled" };
+  }
+
   const blocker = writeBlocker(context, t);
   if (blocker) {
     return { kind: "disabled", reason: blocker };

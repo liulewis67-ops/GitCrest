@@ -1,5 +1,7 @@
 import { Suspense, useMemo, type ReactNode } from "react";
-import type { DisplayError } from "../../shared/i18n/api-errors";
+import { describeApiError, type DisplayError } from "../../shared/i18n/api-errors";
+import { notify } from "../../shared/notices/notice-store";
+import { getGitCrestBridge } from "../../api/bridge";
 import { createPaletteCommands, type CommandPaletteCommand } from "../commands/palette-commands";
 import { CommitInspector } from "../../pages/workspace/CommitInspector";
 import { WorkspaceDiffPanel } from "../../pages/workspace/WorkspaceDiffPanel";
@@ -194,6 +196,33 @@ export function useAppViewModel(ctx: Shell & Connection & Repositories & DiffAre
       case "createWorktree":
         setWorktreeFrom({ oid: intent.targetOid, label: intent.targetOid.slice(0, 7) });
         break;
+      case "createPatch": {
+        const client = apiRef.current;
+        if (!client) break;
+        void client.getRepositoryCommitPatch(intent.repoId, intent.targetOid).then(async (patch) => {
+          const bridge = getGitCrestBridge();
+          if (bridge?.saveTextFile) {
+            const result = await bridge.saveTextFile({
+              defaultName: patch.suggestedFilename,
+              content: patch.content,
+              title: t("hv.createPatch"),
+            });
+            if (result.saved) notify.success(t("hv.patchSaved", { path: result.path }));
+            return;
+          }
+          const blob = new Blob([patch.content], { type: "text/x-patch;charset=utf-8" });
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = patch.suggestedFilename;
+          link.click();
+          URL.revokeObjectURL(url);
+          notify.success(t("hv.patchSaved", { path: patch.suggestedFilename }));
+        }).catch((error: unknown) => {
+          notify.error(describeApiError(error, t("hv.patchFailed")));
+        });
+        break;
+      }
       case "reset":
         workflowDialog.openReset(intent.targetOid, intent.repoId);
         break;

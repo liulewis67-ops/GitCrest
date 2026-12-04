@@ -73,6 +73,9 @@ const api = {
   chooseCloneParent: (): Promise<string | undefined> => {
     return ipcRenderer.invoke("gitcrest:choose-clone-parent");
   },
+  saveTextFile: (request: { defaultName: string; content: string; title?: string }): Promise<{ saved: true; path: string } | { saved: false }> => {
+    return ipcRenderer.invoke("gitcrest:save-text-file", request);
+  },
   openDiffWindow: (request: DiffWindowRequest): Promise<void> => ipcRenderer.invoke("gitcrest:open-diff-window", request),
   openConflictWindow: (request: ConflictWindowRequest): Promise<void> => ipcRenderer.invoke("gitcrest:open-conflict-window", request),
   returnToTaskCenter: (): Promise<{ ok: true } | { ok: false; reason: string }> => ipcRenderer.invoke("gitcrest:return-to-task-center"),
