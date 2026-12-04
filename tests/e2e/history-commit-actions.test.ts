@@ -150,6 +150,37 @@ it("reverts and cherry-picks commits from the commit graph context menu across b
     await expect.poll(() => git("rev-parse", "dev"), { timeout: 30_000 }).not.toBe(headBeforeMergeCherryPick);
     await expect.poll(() => fileExists(resolve(fixture.path, "merge_a.txt")), { timeout: 30_000 }).toBe(true);
     expect(await fileExists(resolve(fixture.path, "merge_b.txt"))).toBe(false);
+
+    // 5. P2: Right-click HEAD -> Edit Commit Message… (Reword via protected RebaseDialog).
+    const headBeforeReword = await git("rev-parse", "dev");
+    const headRow = window.locator(`.commitGraphEntry[data-commit-oid="${headBeforeReword}"]`);
+    await headRow.waitFor({ timeout: 30_000 });
+    await headRow.click({ button: "right" });
+    await window.getByRole("menu").getByRole("menuitem", { name: "Edit Commit Message…" }).click();
+
+    const rebaseDialog = window.getByRole("dialog", { name: "Interactive rebase" });
+    const messageBox = rebaseDialog.getByRole("textbox", { name: new RegExp(`Replacement message for ${headBeforeReword.slice(0, 9)}`) });
+    await messageBox.waitFor({ timeout: 30_000 });
+    await messageBox.fill("reworded via context menu");
+    await rebaseDialog.getByRole("button", { name: "Start rebase" }).click();
+
+    await expect.poll(() => git("log", "-1", "--format=%s", "dev"), { timeout: 30_000 }).toBe("reworded via context menu");
+    const headAfterReword = await git("rev-parse", "dev");
+    const parentOfHead = await git("rev-parse", "dev~1");
+
+    // 6. P2: Right-click HEAD -> Undo Last Commit… (protected Soft Reset to HEAD~1).
+    const rewordedRow = window.locator(`.commitGraphEntry[data-commit-oid="${headAfterReword}"]`);
+    await rewordedRow.waitFor({ timeout: 30_000 });
+    await rewordedRow.click({ button: "right" });
+    await window.getByRole("menu").getByRole("menuitem", { name: "Undo Last Commit…" }).click();
+
+    const resetDialog = window.getByRole("dialog", { name: "Reset current branch" });
+    await resetDialog.getByRole("button", { name: "Review impact" }).click();
+    await resetDialog.getByRole("checkbox", { name: /I reviewed the commit and path impact/ }).check();
+    await resetDialog.getByRole("button", { name: "Reset soft" }).click();
+
+    await expect.poll(() => git("rev-parse", "dev"), { timeout: 30_000 }).toBe(parentOfHead);
+    expect(await fileExists(resolve(fixture.path, "merge_a.txt"))).toBe(true);
   } finally {
     await app?.close().catch(() => undefined);
     await rm(appData, { recursive: true, force: true });
