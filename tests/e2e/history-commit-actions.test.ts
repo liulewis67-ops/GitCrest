@@ -53,6 +53,18 @@ it("reverts and cherry-picks commits from the commit graph context menu across b
     await git("commit", "-qm", "add side feature");
     const featureOid = await git("rev-parse", "HEAD");
 
+    // Create a merge commit on a separate branch to test P1 mainline selection in E2E.
+    await git("checkout", "-qb", "merge-source", rootOid);
+    await writeFile(resolve(fixture.path, "merge_a.txt"), "merge a\n");
+    await git("add", "merge_a.txt");
+    await git("commit", "-qm", "merge side a");
+    await git("checkout", "-qb", "merge-target", rootOid);
+    await writeFile(resolve(fixture.path, "merge_b.txt"), "merge b\n");
+    await git("add", "merge_b.txt");
+    await git("commit", "-qm", "merge side b");
+    await git("merge", "-q", "--no-ff", "merge-source", "-m", "merge a and b");
+    const mergeOid = await git("rev-parse", "HEAD");
+
     await git("checkout", "-q", "dev");
     const headBeforeRevert = await git("rev-parse", "HEAD");
 
@@ -117,6 +129,27 @@ it("reverts and cherry-picks commits from the commit graph context menu across b
     expect(await git("branch", "--show-current")).toBe("dev");
     expect(await git("rev-parse", "feature")).toBe(featureOid);
     expect((await readFile(resolve(fixture.path, "side_feature.txt"), "utf8")).replace(/\r\n/g, "\n")).toBe("side feature\n");
+    const headBeforeMergeCherryPick = await git("rev-parse", "dev");
+    await window.getByRole("button", { name: "Show all branches" }).click();
+    await window.locator(`.commitGraphEntry[data-commit-oid="${headBeforeMergeCherryPick}"]`).waitFor({ timeout: 30_000 });
+
+    // 4. P1: Right-click merge commit -> Cherry-pick into dev -> requires explicit mainline parent choice.
+    const mergeRow = window.locator(`.commitGraphEntry[data-commit-oid="${mergeOid}"]`);
+    await mergeRow.waitFor();
+    await mergeRow.click({ button: "right" });
+    await window.getByRole("menu").getByRole("menuitem", { name: "Cherry-pick into dev" }).click();
+
+    const mainlineDialog = window.getByRole("dialog");
+    const startCpBtn = mainlineDialog.getByRole("button", { name: "Start cherry-pick" });
+    await startCpBtn.waitFor();
+    expect(await startCpBtn.isDisabled()).toBe(true);
+    await mainlineDialog.getByRole("radio", { name: /Parent 1/ }).click();
+    expect(await startCpBtn.isDisabled()).toBe(false);
+    await startCpBtn.click();
+
+    await expect.poll(() => git("rev-parse", "dev"), { timeout: 30_000 }).not.toBe(headBeforeMergeCherryPick);
+    await expect.poll(() => fileExists(resolve(fixture.path, "merge_a.txt")), { timeout: 30_000 }).toBe(true);
+    expect(await fileExists(resolve(fixture.path, "merge_b.txt"))).toBe(false);
   } finally {
     await app?.close().catch(() => undefined);
     await rm(appData, { recursive: true, force: true });
