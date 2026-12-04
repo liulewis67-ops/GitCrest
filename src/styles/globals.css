@@ -612,6 +612,11 @@ button:disabled { cursor: not-allowed; }
 .actionMenu button:focus-visible { background: var(--accent-soft); outline: none; box-shadow: var(--focus-ring-inset); }
 .actionMenu button:disabled { color: var(--text-muted); cursor: not-allowed; }
 .actionMenu button.danger { color: var(--danger); }
+.actionMenuGroupToggle { display: flex; align-items: center; gap: var(--space-2); color: var(--text-secondary); }
+.actionMenuGroupToggleLabel { flex: 1; min-width: 0; }
+.actionMenuGroupChevron { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; color: var(--text-muted); transition: transform 150ms ease-out, color 150ms ease-out; }
+.actionMenuGroupToggle.expanded .actionMenuGroupChevron { transform: rotate(90deg); color: var(--text-secondary); }
+.actionMenuSubgroup { margin: 2px 0 4px 10px; padding-left: 6px; border-left: var(--border-hairline) solid var(--line); }
 /* Right-click menus: an icon column keeps labels aligned whether or not an item has an icon. */
 .contextMenu { min-width: 220px; }
 .contextMenu button { display: flex; align-items: center; gap: var(--space-2); padding-block: 5px; }

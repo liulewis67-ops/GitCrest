@@ -175,6 +175,7 @@ export const layout = {
   "hv.groupApply": ["Apply to current branch", "应用到当前分支"],
   "hv.groupBranch": ["Branch & checkout", "分支与检出"],
   "hv.groupNavigate": ["Navigate & patch", "导航与补丁"],
+  "hv.groupMore": ["More actions", "更多操作"],
   "hv.groupRewrite": ["Rewrite history", "改写历史"],
   "hv.editCommit": ["Edit Commit…", "编辑此提交…"],
   "hv.squashCommit": ["Squash into Parent…", "压缩至父提交…"],

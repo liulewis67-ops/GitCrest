@@ -220,14 +220,18 @@ describe("CommitGraph context menu", () => {
 
     const oldRow = await screen.findByRole("button", { name: /Older normal commit/ });
     fireEvent.contextMenu(oldRow, { clientX: 100, clientY: 100 });
+    expect(within(screen.getByRole("menu")).queryByRole("menuitem", { name: "Go to Parent Commit" })).toBeNull();
+    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "More actions" }));
     fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Go to Parent Commit" }));
     expect(onSelect).toHaveBeenCalledWith(COMMIT_MERGE.oid);
 
     fireEvent.contextMenu(oldRow, { clientX: 100, clientY: 100 });
+    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "More actions" }));
     fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Go to Child Commit" }));
     expect(onSelect).toHaveBeenCalledWith(COMMIT_HEAD.oid);
 
     fireEvent.contextMenu(oldRow, { clientX: 100, clientY: 100 });
+    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "More actions" }));
     fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Create Worktree…" }));
     expect(onCommitAction).toHaveBeenCalledWith(expect.objectContaining({
       action: "createWorktree",
@@ -253,6 +257,8 @@ describe("CommitGraph context menu", () => {
 
     const headRow = await screen.findByRole("button", { name: /HEAD commit/ });
     fireEvent.contextMenu(headRow, { clientX: 100, clientY: 100 });
+    expect(within(screen.getByRole("menu")).queryByRole("menuitem", { name: "Squash into Parent…" })).toBeNull();
+    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Rewrite history" }));
     fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Squash into Parent…" }));
     expect(onCommitAction).toHaveBeenCalledWith(expect.objectContaining({
       action: "squashCommit",
@@ -263,6 +269,7 @@ describe("CommitGraph context menu", () => {
     // COMMIT_OLD's parent is COMMIT_MERGE (2 parents), so Squash/Fixup must be disabled with reason.
     const oldRow = screen.getByRole("button", { name: /Older normal commit/ });
     fireEvent.contextMenu(oldRow, { clientX: 100, clientY: 100 });
+    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Rewrite history" }));
     const squashOnMergeParent = within(screen.getByRole("menu")).getByRole("menuitem", { name: /Squash into Parent…/ });
     expect(squashOnMergeParent.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Edit Commit…" }));

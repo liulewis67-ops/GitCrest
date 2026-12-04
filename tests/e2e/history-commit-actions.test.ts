@@ -156,6 +156,7 @@ it("reverts and cherry-picks commits from the commit graph context menu across b
     const headRow = window.locator(`.commitGraphEntry[data-commit-oid="${headBeforeReword}"]`);
     await headRow.waitFor({ timeout: 30_000 });
     await headRow.click({ button: "right" });
+    await window.getByRole("menu").getByRole("menuitem", { name: "Rewrite history" }).click();
     await window.getByRole("menu").getByRole("menuitem", { name: "Edit Commit Message…" }).click();
 
     const rebaseDialog = window.getByRole("dialog", { name: "Interactive rebase" });
@@ -172,6 +173,7 @@ it("reverts and cherry-picks commits from the commit graph context menu across b
     const rewordedRow = window.locator(`.commitGraphEntry[data-commit-oid="${headAfterReword}"]`);
     await rewordedRow.waitFor({ timeout: 30_000 });
     await rewordedRow.click({ button: "right" });
+    await window.getByRole("menu").getByRole("menuitem", { name: "Rewrite history" }).click();
     await window.getByRole("menu").getByRole("menuitem", { name: "Undo Last Commit…" }).click();
 
     const resetDialog = window.getByRole("dialog", { name: "Reset current branch" });
@@ -301,6 +303,7 @@ it("blocks dirty worktree revert, aborts cherry-pick conflict, and runs Fixup in
     // 3. Fixup into Parent… preset squashes childCommit into parentCommit using root as onto.
     await childRow.waitFor({ timeout: 30_000 });
     await childRow.click({ button: "right" });
+    await window.getByRole("menu").getByRole("menuitem", { name: "Rewrite history" }).click();
     await window.getByRole("menu").getByRole("menuitem", { name: "Fixup into Parent…" }).click();
 
     const rebaseDialog = window.getByRole("dialog", { name: "Interactive rebase" });

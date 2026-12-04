@@ -1,5 +1,6 @@
 import { navigateMenu } from "../hooks/use-menu-placement";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Icon } from "./Icon";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 export type ContextMenuItem = {
@@ -15,7 +16,52 @@ export type ContextMenuItem = {
   separatorBefore?: boolean;
   /** Optional muted heading rendered above a group of related actions. */
   groupLabel?: string;
+  /** Consecutive items sharing a collapsibleGroup fold under one toggle row by default. */
+  collapsibleGroup?: { id: string; label: string };
 };
+
+export type MenuRenderEntry<T extends Pick<ContextMenuItem, "id" | "danger" | "separatorBefore" | "collapsibleGroup">> =
+  | { kind: "item"; item: T; index: number; separated: boolean }
+  | { kind: "group"; id: string; label: string; items: Array<{ item: T; index: number }>; separated: boolean };
+
+export function groupMenuItems<T extends Pick<ContextMenuItem, "id" | "danger" | "separatorBefore" | "collapsibleGroup">>(
+  items: T[],
+): MenuRenderEntry<T>[] {
+  const entries: MenuRenderEntry<T>[] = [];
+  let i = 0;
+  while (i < items.length) {
+    const current = items[i];
+    if (current.collapsibleGroup) {
+      const { id, label } = current.collapsibleGroup;
+      const run: Array<{ item: T; index: number }> = [];
+      let j = i;
+      while (j < items.length && items[j].collapsibleGroup?.id === id) {
+        run.push({ item: items[j], index: j });
+        j += 1;
+      }
+      if (run.length >= 2) {
+        entries.push({
+          kind: "group",
+          id,
+          label,
+          items: run,
+          separated: Boolean(current.separatorBefore),
+        });
+        i = j;
+        continue;
+      }
+    }
+    const prev = i > 0 ? items[i - 1] : undefined;
+    entries.push({
+      kind: "item",
+      item: current,
+      index: i,
+      separated: Boolean(current.separatorBefore) || (Boolean(prev) && Boolean(current.danger) !== Boolean(prev?.danger)),
+    });
+    i += 1;
+  }
+  return entries;
+}
 
 const VIEWPORT_MARGIN = 6;
 
@@ -40,8 +86,19 @@ export function ContextMenu({ x, y, label, items, returnFocusTo, onRestoreFocus,
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const [position, setPosition] = useState({ left: x, top: y, ready: false });
+  const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(() => new Set());
+  const entries = useMemo(() => groupMenuItems(items), [items]);
 
-  // Measure once rendered, then flip or shift so the whole menu fits in the window.
+  function toggleGroup(groupId: string) {
+    setExpandedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(groupId)) next.delete(groupId);
+      else next.add(groupId);
+      return next;
+    });
+  }
+
+  // Measure once rendered and whenever a collapsible group opens/closes so the menu stays in the window.
   useLayoutEffect(() => {
     const menu = menuRef.current;
     if (!menu) return;
@@ -51,7 +108,7 @@ export function ContextMenu({ x, y, label, items, returnFocusTo, onRestoreFocus,
     const left = x > maxLeft ? Math.max(VIEWPORT_MARGIN, x - width) : x;
     const top = y > maxTop ? Math.max(VIEWPORT_MARGIN, Math.min(y - height, maxTop)) : y;
     setPosition({ left, top, ready: true });
-  }, [x, y]);
+  }, [x, y, expandedGroups]);
 
   // A right-click elsewhere closes this menu on mousedown, before its contextmenu event can open the next one.
   useEffect(() => {
@@ -101,7 +158,54 @@ export function ContextMenu({ x, y, label, items, returnFocusTo, onRestoreFocus,
     }
   }
 
-  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) { navigateMenu(event, closeAndRestoreFocus); }
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const target = event.target as HTMLElement | null;
+    if (event.key === "ArrowRight") {
+      const toggle = target?.closest<HTMLButtonElement>("button.actionMenuGroupToggle");
+      const groupId = toggle?.dataset.groupId;
+      if (toggle && groupId && !expandedGroups.has(groupId)) {
+        event.preventDefault();
+        toggleGroup(groupId);
+        requestAnimationFrame(() => {
+          menuRef.current?.querySelector<HTMLButtonElement>(`.actionMenuSubgroup[data-group-id="${groupId}"] button:not(:disabled)`)?.focus();
+        });
+        return;
+      }
+    }
+    if (event.key === "ArrowLeft") {
+      const toggle = target?.closest<HTMLButtonElement>("button.actionMenuGroupToggle");
+      const subgroup = target?.closest<HTMLElement>(".actionMenuSubgroup");
+      const groupId = toggle?.dataset.groupId ?? subgroup?.dataset.groupId;
+      if (groupId && expandedGroups.has(groupId)) {
+        event.preventDefault();
+        toggleGroup(groupId);
+        menuRef.current?.querySelector<HTMLButtonElement>(`button.actionMenuGroupToggle[data-group-id="${groupId}"]`)?.focus();
+        return;
+      }
+    }
+    navigateMenu(event, closeAndRestoreFocus);
+  }
+
+  function renderItemButton(item: ContextMenuItem, index: number) {
+    return (
+      <button
+        type="button"
+        role="menuitem"
+        className={item.danger ? "danger" : undefined}
+        disabled={item.disabled && !explainUnavailable}
+        aria-disabled={item.disabled && explainUnavailable || undefined}
+        aria-describedby={item.disabled && explainUnavailable && item.title ? `${reasonId}-${index}` : undefined}
+        title={item.title}
+        onClick={() => { if (item.disabled) return; closeAndRestoreFocus(); item.onSelect(); }}
+      >
+        <span className="contextMenuIcon" aria-hidden="true">{item.icon}</span>
+        <span>
+          {item.label}
+          {item.disabled && explainUnavailable && item.title && <small className="actionMenuUnavailableReason" id={`${reasonId}-${index}`}>{item.title}</small>}
+        </span>
+      </button>
+    );
+  }
 
   return createPortal(
     <div
@@ -113,25 +217,46 @@ export function ContextMenu({ x, y, label, items, returnFocusTo, onRestoreFocus,
       onKeyDown={onKeyDown}
       onContextMenu={(event) => event.preventDefault()}
     >
-      {items.map((item, index) => <div className={item.separatorBefore || (index > 0 && Boolean(item.danger) !== Boolean(items[index - 1].danger)) ? "actionMenuGroup separated" : "actionMenuGroup"} key={item.id} role="none">
-        {item.groupLabel && <div className="actionMenuSectionLabel" role="presentation">{item.groupLabel}</div>}
-        <button
-          type="button"
-          role="menuitem"
-          className={item.danger ? "danger" : undefined}
-          disabled={item.disabled && !explainUnavailable}
-          aria-disabled={item.disabled && explainUnavailable || undefined}
-          aria-describedby={item.disabled && explainUnavailable && item.title ? `${reasonId}-${index}` : undefined}
-          title={item.title}
-          onClick={() => { if (item.disabled) return; closeAndRestoreFocus(); item.onSelect(); }}
-        >
-          <span className="contextMenuIcon" aria-hidden="true">{item.icon}</span>
-          <span>
-            {item.label}
-            {item.disabled && explainUnavailable && item.title && <small className="actionMenuUnavailableReason" id={`${reasonId}-${index}`}>{item.title}</small>}
-          </span>
-        </button>
-      </div>)}
+      {entries.map((entry) => {
+        if (entry.kind === "item") {
+          return (
+            <div className={entry.separated ? "actionMenuGroup separated" : "actionMenuGroup"} key={entry.item.id} role="none">
+              {entry.item.groupLabel && <div className="actionMenuSectionLabel" role="presentation">{entry.item.groupLabel}</div>}
+              {renderItemButton(entry.item, entry.index)}
+            </div>
+          );
+        }
+        const expanded = expandedGroups.has(entry.id);
+        return (
+          <div className={entry.separated ? "actionMenuGroup separated" : "actionMenuGroup"} key={`group-${entry.id}`} role="none">
+            <button
+              type="button"
+              role="menuitem"
+              className={`actionMenuGroupToggle${expanded ? " expanded" : ""}`}
+              data-group-id={entry.id}
+              aria-expanded={expanded}
+              onClick={() => toggleGroup(entry.id)}
+            >
+              <span className="contextMenuIcon" aria-hidden="true" />
+              <span className="actionMenuGroupToggleLabel">{entry.label}</span>
+              <span className="actionMenuGroupChevron" aria-hidden="true"><Icon name="chevronRight" /></span>
+            </button>
+            {expanded && (
+              <div className="actionMenuSubgroup" data-group-id={entry.id} role="group" aria-label={entry.label}>
+                {entry.items.map(({ item, index }, subIndex) => (
+                  <div
+                    className={subIndex > 0 && Boolean(item.danger) !== Boolean(entry.items[subIndex - 1].item.danger) ? "actionMenuGroup separated" : "actionMenuGroup"}
+                    key={item.id}
+                    role="none"
+                  >
+                    {renderItemButton(item, index)}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
     </div>,
     document.body,
   );

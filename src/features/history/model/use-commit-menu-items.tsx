@@ -64,12 +64,16 @@ function actionLabel(action: CommitActionId, context: CommitActionContext, t: Tr
   }
 }
 
-const ORDERED_GROUPS: ReadonlyArray<{ label: MessageKey; actions: readonly CommitActionId[] }> = [
-  { label: "hv.groupInspect", actions: ["copySha", "compareWithHead", "compareWithWorkingTree"] },
-  { label: "hv.groupApply", actions: ["cherryPick", "revert", "merge"] },
-  { label: "hv.groupBranch", actions: ["checkout", "createBranch", "createTag", "createWorktree"] },
-  { label: "hv.groupNavigate", actions: ["createPatch", "goToParent", "goToChild"] },
-  { label: "hv.groupRewrite", actions: ["interactiveRebaseFromHere", "rewordCommit", "editCommit", "squashCommit", "fixupCommit", "dropCommit", "undoLastCommit", "reset"] },
+const ORDERED_GROUPS: ReadonlyArray<{
+  id: string;
+  label?: MessageKey;
+  collapsible?: boolean;
+  actions: readonly CommitActionId[];
+}> = [
+  { id: "inspect", actions: ["copySha", "compareWithHead", "compareWithWorkingTree"] },
+  { id: "core", actions: ["cherryPick", "revert", "merge", "checkout", "createBranch"] },
+  { id: "more", label: "hv.groupMore", collapsible: true, actions: ["createTag", "createWorktree", "createPatch", "goToParent", "goToChild"] },
+  { id: "rewrite", label: "hv.groupRewrite", collapsible: true, actions: ["interactiveRebaseFromHere", "rewordCommit", "editCommit", "squashCommit", "fixupCommit", "dropCommit", "undoLastCommit", "reset"] },
 ];
 
 /**
@@ -117,8 +121,8 @@ export function buildCommitMenuItems(
         disabled,
         title: reason,
         danger: action === "reset" || action === "dropCommit",
-        separatorBefore: isFirstInGroup && items.length > 0,
-        groupLabel: isFirstInGroup ? t(group.label) : undefined,
+        separatorBefore: isFirstInGroup && items.length > 0 && !(group.collapsible && items[items.length - 1]?.collapsibleGroup),
+        collapsibleGroup: group.collapsible && group.label ? { id: group.id, label: t(group.label) } : undefined,
         onSelect: () => dispatch(createCommitActionIntent(action, context)),
       });
       isFirstInGroup = false;
