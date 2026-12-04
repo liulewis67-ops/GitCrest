@@ -196,12 +196,12 @@ impl GitReadPort for GitCommandService {
         history::read_head_ref(&self.git_program, repository_path).await
     }
 
-    async fn read_commit_parent_count(
+    async fn read_commit_parents(
         &self,
         repository_path: &Path,
         target_oid: &str,
-    ) -> Result<u32, WorkflowError> {
-        history::read_commit_parent_count(&self.git_program, repository_path, target_oid).await
+    ) -> Result<Vec<crate::domain::workflow::WorkflowParentCommit>, WorkflowError> {
+        history::read_commit_parents(&self.git_program, repository_path, target_oid).await
     }
 
     async fn read_worktree_state(
@@ -1372,12 +1372,14 @@ impl GitCommandService {
             && read("onto").await? == target)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn execute_workflow(
         &self,
         repository_path: &Path,
         action: crate::domain::workflow::WorkflowAction,
         target_oid: &str,
         no_fast_forward: bool,
+        mainline: Option<u32>,
         dirty: bool,
         task: TaskContext,
     ) -> Result<(), TaskFailure> {
@@ -1387,14 +1389,24 @@ impl GitCommandService {
                     .local_first_merge(repository_path, target_oid, no_fast_forward, dirty, task)
                     .await;
             }
-            crate::domain::workflow::WorkflowAction::CherryPick => (
-                vec!["cherry-pick".into(), "--no-edit".into(), target_oid.into()],
-                "Cherry-pick commit",
-            ),
-            crate::domain::workflow::WorkflowAction::Revert => (
-                vec!["revert".into(), "--no-edit".into(), target_oid.into()],
-                "Revert commit",
-            ),
+            crate::domain::workflow::WorkflowAction::CherryPick => {
+                let mut args: Vec<OsString> = vec!["cherry-pick".into(), "--no-edit".into()];
+                if let Some(parent) = mainline {
+                    args.push("-m".into());
+                    args.push(parent.to_string().into());
+                }
+                args.push(target_oid.into());
+                (args, "Cherry-pick commit")
+            }
+            crate::domain::workflow::WorkflowAction::Revert => {
+                let mut args: Vec<OsString> = vec!["revert".into(), "--no-edit".into()];
+                if let Some(parent) = mainline {
+                    args.push("-m".into());
+                    args.push(parent.to_string().into());
+                }
+                args.push(target_oid.into());
+                (args, "Revert commit")
+            }
         };
         let result = run_command(
             &self.git_program,
@@ -4769,6 +4781,7 @@ mod tests {
                             crate::domain::workflow::WorkflowAction::Merge,
                             &target_oid,
                             false,
+                            None,
                             true,
                             context,
                         )

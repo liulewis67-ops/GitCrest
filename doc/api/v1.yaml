@@ -6404,10 +6404,17 @@ components:
           required: [kind]
           properties:
             kind: { type: string, enum: [unborn] }
+    WorkflowParentCommit:
+      type: object
+      additionalProperties: false
+      required: [oid, subject]
+      properties:
+        oid: { type: string, minLength: 40, maxLength: 64, pattern: "^[0-9a-fA-F]+$" }
+        subject: { type: string, maxLength: 4096 }
     WorkflowPreflight:
       type: object
       additionalProperties: false
-      required: [repoId, action, headOid, headIdentity, currentBranch, targetOid, targetSubject, targetParentCount, requiresMainline, operationInProgress, isClean, dirtyPaths, omittedDirtyPathCount, conflictedPaths, omittedConflictedPathCount, canStart, mergeKind, incomingCommitCount]
+      required: [repoId, action, headOid, headIdentity, currentBranch, targetOid, targetSubject, targetParents, targetParentCount, requiresMainline, operationInProgress, isClean, dirtyPaths, omittedDirtyPathCount, conflictedPaths, omittedConflictedPathCount, canStart, mergeKind, incomingCommitCount]
       properties:
         repoId: { $ref: "#/components/schemas/RepoId" }
         action: { type: string, enum: [merge, cherryPick, revert] }
@@ -6416,6 +6423,7 @@ components:
         currentBranch: { type: [string, "null"], maxLength: 1024 }
         targetOid: { type: string, minLength: 40, maxLength: 64 }
         targetSubject: { type: string, maxLength: 4096 }
+        targetParents: { type: array, items: { $ref: "#/components/schemas/WorkflowParentCommit" } }
         targetParentCount: { type: integer, minimum: 0 }
         requiresMainline: { type: boolean }
         operationInProgress: { type: [string, "null"], enum: [merge, cherryPick, revert, rebase, null] }
@@ -6567,6 +6575,7 @@ components:
         expectedHeadOid: { type: string, minLength: 40, maxLength: 64, pattern: "^[0-9a-fA-F]+$" }
         expectedHeadIdentity: { $ref: "#/components/schemas/WorkflowHeadIdentity" }
         noFastForward: { type: boolean, description: Merge only. Always create a merge commit even when a fast-forward is possible; defaults to false. }
+        mainline: { type: integer, minimum: 1, description: Cherry-pick or revert of a merge commit only. 1-based mainline parent index. }
     WorkflowAdoption:
       type: object
       additionalProperties: false

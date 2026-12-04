@@ -56,11 +56,11 @@ pub(crate) trait GitReadPort: Send + Sync {
 
     async fn read_head_ref(&self, repository_path: &Path) -> Result<Option<String>, WorkflowError>;
 
-    async fn read_commit_parent_count(
+    async fn read_commit_parents(
         &self,
         repository_path: &Path,
         target_oid: &str,
-    ) -> Result<u32, WorkflowError>;
+    ) -> Result<Vec<crate::domain::workflow::WorkflowParentCommit>, WorkflowError>;
 
     async fn read_worktree_state(
         &self,

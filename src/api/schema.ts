@@ -3547,6 +3547,10 @@ export interface components {
             /** @enum {string} */
             kind: "unborn";
         };
+        WorkflowParentCommit: {
+            oid: string;
+            subject: string;
+        };
         WorkflowPreflight: {
             repoId: components["schemas"]["RepoId"];
             /** @enum {string} */
@@ -3556,6 +3560,7 @@ export interface components {
             currentBranch: string | null;
             targetOid: string;
             targetSubject: string;
+            targetParents: components["schemas"]["WorkflowParentCommit"][];
             targetParentCount: number;
             requiresMainline: boolean;
             /** @enum {string|null} */
@@ -3686,6 +3691,8 @@ export interface components {
             expectedHeadIdentity?: components["schemas"]["WorkflowHeadIdentity"];
             /** @description Merge only. Always create a merge commit even when a fast-forward is possible; defaults to false. */
             noFastForward?: boolean;
+            /** @description Cherry-pick or revert of a merge commit only. 1-based mainline parent index. */
+            mainline?: number;
         };
         WorkflowAdoption: {
             adopted: boolean;

@@ -11792,7 +11792,7 @@ async fn history_commit_actions_enforce_branch_identity_merge_commit_guard_and_e
         serde_json::json!({ "kind": "branch", "fullRef": "refs/heads/dev" })
     );
 
-    // BE-12: Merge commit is blocked in P0 for both revert and cherry-pick.
+    // BE-12 & BE-13: Merge commit reports ordered parents, requires valid 1-based mainline, and executes with -m.
     for action in ["revert", "cherryPick"] {
         let preview = json_body(
             app.clone()
@@ -11802,9 +11802,13 @@ async fn history_commit_actions_enforce_branch_identity_merge_commit_guard_and_e
         )
         .await;
         assert_eq!(preview["targetParentCount"], 2);
+        assert_eq!(preview["targetParents"].as_array().unwrap().len(), 2);
+        assert_eq!(preview["targetParents"][0]["subject"], "merge side b");
+        assert_eq!(preview["targetParents"][1]["subject"], "merge side a");
         assert_eq!(preview["requiresMainline"], true);
-        assert_eq!(preview["canStart"], false);
+        assert_eq!(preview["canStart"], true);
 
+        // Missing mainline -> 400 Bad Request
         let rejected = app
             .clone()
             .oneshot(start_with_identity(
@@ -11815,8 +11819,121 @@ async fn history_commit_actions_enforce_branch_identity_merge_commit_guard_and_e
             ))
             .await
             .unwrap();
-        assert_eq!(rejected.status(), StatusCode::CONFLICT);
+        assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
+
+        // Out-of-range mainline (0 and 3) -> 400 Bad Request
+        for invalid_mainline in [0u32, 3u32] {
+            let resp = app
+                .clone()
+                .oneshot(json_request(
+                    Method::POST,
+                    &format!("/api/v1/repositories/{repo_id}/workflows"),
+                    &serde_json::json!({
+                        "action": action,
+                        "targetOid": merge_commit_oid,
+                        "expectedHeadOid": preview["headOid"],
+                        "expectedHeadIdentity": { "kind": "branch", "fullRef": "refs/heads/dev" },
+                        "mainline": invalid_mainline,
+                    })
+                    .to_string(),
+                ))
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+        }
     }
+
+    // Mainline on a non-merge commit or merge action -> 400 Bad Request
+    let normal_head = git(&["rev-parse", "HEAD"]);
+    let normal_with_mainline = app
+        .clone()
+        .oneshot(json_request(
+            Method::POST,
+            &format!("/api/v1/repositories/{repo_id}/workflows"),
+            &serde_json::json!({
+                "action": "cherryPick",
+                "targetOid": feature_oid,
+                "expectedHeadOid": normal_head,
+                "expectedHeadIdentity": { "kind": "branch", "fullRef": "refs/heads/dev" },
+                "mainline": 1,
+            })
+            .to_string(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(normal_with_mainline.status(), StatusCode::BAD_REQUEST);
+
+    let merge_with_mainline = app
+        .clone()
+        .oneshot(json_request(
+            Method::POST,
+            &format!("/api/v1/repositories/{repo_id}/workflows"),
+            &serde_json::json!({
+                "action": "merge",
+                "targetOid": feature_oid,
+                "expectedHeadOid": normal_head,
+                "expectedHeadIdentity": { "kind": "branch", "fullRef": "refs/heads/dev" },
+                "mainline": 1,
+            })
+            .to_string(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(merge_with_mainline.status(), StatusCode::BAD_REQUEST);
+
+    // Cherry-pick merge commit with mainline=1 extracts changes from parent 2 (merge_a.txt), then revert it!
+    let cp_merge_resp = app
+        .clone()
+        .oneshot(json_request(
+            Method::POST,
+            &format!("/api/v1/repositories/{repo_id}/workflows"),
+            &serde_json::json!({
+                "action": "cherryPick",
+                "targetOid": merge_commit_oid,
+                "expectedHeadOid": normal_head,
+                "expectedHeadIdentity": { "kind": "branch", "fullRef": "refs/heads/dev" },
+                "mainline": 1,
+            })
+            .to_string(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(cp_merge_resp.status(), StatusCode::ACCEPTED);
+    let cp_merge_id = json_body(cp_merge_resp).await["taskId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let cp_merge_done = wait_for_task(&app, &cp_merge_id).await;
+    assert_eq!(cp_merge_done["status"], "succeeded");
+    assert!(root.join("merge_a.txt").exists());
+    assert!(!root.join("merge_b.txt").exists());
+
+    // Revert the merge commit with mainline=1 removes merge_a.txt again.
+    let head_after_cp_merge = git(&["rev-parse", "HEAD"]);
+    let rev_merge_resp = app
+        .clone()
+        .oneshot(json_request(
+            Method::POST,
+            &format!("/api/v1/repositories/{repo_id}/workflows"),
+            &serde_json::json!({
+                "action": "revert",
+                "targetOid": merge_commit_oid,
+                "expectedHeadOid": head_after_cp_merge,
+                "expectedHeadIdentity": { "kind": "branch", "fullRef": "refs/heads/dev" },
+                "mainline": 1,
+            })
+            .to_string(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(rev_merge_resp.status(), StatusCode::ACCEPTED);
+    let rev_merge_id = json_body(rev_merge_resp).await["taskId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let rev_merge_done = wait_for_task(&app, &rev_merge_id).await;
+    assert_eq!(rev_merge_done["status"], "succeeded");
+    assert!(!root.join("merge_a.txt").exists());
 
     // BE-01: Revert an old ancestor on the current branch (dev).
     let revert_preview = json_body(

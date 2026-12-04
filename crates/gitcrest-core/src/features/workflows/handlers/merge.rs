@@ -66,7 +66,15 @@ pub(in crate::features::workflows) async fn start_repository_workflow(
             "noFastForward only applies to merge.",
         ));
     }
+    if request.mainline.is_some() && action == WorkflowAction::Merge {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            ApiErrorCode::RequestInvalid,
+            "mainline only applies to cherryPick and revert.",
+        ));
+    }
     let no_fast_forward = request.no_fast_forward;
+    let mainline = request.mainline;
     let expected_head_identity = request
         .expected_head_identity
         .map(WorkflowHeadIdentity::from);
@@ -97,10 +105,20 @@ pub(in crate::features::workflows) async fn start_repository_workflow(
         ));
     }
     if preview.requires_mainline {
+        let valid =
+            mainline.is_some_and(|parent| (1..=preview.target_parent_count).contains(&parent));
+        if !valid {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                ApiErrorCode::RequestInvalid,
+                "Merge commits require a valid 1-based mainline parent number.",
+            ));
+        }
+    } else if mainline.is_some() {
         return Err(ApiError::new(
-            StatusCode::CONFLICT,
-            ApiErrorCode::WorkflowRequiresClean,
-            "Merge commits require choosing a mainline parent, which is not yet supported.",
+            StatusCode::BAD_REQUEST,
+            ApiErrorCode::RequestInvalid,
+            "mainline only applies to merge commits with multiple parents.",
         ));
     }
     if !preview.can_start {
@@ -143,12 +161,17 @@ pub(in crate::features::workflows) async fn start_repository_workflow(
                         "Workflow preconditions could not be rechecked. Refresh repository state.".into(),
                     )
                 })?;
+                let mainline_valid = if current.requires_mainline {
+                    mainline.is_some_and(|parent| (1..=current.target_parent_count).contains(&parent))
+                } else {
+                    mainline.is_none()
+                };
                 if current.head_oid.as_deref() != Some(expected_head_oid.as_str())
                     || current.target_oid != target_oid
                     || expected_head_identity
                         .as_ref()
                         .is_some_and(|expected| expected != &current.head_identity)
-                    || current.requires_mainline
+                    || !mainline_valid
                     || !current.can_start
                 {
                     return Err(TaskFailure::Failed(
@@ -157,7 +180,15 @@ pub(in crate::features::workflows) async fn start_repository_workflow(
                 }
                 let task_context = context.clone();
                 let result = command
-                    .execute_workflow(&path, action, &target_oid, no_fast_forward, !current.is_clean, context)
+                    .execute_workflow(
+                        &path,
+                        action,
+                        &target_oid,
+                        no_fast_forward,
+                        mainline,
+                        !current.is_clean,
+                        context,
+                    )
                     .await;
                 if result.is_ok() && repositories.refresh_metadata(&task_repo_id).await.is_err() {
                     task_context

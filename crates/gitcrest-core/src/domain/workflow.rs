@@ -136,3 +136,9 @@ pub enum WorkflowHeadIdentity {
     Detached,
     Unborn,
 }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkflowParentCommit {
+    pub oid: String,
+    pub subject: String,
+}

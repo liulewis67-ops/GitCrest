@@ -57,6 +57,9 @@ pub(in crate::features::workflows) struct WorkflowRequest {
     /// Merge only: always create a merge commit, even when a fast-forward is possible.
     #[serde(default)]
     pub(in crate::features::workflows) no_fast_forward: bool,
+    /// Cherry-pick / revert of a merge commit only: 1-based mainline parent index.
+    #[serde(default)]
+    pub(in crate::features::workflows) mainline: Option<u32>,
 }
 
 #[derive(Deserialize)]

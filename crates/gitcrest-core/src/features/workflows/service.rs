@@ -3,7 +3,7 @@ use std::path::Path;
 use crate::{
     domain::{
         error::WorkflowError,
-        workflow::{WorkflowAction, WorkflowHeadIdentity, WorkflowOperation},
+        workflow::{WorkflowAction, WorkflowHeadIdentity, WorkflowOperation, WorkflowParentCommit},
     },
     ports::git::GitReadPort,
 };
@@ -17,6 +17,7 @@ pub struct WorkflowPreflight {
     pub current_branch: Option<String>,
     pub target_oid: String,
     pub target_subject: String,
+    pub target_parents: Vec<WorkflowParentCommit>,
     pub target_parent_count: u32,
     pub requires_mainline: bool,
     pub operation_in_progress: Option<WorkflowOperation>,
@@ -64,9 +65,10 @@ pub async fn read_preflight<G: GitReadPort>(
     let target_subject = git
         .read_commit_subject(repository_path, &target_oid)
         .await?;
-    let target_parent_count = git
-        .read_commit_parent_count(repository_path, &target_oid)
+    let target_parents = git
+        .read_commit_parents(repository_path, &target_oid)
         .await?;
+    let target_parent_count = u32::try_from(target_parents.len()).unwrap_or(u32::MAX);
     let head_oid = git.read_head_oid(repository_path).await?;
     let head_ref = git.read_head_ref(repository_path).await?;
     let current_branch = if head_oid.is_some() {
@@ -97,8 +99,7 @@ pub async fn read_preflight<G: GitReadPort>(
         && operation_in_progress.is_none()
         && state.conflicted_paths.is_empty()
         && (is_clean || action == WorkflowAction::Merge)
-        && !already_merged
-        && !requires_mainline;
+        && !already_merged;
     Ok(WorkflowPreflight {
         repo_id,
         action,
@@ -107,6 +108,7 @@ pub async fn read_preflight<G: GitReadPort>(
         current_branch,
         target_oid,
         target_subject,
+        target_parents,
         target_parent_count,
         requires_mainline,
         operation_in_progress,

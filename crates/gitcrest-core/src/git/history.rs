@@ -230,11 +230,11 @@ pub(crate) async fn read_head_ref(
     .map(|reference| reference.map(str::to_owned))
 }
 
-pub(crate) async fn read_commit_parent_count(
+pub(crate) async fn read_commit_parents(
     git_program: &str,
     repository_path: &Path,
     target_oid: &str,
-) -> Result<u32, WorkflowError> {
+) -> Result<Vec<crate::domain::workflow::WorkflowParentCommit>, WorkflowError> {
     let output = run_git(
         git_program,
         repository_path,
@@ -246,7 +246,33 @@ pub(crate) async fn read_commit_parent_count(
         ],
     )
     .await?;
-    let parents = text(&output)?;
-    let count = parents.split_ascii_whitespace().count();
-    Ok(u32::try_from(count).unwrap_or(u32::MAX))
+    let parent_oids: Vec<String> = text(&output)?
+        .split_ascii_whitespace()
+        .map(str::to_owned)
+        .collect();
+    if parent_oids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut args = Vec::with_capacity(parent_oids.len() + 3);
+    args.push("show".into());
+    args.push("--no-patch".into());
+    args.push("--format=%H%x1f%s".into());
+    for oid in &parent_oids {
+        args.push(oid.clone().into());
+    }
+    let subjects_output = run_git(git_program, repository_path, &args).await?;
+    let subjects_text = text(&subjects_output)?;
+    let mut subjects_by_oid = std::collections::HashMap::with_capacity(parent_oids.len());
+    for line in subjects_text.lines() {
+        if let Some((oid, subject)) = line.split_once('\x1f') {
+            subjects_by_oid.insert(oid.to_owned(), subject.to_owned());
+        }
+    }
+    Ok(parent_oids
+        .into_iter()
+        .map(|oid| {
+            let subject = subjects_by_oid.remove(&oid).unwrap_or_default();
+            crate::domain::workflow::WorkflowParentCommit { oid, subject }
+        })
+        .collect())
 }
