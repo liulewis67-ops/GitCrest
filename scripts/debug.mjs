@@ -41,10 +41,11 @@ if (!skipCoreBuild) {
 }
 if (!existsSync(coreExecutable)) fail(`No core binary at ${coreExecutable}. Run without --skip-core-build.`);
 
+const databaseDirectory = join(tmpdir(), "gitcrest-debug");
+await mkdir(databaseDirectory, { recursive: true });
+const databasePath = process.env.GITCREST_DATABASE_PATH ?? join(databaseDirectory, "gitcrest.sqlite");
+
 if (coreOnly) {
-  const databaseDirectory = join(tmpdir(), "gitcrest-debug");
-  await mkdir(databaseDirectory, { recursive: true });
-  const databasePath = process.env.GITCREST_DATABASE_PATH ?? join(databaseDirectory, "gitcrest.sqlite");
   const token = "debug-token";
   log([
     "Starting gitcrest-core alone. Press Ctrl+C to stop.",
@@ -72,6 +73,7 @@ log([
   "Starting GitCrest with debuggers enabled. Press Ctrl+C to stop.",
   `  Main process   Node inspector on 127.0.0.1:${MAIN_INSPECT_PORT}${breakOnStart ? " (paused on first line)" : ""}`,
   `  Renderer       DevTools targets at http://localhost:${RENDERER_DEBUG_PORT}`,
+  `  Database       ${databasePath}`,
   "  Core           output is prefixed with [gitcrest-core]; Rust changes need a restart",
   "  Attach         VS Code: Run and Debug > \"Attach: Electron main + renderer\"",
 ].join("\n"));
@@ -82,7 +84,10 @@ const code = await run(process.execPath, [
   "--sourcemap",
   `--${breakOnStart ? "inspectBrk" : "inspect"}=${MAIN_INSPECT_PORT}`,
   `--remoteDebuggingPort=${RENDERER_DEBUG_PORT}`,
-], debugEnv);
+], {
+  ...debugEnv,
+  GITCREST_DATABASE_PATH: databasePath,
+});
 process.exit(code);
 
 function run(command, commandArgs, env, stdio = "inherit") {
