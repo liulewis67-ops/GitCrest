@@ -76,6 +76,7 @@ export default defineConfig({
   },
   server: { host: '127.0.0.1', port: 4173, strictPort: true },
   preview: { host: '127.0.0.1', port: 4173, strictPort: true },
+  worker: { format: 'es' },
   build: { outDir: 'dist', emptyOutDir: true, target: 'esnext', rollupOptions: { input: { main: path.join(root, 'index.html'), demo: path.join(root, 'demo.html') } } },
   plugins: [react(), tailwindcss(), {
     name: 'gitcrest-website-releases',

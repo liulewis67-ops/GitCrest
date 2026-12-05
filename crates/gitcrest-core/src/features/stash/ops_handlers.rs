@@ -361,10 +361,9 @@ fn validate_stash_paths(raw_paths: Vec<String>) -> Result<Vec<String>, ApiError>
             ));
         }
         let path = trimmed.replace('\\', "/");
-        if path
-            .split('/')
-            .any(|segment| segment.is_empty() || segment == "." || segment == ".." || segment == ".git")
-        {
+        if path.split('/').any(|segment| {
+            segment.is_empty() || segment == "." || segment == ".." || segment == ".git"
+        }) {
             return Err(ApiError::new(
                 StatusCode::BAD_REQUEST,
                 ApiErrorCode::RequestInvalid,

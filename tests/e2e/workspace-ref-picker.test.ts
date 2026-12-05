@@ -53,6 +53,7 @@ it("manages selected branches and worktrees from anchored pickers without batch 
     expect(Math.abs(panel.y - anchor.y - anchor.height - 5)).toBeLessThan(2);
     const screenshots = join(tmpdir(), "gitcrest-ref-picker-preview");
     await mkdir(screenshots, { recursive: true });
+    await picker.getByRole("button", { name: "Select", exact: true }).click();
     await picker.getByRole("checkbox", { name: "Select alpha", exact: true }).waitFor();
     await window.screenshot({ path: join(screenshots, "branches.png") });
     await picker.getByRole("checkbox", { name: "Select alpha", exact: true }).check();
@@ -80,6 +81,7 @@ it("manages selected branches and worktrees from anchored pickers without batch 
     const worktrees = window.locator(".worktreeSwitcherMenu");
     expect(await worktrees.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     expect(await worktrees.evaluate(node => [...node.querySelectorAll(".worktreeSwitcherBranch, .worktreePickerRow > .iconButton")].every(item => item.getBoundingClientRect().right <= node.getBoundingClientRect().right))).toBe(true);
+    await worktrees.getByRole("button", { name: "Select", exact: true }).click();
     await worktrees.getByRole("checkbox", { name: "Select review-tree", exact: true }).check();
     await worktrees.getByRole("checkbox", { name: "Select release-tree", exact: true }).check();
     await window.screenshot({ path: join(screenshots, "worktrees.png") });
