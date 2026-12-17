@@ -79,13 +79,7 @@ pub(in crate::features::workflows) async fn adopt_repository_workflow(
     );
     let task = state
         .tasks
-        .submit(
-            Some(repo_id),
-            None,
-            target.resource_key,
-            task_operation,
-            move |_context| async move { Err(TaskFailure::WaitingForInput(message)) },
-        )
+        .register_waiting_conflict(repo_id, None, task_operation.into(), message)
         .await
         .map_err(ApiError::task_submit)?;
     Ok(Json(WorkflowAdoptionDto {

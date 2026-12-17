@@ -2,7 +2,12 @@ name: CI
 
 on:
   push:
+    tags-ignore: ['v*']
   pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   check:
@@ -93,34 +98,34 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          if [[ -z "$CSC_LINK" ]]; then
+          if [[ -z "$CSC_LINK" || -z "$APPLE_ID" || -z "$APPLE_APP_SPECIFIC_PASSWORD" || -z "$APPLE_TEAM_ID" ]]; then
             unset CSC_LINK CSC_KEY_PASSWORD
           fi
-          pnpm electron:package
+          pnpm electron:package:macos-release
         env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITCREST_RELEASE_PLATFORM: darwin
           CSC_LINK: ${{ secrets.MACOS_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.MACOS_CSC_KEY_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          EXPECT_SIGNED_PACKAGE: ${{ secrets.MACOS_CSC_LINK != '' }}
 
-      - name: Verify macOS app signature when a certificate is configured
+      - name: Verify macOS app signature
         if: runner.os == 'macOS'
         shell: bash
         env:
-          EXPECT_SIGNED_PACKAGE: ${{ secrets.MACOS_CSC_LINK != '' }}
+          MACOS_NOTARIZED: ${{ secrets.MACOS_CSC_LINK != '' && secrets.APPLE_ID != '' && secrets.APPLE_APP_SPECIFIC_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
         run: |
-          if [[ "$EXPECT_SIGNED_PACKAGE" != "true" ]]; then
-            echo 'No macOS signing certificate secret is configured; this is an unsigned smoke build.'
-            exit 0
-          fi
           app_bundle=$(find dist -maxdepth 3 -path '*/GitCrest.app' -print -quit)
           if [[ -z "$app_bundle" ]]; then
             echo 'The packaged GitCrest.app was not generated.' >&2
             exit 1
           fi
           codesign --verify --deep --strict "$app_bundle"
+          if [[ "$MACOS_NOTARIZED" == 'true' ]]; then
+            spctl --assess --type execute --verbose "$app_bundle"
+          fi
 
       - name: Package Linux app
         if: runner.os == 'Linux'

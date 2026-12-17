@@ -110,14 +110,14 @@ it("opens seeded review data with history, changes and a commit composer", async
       await window.keyboard.press("Escape");
       expect(await filterToggle.evaluate((node) => node === document.activeElement)).toBe(true);
       if (width === 960) {
-        for (const [trigger, panel, list, row] of [
-          [".branchSelector:not(.worktreeSelector)", ".anchoredBranchPicker", ".branchSwitchChoices", ".branchPickerRow"],
-          [".worktreeSelector", ".worktreeSwitcherMenu", ".worktreeSwitcherList", ".worktreePickerRow"],
+        for (const [trigger, panel, list, row, headerBar] of [
+          [".branchSelector:not(.worktreeSelector)", ".anchoredBranchPicker", ".branchSwitchChoices", ".branchPickerRow", ".refPickerSelectionBar"],
+          [".worktreeSelector", ".worktreeSwitcherMenu", ".worktreeSwitcherList", ".worktreePickerRow", ".refPickerHeader"],
         ]) {
           await window.locator(`.workspaceToolbar ${trigger}`).click();
           const dropdown = window.locator(panel);
           await dropdown.locator(row).last().waitFor();
-          const controls = [dropdown.getByRole("searchbox"), dropdown.locator(".refPickerSelectionBar"), dropdown.locator(".refPickerHint")];
+          const controls = [dropdown.getByRole("searchbox"), dropdown.locator(headerBar), dropdown.locator(".refPickerHint")];
           for (const control of controls) await control.waitFor();
           const before = await Promise.all(controls.map(control => control.boundingBox()));
           const scroll = await dropdown.locator(list).evaluate(node => {

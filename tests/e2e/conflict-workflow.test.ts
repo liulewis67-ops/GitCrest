@@ -66,7 +66,7 @@ it("merges with local changes and automatically keeps the current side of confli
     await window.getByRole("button", { name: "Start merge" }).click();
 
     await expect.poll(() => git(fixture.path, "rev-list", "--parents", "-n", "1", "HEAD").then((line) => line.split(" ").length), { timeout: 15_000 }).toBe(3);
-    await expect.poll(() => git(fixture.path, "status", "--porcelain")).toBe("?? draft.txt");
+    await expect.poll(() => git(fixture.path, "status", "--porcelain"), { timeout: 15_000 }).toBe("?? draft.txt");
     expect(await git(fixture.path, "ls-files", "--unmerged")).toBe("");
     expect(await git(fixture.path, "show", "HEAD:shared.txt")).toBe("from main");
     expect(await readFile(draft, "utf8")).toBe("local draft");
