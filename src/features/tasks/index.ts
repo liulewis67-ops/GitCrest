@@ -10,4 +10,5 @@ export { useBackgroundTaskFeedback } from "./model/use-background-task-feedback"
 export { NotificationSettings } from "./ui/NotificationSettings";
 export { TaskHistorySettings } from "./ui/TaskHistorySettings";
 export { isAuthenticationFailure, supportsWorkflowRecovery } from "./model/task-operations";
-export { failureCodeHint } from "./model/task-presentation";
+export { classifyLogLine, failureCodeHint, formatTaskDuration, isRealisticTimestamp, taskRelativeTime } from "./model/task-presentation";
+export type { LogLineKind } from "./model/task-presentation";

@@ -74,6 +74,35 @@ export function taskOutcome(task: TaskSnapshotResponse): string {
   return t(`tk.outcome.${task.status}`, { operation: taskOperationLabel(task.operation) });
 }
 
+const REALISTIC_EPOCH_MS = 946_684_800_000;
+
+export function isRealisticTimestamp(timestamp: number): boolean {
+  return Number.isFinite(timestamp) && timestamp >= REALISTIC_EPOCH_MS;
+}
+
+export function formatTaskDuration(createdAtMs: number, updatedAtMs: number): string | undefined {
+  if (!isRealisticTimestamp(createdAtMs) || !isRealisticTimestamp(updatedAtMs) || updatedAtMs < createdAtMs) return undefined;
+  const elapsedMs = updatedAtMs - createdAtMs;
+  if (elapsedMs < 1000 || elapsedMs >= 86_400_000) return undefined;
+  if (elapsedMs < 10_000) return `${(elapsedMs / 1000).toFixed(1)}s`;
+  const totalSeconds = Math.round(elapsedMs / 1000);
+  if (totalSeconds < 60) return `${totalSeconds}s`;
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return seconds > 0 ? `${minutes}m ${seconds}s` : `${minutes}m`;
+}
+
+export type LogLineKind = "command" | "error" | "warning" | "remote" | "plain";
+
+export function classifyLogLine(line: string): LogLineKind {
+  const trimmed = line.trimStart();
+  if (/^(?:git\s|\$\s)/.test(trimmed)) return "command";
+  if (/^(?:fatal:|error:|! \[|CONFLICT\b|remote:\s*(?:error|fatal):|gpg:.*(?:failed|error)|Git command failed\b|Hook (?:command )?failed\b)/i.test(trimmed)) return "error";
+  if (/^(?:warning:|hint:|remote:\s*warning:)/i.test(trimmed)) return "warning";
+  if (/^remote:/i.test(trimmed)) return "remote";
+  return "plain";
+}
+
 export function taskRelativeTime(timestamp: number, now = Date.now()): string {
   const seconds = Math.round((timestamp - now) / 1000);
   if (Math.abs(seconds) < 60) return t("tk.justNow");

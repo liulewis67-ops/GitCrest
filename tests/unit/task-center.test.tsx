@@ -258,3 +258,52 @@ it("rereads a recovery preview when the dialog reports an error, so Continue mat
   await waitFor(() => expect(preflight).toHaveBeenCalledTimes(2));
   await waitFor(() => expect((screen.getByRole("button", { name: "Continue" }) as HTMLButtonElement).disabled).toBe(true));
 });
+
+it("classifies log lines in the structured console, preserves raw pre text, and confirms copy", () => {
+  const onCopy = vi.fn();
+  const detailedFailure: TaskSnapshotResponse = {
+    ...failedFetch,
+    taskId: "task-console",
+    commandExitCode: 128,
+    diagnosticsTruncated: true,
+    message: "Git command failed with exit code 128",
+    logs: [
+      "git push origin main",
+      "remote: Counting objects: 100% (3/3), done.",
+      "hint: Updates were rejected because the remote contains work that you do not have locally.",
+      "! [rejected] main -> main (fetch first)",
+      "error: failed to push some refs to 'https://example.test/org/repo.git'",
+    ],
+  };
+  const { container } = render(
+    <TaskCenter
+      tasks={[detailedFailure]}
+      error=""
+      actionId=""
+      onClose={vi.fn()}
+      onRefresh={vi.fn()}
+      onCancel={vi.fn()}
+      onCopy={onCopy}
+      onRetryClone={vi.fn()}
+      onConfigureCredentials={vi.fn()}
+      onReviewPush={vi.fn()}
+      onRecoverWorkflow={vi.fn()}
+      onOpenConflictWindow={vi.fn()}
+    />,
+  );
+  expect(container.querySelector(".taskExitCode")?.textContent).toBe("exit 128");
+  expect(screen.getByText("Truncated")).toBeTruthy();
+  const lines = [...container.querySelectorAll(".taskLogLine")];
+  expect(lines.map((line) => line.className)).toEqual([
+    "taskLogLine is-error",
+    "taskLogLine is-command",
+    "taskLogLine is-remote",
+    "taskLogLine is-warning",
+    "taskLogLine is-error",
+    "taskLogLine is-error",
+  ]);
+  expect(container.querySelector(".taskLogs pre")?.textContent).toBe([detailedFailure.message, ...detailedFailure.logs].join("\n"));
+  fireEvent.click(screen.getByRole("button", { name: "Copy log" }));
+  expect(onCopy).toHaveBeenCalledWith(detailedFailure);
+  expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
+});

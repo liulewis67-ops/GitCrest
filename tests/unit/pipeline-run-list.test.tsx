@@ -31,10 +31,10 @@ function api(runs: PipelineRunResponse[] = []) {
 const show = (client: ReturnType<typeof api>, onOpenConflicts = vi.fn()) =>
   render(<PipelineRunList api={client as unknown as GitCrestApiClient} repoId="repo_a" onOpenConflicts={onOpenConflicts} />);
 
-it("loads the repository's runs and shows the chain of targets", async () => {
+it("loads the repository's runs and groups peer targets after a single arrow", async () => {
   show(api([run(), run({ runId: "other", repoId: "repo_b", ruleName: "Elsewhere" })]));
   const row = await screen.findByRole("article", { name: "Promote" });
-  expect(row.querySelector(".pipelineRunRoute")?.textContent).toBe("feature/1 → uat (completed) → dev (merging)");
+  expect(row.querySelector(".pipelineRunRoute")?.textContent).toBe("feature/1 → uat (completed), dev (merging)");
   expect(within(row).getByText("running")).toBeTruthy();
   expect(screen.queryByRole("article", { name: "Elsewhere" })).toBeNull();
 });
@@ -50,7 +50,7 @@ it("follows run updates from events", async () => {
   show(api([run()]));
   await screen.findByRole("article", { name: "Promote" });
   applyPipelineEvent({ type: "pipeline.run.updated", repoId: "repo_a", payload: run({ status: "succeeded", steps: run().steps.map((step) => ({ ...step, state: "done" as const })) }) } as Parameters<typeof applyPipelineEvent>[0]);
-  await waitFor(() => expect(document.querySelector(".pipelineRunRoute")?.textContent).toBe("feature/1 → uat (completed) → dev (completed)"));
+  await waitFor(() => expect(document.querySelector(".pipelineRunRoute")?.textContent).toBe("feature/1 → uat (completed), dev (completed)"));
   expect(screen.getByText("done")).toBeTruthy();
 });
 
@@ -132,4 +132,24 @@ it("does not offer Run again for a finished-successfully or active run", async (
 it("warns when the changes set aside for a run are still in the stash list", async () => {
   show(api([run({ status: "cancelled", shelfPending: true })]));
   expect((await screen.findByRole("note")).textContent).toContain("git stash pop");
+});
+
+it("shows short commit sha, step progress, and collapses older completed runs behind a toggle", async () => {
+  const now = Date.now();
+  const runs: PipelineRunResponse[] = [
+    run({ runId: "r_active", ruleName: "Active hook", status: "running", createdAtMs: now - 5_000, updatedAtMs: now - 1_000 }),
+    run({ runId: "r_1", ruleName: "Completed 1", status: "succeeded", createdAtMs: now - 20_000, updatedAtMs: now - 15_000 }),
+    run({ runId: "r_2", ruleName: "Completed 2", status: "succeeded", createdAtMs: now - 40_000, updatedAtMs: now - 35_000 }),
+    run({ runId: "r_3", ruleName: "Completed 3", status: "succeeded", createdAtMs: now - 60_000, updatedAtMs: now - 55_000 }),
+    run({ runId: "r_4", ruleName: "Completed 4", status: "succeeded", createdAtMs: now - 80_000, updatedAtMs: now - 75_000 }),
+  ];
+  show(api(runs));
+  const active = await screen.findByRole("article", { name: "Active hook" });
+  expect(within(active).getByText("aaaaaaa")).toBeTruthy();
+  expect(within(active).getByText("1/2 done")).toBeTruthy();
+  expect(screen.queryByRole("article", { name: "Completed 4" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Show 2 earlier" }));
+  expect(screen.getByRole("article", { name: "Completed 4" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Show fewer" }));
+  expect(screen.queryByRole("article", { name: "Completed 4" })).toBeNull();
 });
