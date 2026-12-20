@@ -6,17 +6,29 @@ use std::{
 };
 
 use gitcrest_core::{
-    ChangeCategory, CoreEngine, DiffContext, DiffScope, ScopedCoreHandle, WindowCapability,
+    BranchKind, ChangeCategory, CommitRequest, CoreEngine, DiffContext, DiffScope, HistoryFilters,
+    Repository, ScopedCoreHandle, StagingAction, StagingRequest, TaskSnapshot, TaskStatus,
+    WindowCapability,
 };
 use nsh_core::prelude::*;
 use tokio::sync::watch;
 
-use crate::sessions::{
-    apply_conflict_action, build_benchmark_diff, build_benchmark_graph,
-    build_diff_session_from_document, build_sample_conflict, describe_eol, SESSIONS,
+use crate::{
+    handles::{
+        conflict_handle::{open_conflict_file_session, ConflictSessionMetaDto},
+        diff_handle::{read_diff_structure_outline, StructureOutlineItemDto},
+        events_bridge::{spawn_event_bus_bridge, RepoEventDto, EVENT_BRIDGE},
+        history_handle::{load_real_history_page, read_commit_slice, CommitRowDto, HistoryPageMetaDto},
+        status_handle::{StatusSummaryDto, VirtualStatusRow, STATUS_HANDLE},
+    },
+    sessions::{
+        apply_conflict_action, build_benchmark_diff, build_benchmark_graph,
+        build_diff_session_from_document, build_sample_conflict, describe_eol, SESSIONS,
+    },
 };
 
 struct CoreHostRuntime {
+    engine: Arc<CoreEngine>,
     tokio_handle: tokio::runtime::Handle,
     main_handle: ScopedCoreHandle,
 }
@@ -55,6 +67,88 @@ pub struct StatusRowDto {
     pub untracked: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct RepositoryDto {
+    pub repo_id: String,
+    pub path: String,
+    pub name: String,
+    pub head: String,
+    pub branch: String,
+    pub detached: bool,
+    pub is_favorite: bool,
+    pub state: String,
+    pub availability: String,
+    pub last_accessed_at: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct BranchDto {
+    pub name: String,
+    pub full_name: String,
+    pub kind: String,
+    pub oid: String,
+    pub is_current: bool,
+    pub is_favorite: bool,
+    pub ahead: u32,
+    pub behind: u32,
+    pub upstream: String,
+    pub worktree_path: String,
+}
+
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct TaskDto {
+    pub task_id: String,
+    pub repo_id: String,
+    pub operation: String,
+    pub status: String,
+    pub phase: String,
+    pub progress: u32,
+    pub message: String,
+    pub updated_at_ms: f64,
+}
+
+fn repo_to_dto(repo: Repository) -> RepositoryDto {
+    let name = repo
+        .path
+        .rsplit(['/', '\\'])
+        .find(|s| !s.is_empty())
+        .unwrap_or(&repo.path)
+        .to_owned();
+    RepositoryDto {
+        repo_id: repo.repo_id,
+        path: repo.path,
+        name,
+        head: repo.head.unwrap_or_default(),
+        branch: repo.branch.unwrap_or_else(|| "HEAD".to_owned()),
+        detached: repo.detached,
+        is_favorite: repo.is_favorite,
+        state: repo.state,
+        availability: repo.availability,
+        last_accessed_at: repo.last_accessed_at as f64,
+    }
+}
+
+fn task_to_dto(task: TaskSnapshot) -> TaskDto {
+    let status = match task.status {
+        TaskStatus::Queued => "queued",
+        TaskStatus::Running => "running",
+        TaskStatus::WaitingForInput => "waitingForInput",
+        TaskStatus::Succeeded => "succeeded",
+        TaskStatus::Failed => "failed",
+        TaskStatus::Cancelled => "cancelled",
+    };
+    TaskDto {
+        task_id: task.task_id,
+        repo_id: task.repo_id.unwrap_or_default(),
+        operation: task.operation,
+        status: status.to_owned(),
+        phase: task.phase,
+        progress: task.progress.unwrap_or(0) as u32,
+        message: task.message.unwrap_or_default(),
+        updated_at_ms: task.updated_at_ms as f64,
+    }
+}
+
 static STATE: LazyLock<watch::Sender<DesktopState>> = LazyLock::new(|| {
     watch::Sender::new(DesktopState {
         revision: 1,
@@ -79,20 +173,22 @@ static STATE: LazyLock<watch::Sender<DesktopState>> = LazyLock::new(|| {
     })
 });
 
-/// Initialize the in-process `CoreEngine` binding before mounting any NSH `AppView`.
+/// Initialize the in-process `CoreEngine` binding and fine-grained `EventBus` bridge before mounting any NSH `AppView`.
 pub fn init_host_runtime(
     engine: Arc<CoreEngine>,
     tokio_handle: tokio::runtime::Handle,
     started_at: Instant,
 ) {
+    spawn_event_bus_bridge(Arc::clone(&engine), &tokio_handle);
     let main_handle = engine.scoped(WindowCapability::MainReadWrite);
     let _ = HOST_RUNTIME.set(CoreHostRuntime {
+        engine,
         tokio_handle,
         main_handle,
     });
 
-    // Seed lightweight initial Phase 1 sessions so cold startup stays instantaneous (<10ms);
-    // users can trigger 10k/50k Diff and 100k Commit Graph stress tests on demand from the toolbar.
+    // Seed lightweight initial sessions so cold startup stays instantaneous (<10ms);
+    // users can open real repositories or trigger 10k/50k Diff & 100k Graph stress tests on demand.
     let diff = build_benchmark_diff("bench-diff-500".to_owned(), 500, &SESSIONS.syntax);
     let diff_rows = diff.rows.len() as u32;
     let diff_path = diff.path.clone();
@@ -126,6 +222,13 @@ pub fn init_host_runtime(
     });
 }
 
+/// Acquire a capability-scoped `ScopedCoreHandle` for secondary native windows (`DiffReadOnly` / `ConflictSession`).
+pub fn scoped_core_handle(capability: WindowCapability) -> Option<ScopedCoreHandle> {
+    HOST_RUNTIME
+        .get()
+        .map(|rt| rt.engine.scoped(capability))
+}
+
 pub fn record_first_frame_ms(ms: f64) {
     STATE.send_modify(|s| {
         s.revision += 1;
@@ -150,6 +253,12 @@ pub fn notify_conflict_changed(session_id: &str) {
     }
 }
 
+fn require_runtime() -> Result<&'static CoreHostRuntime, String> {
+    HOST_RUNTIME
+        .get()
+        .ok_or_else(|| "CoreEngine host runtime is not initialized".to_owned())
+}
+
 /// Native module exposed to NSH TSX via `nativeModule("gitcrest/core")`.
 #[module]
 pub struct GitCrest;
@@ -161,11 +270,65 @@ impl GitCrest {
         STATE.borrow().clone()
     }
 
+    /// List all persisted repositories in the catalog.
+    pub async fn list_repositories() -> Result<Vec<RepositoryDto>, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let repos = runtime
+            .tokio_handle
+            .spawn(async move { handle.list_repositories().await })
+            .await
+            .map_err(|e| format!("Core worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(repos.into_iter().map(repo_to_dto).collect())
+    }
+
+    /// Initialize a new local Git repository and add it to the catalog.
+    pub async fn initialize_repo(path: String) -> Result<RepositoryDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let repo = runtime
+            .tokio_handle
+            .spawn(async move { handle.initialize_repository(&path).await })
+            .await
+            .map_err(|e| format!("Core worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(repo_to_dto(repo))
+    }
+
+    /// Remove a repository from the catalog (does not delete files on disk).
+    pub async fn remove_repo(repo_id: String) -> Result<bool, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let id_clone = repo_id.clone();
+        let removed = runtime
+            .tokio_handle
+            .spawn(async move { handle.remove_repository(&id_clone).await })
+            .await
+            .map_err(|e| format!("Core worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        if removed {
+            STATUS_HANDLE.remove_repo(&repo_id);
+        }
+        Ok(removed)
+    }
+
+    /// Toggle favorite status on a catalog repository.
+    pub async fn set_repo_favorite(repo_id: String, favorite: bool) -> Result<bool, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let updated = runtime
+            .tokio_handle
+            .spawn(async move { handle.set_repository_favorite(&repo_id, favorite).await })
+            .await
+            .map_err(|e| format!("Core worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(updated.is_some())
+    }
+
     /// Open a local Git repository directly via in-process `CoreEngine::open_and_first_snapshot`.
     pub async fn open_repo(path: String) -> Result<DesktopState, String> {
-        let runtime = HOST_RUNTIME
-            .get()
-            .ok_or_else(|| "CoreEngine host runtime is not initialized".to_owned())?;
+        let runtime = require_runtime()?;
         let handle = runtime.main_handle.clone();
         let started = Instant::now();
         let first = runtime
@@ -176,27 +339,37 @@ impl GitCrest {
             .map_err(|e| e.to_string())?;
         let open_ms = started.elapsed().as_secs_f64() * 1000.0;
 
+        let repo_id = first.repository.repo_id.clone();
         let total_files = first.status.files.len() as u32;
         let total_branches = first.branches.branches.len() as u32;
         let first_file_path = first.status.files.first().map(|f| f.path.clone());
-        SESSIONS.set_status_files(first.status.files);
+
+        // Store full file table in Rust memory (zero JS array allocation for large repos).
+        SESSIONS.set_status_files(first.status.files.clone());
+        STATUS_HANDLE.set_files(&repo_id, first.status.files);
 
         // If the repository has dirty files, eagerly open the first file's diff in Rust memory.
         if let Some(ref rel_path) = first_file_path {
             let diff_handle = runtime.main_handle.clone();
-            let repo_id = first.repository.repo_id.clone();
+            let repo_id_clone = repo_id.clone();
             let rel_clone = rel_path.clone();
             if let Ok(Ok(doc)) = runtime
                 .tokio_handle
                 .spawn(async move {
                     diff_handle
-                        .read_file_diff(&repo_id, &rel_clone, DiffScope::WorkingTree, DiffContext::Hunks)
+                        .read_file_diff(
+                            &repo_id_clone,
+                            &rel_clone,
+                            DiffScope::WorkingTree,
+                            DiffContext::Hunks,
+                        )
                         .await
                 })
                 .await
             {
-                let session_id = format!("diff:{}:{rel_path}", first.repository.repo_id);
-                let session = build_diff_session_from_document(session_id.clone(), &doc, &SESSIONS.syntax);
+                let session_id = format!("diff:{repo_id}:{rel_path}");
+                let session =
+                    build_diff_session_from_document(session_id.clone(), &doc, &SESSIONS.syntax);
                 let rows = session.rows.len() as u32;
                 let build_ms = session.build_ms;
                 SESSIONS.put_diff(session);
@@ -215,7 +388,7 @@ impl GitCrest {
             .unwrap_or_else(|| "HEAD (detached)".to_owned());
         STATE.send_modify(|s| {
             s.revision += 1;
-            s.repo_id = first.repository.repo_id.clone();
+            s.repo_id = repo_id;
             s.repo_path = first.repository.path.clone();
             s.branch = branch;
             s.total_files = total_files;
@@ -225,7 +398,46 @@ impl GitCrest {
         Ok(STATE.borrow().clone())
     }
 
-    /// Viewport-sliced status rows (returns only visible rows `[start, start + count)`).
+    /// Refresh fast status snapshot for a repository into `StatusTableHandle`.
+    pub async fn refresh_status(
+        repo_id: String,
+        force: bool,
+    ) -> Result<StatusSummaryDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let id_clone = repo_id.clone();
+        let snapshot = runtime
+            .tokio_handle
+            .spawn(async move { handle.status_snapshot_fast(&id_clone, force).await })
+            .await
+            .map_err(|e| format!("Core worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        SESSIONS.set_status_files(snapshot.files.clone());
+        let summary = STATUS_HANDLE.set_files(&repo_id, snapshot.files);
+        STATE.send_modify(|s| {
+            if s.repo_id == repo_id {
+                s.revision += 1;
+                s.total_files = summary.total_files;
+            }
+        });
+        Ok(summary)
+    }
+
+    /// Read current pure-memory status summary for `repo_id`.
+    pub fn status_summary(repo_id: String) -> StatusSummaryDto {
+        STATUS_HANDLE.summary(&repo_id)
+    }
+
+    /// Zero-copy viewport-sliced virtual file tree rows (`group | dir | file`).
+    pub fn read_visible_status_rows(
+        repo_id: String,
+        start: u32,
+        count: u32,
+    ) -> Vec<VirtualStatusRow> {
+        STATUS_HANDLE.read_visible_rows(&repo_id, start as usize, count as usize)
+    }
+
+    /// Legacy Phase 1 flat status slice helper (kept for compatibility).
     pub fn read_status_slice(start: u32, count: u32) -> Vec<StatusRowDto> {
         SESSIONS
             .read_status_slice(start as usize, count as usize)
@@ -244,23 +456,143 @@ impl GitCrest {
             .collect()
     }
 
-    /// Open a real file diff in the currently open repository.
+    /// Pure-memory O(1) commit selection toggle (zero Git/disk/SQLite I/O).
+    pub fn toggle_commit_selection(repo_id: String, path: String) -> StatusSummaryDto {
+        STATUS_HANDLE.toggle_commit_selection(&repo_id, &path)
+    }
+
+    /// Pure-memory group or directory bulk selection toggle.
+    pub fn toggle_group_selection(
+        repo_id: String,
+        group: String,
+        dir_prefix: String,
+        selected: bool,
+    ) -> StatusSummaryDto {
+        STATUS_HANDLE.toggle_group_or_dir_selection(&repo_id, &group, &dir_prefix, selected)
+    }
+
+    /// Pure-memory select/deselect all non-conflicted files for commit.
+    pub fn select_all_for_commit(repo_id: String, selected: bool) -> StatusSummaryDto {
+        STATUS_HANDLE.select_all_for_commit(&repo_id, selected)
+    }
+
+    /// Toggle expand/collapse on a group or directory row in the virtual file tree.
+    pub fn toggle_status_row_expanded(repo_id: String, row_id: String) -> StatusSummaryDto {
+        STATUS_HANDLE.toggle_row_expanded(&repo_id, &row_id)
+    }
+
+    /// Update file filter query & tree/flat mode inside `StatusTableHandle`.
+    pub fn set_status_filter(
+        repo_id: String,
+        query: String,
+        tree_mode: bool,
+    ) -> StatusSummaryDto {
+        STATUS_HANDLE.set_filter(&repo_id, query, tree_mode)
+    }
+
+    /// Submit a selective commit directly from `StatusTableHandle`'s pure-memory selection set.
+    pub async fn submit_commit(
+        repo_id: String,
+        message: String,
+        amend: bool,
+        sign_off: bool,
+        sign: bool,
+        expected_head: String,
+        request_id: String,
+    ) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let expected = if expected_head.is_empty() {
+            None
+        } else {
+            Some(Some(expected_head))
+        };
+        let intent = STATUS_HANDLE.build_selection_commit_intent(&repo_id, expected, request_id);
+        let request = CommitRequest {
+            message,
+            amend,
+            sign_off,
+            sign,
+            selections: Vec::new(),
+            intent: if intent.files.is_empty() {
+                None
+            } else {
+                Some(intent)
+            },
+        };
+        let task = runtime
+            .tokio_handle
+            .spawn(async move { handle.submit_commit(&repo_id, request).await })
+            .await
+            .map_err(|e| format!("Core worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    /// Stage or unstage paths (`action`: `"stagePaths" | "unstagePaths" | "stageAll" | "unstageAll"`).
+    pub async fn run_staging(
+        repo_id: String,
+        action: String,
+        paths: Vec<String>,
+    ) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let staging_action = match action.as_str() {
+            "stageAll" => StagingAction::StageAll,
+            "unstageAll" => StagingAction::UnstageAll,
+            "stagePaths" => StagingAction::StagePaths,
+            "unstagePaths" => StagingAction::UnstagePaths,
+            "stageFile" => StagingAction::StageFile,
+            "unstageFile" => StagingAction::UnstageFile,
+            other => return Err(format!("Unsupported staging action: {other}")),
+        };
+        let request = StagingRequest {
+            action: staging_action,
+            path: if paths.len() == 1 {
+                Some(paths[0].clone())
+            } else {
+                None
+            },
+            paths: if paths.is_empty() { None } else { Some(paths) },
+        };
+        let task = runtime
+            .tokio_handle
+            .spawn(async move { handle.submit_staging(&repo_id, request).await })
+            .await
+            .map_err(|e| format!("Core worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    /// Open a real file diff in the specified (or currently active) repository.
     pub async fn open_file_diff(path: String) -> Result<DesktopState, String> {
-        let runtime = HOST_RUNTIME
-            .get()
-            .ok_or_else(|| "CoreEngine host runtime is not initialized".to_owned())?;
         let repo_id = STATE.borrow().repo_id.clone();
+        Self::open_repo_file_diff(repo_id, path, false).await
+    }
+
+    /// Open a real file diff for a specific `repo_id` with hunk or full-file context.
+    pub async fn open_repo_file_diff(
+        repo_id: String,
+        path: String,
+        full_file: bool,
+    ) -> Result<DesktopState, String> {
+        let runtime = require_runtime()?;
         if repo_id.is_empty() {
             return Err("No repository is currently open".to_owned());
         }
         let handle = runtime.main_handle.clone();
         let repo_id_clone = repo_id.clone();
         let path_clone = path.clone();
+        let context = if full_file {
+            DiffContext::FullFile
+        } else {
+            DiffContext::Hunks
+        };
         let doc = runtime
             .tokio_handle
             .spawn(async move {
                 handle
-                    .read_file_diff(&repo_id_clone, &path_clone, DiffScope::WorkingTree, DiffContext::Hunks)
+                    .read_file_diff(&repo_id_clone, &path_clone, DiffScope::WorkingTree, context)
                     .await
             })
             .await
@@ -279,6 +611,131 @@ impl GitCrest {
             s.active_diff_build_ms = build_ms;
         });
         Ok(STATE.borrow().clone())
+    }
+
+    /// Read Tree-sitter AST structure outline for an active Rust diff session.
+    pub fn read_diff_outline(session_id: String) -> Vec<StructureOutlineItemDto> {
+        read_diff_structure_outline(&session_id)
+    }
+
+    /// List branches for a repository using fast zero-subprocess libgit2 listing (B-03).
+    pub async fn list_branches(repo_id: String) -> Result<Vec<BranchDto>, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let snapshot = runtime
+            .tokio_handle
+            .spawn(async move { handle.list_branches_fast(&repo_id).await })
+            .await
+            .map_err(|e| format!("Core worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(snapshot
+            .branches
+            .into_iter()
+            .map(|b| BranchDto {
+                name: b.name,
+                full_name: b.full_name,
+                kind: match b.kind {
+                    BranchKind::Local => "local".to_owned(),
+                    BranchKind::Remote => "remote".to_owned(),
+                },
+                oid: b.oid,
+                is_current: b.is_current,
+                is_favorite: b.is_favorite,
+                ahead: b.ahead.unwrap_or(0) as u32,
+                behind: b.behind.unwrap_or(0) as u32,
+                upstream: b.upstream.unwrap_or_default(),
+                worktree_path: b.worktree_path.unwrap_or_default(),
+            })
+            .collect())
+    }
+
+    /// Load a real repository's commit history page & refs into `NativeCommitGraph` Rust memory.
+    pub async fn load_history(
+        repo_id: String,
+        offset: u32,
+        limit: u32,
+        branch_filter: String,
+        search_query: String,
+    ) -> Result<HistoryPageMetaDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let id_clone = repo_id.clone();
+        let filters = HistoryFilters {
+            branch: if branch_filter.is_empty() {
+                None
+            } else {
+                Some(branch_filter)
+            },
+            message: if search_query.is_empty() {
+                None
+            } else {
+                Some(search_query)
+            },
+            ..Default::default()
+        };
+        let (page, refs) = runtime
+            .tokio_handle
+            .spawn(async move {
+                let page_fut =
+                    handle.list_commit_history(&id_clone, offset as usize, limit as usize, &filters);
+                let refs_fut = handle.read_refs(&id_clone);
+                tokio::join!(page_fut, refs_fut)
+            })
+            .await
+            .map_err(|e| format!("History worker failed: {e}"))?;
+        let page = page.map_err(|e| e.to_string())?;
+        let refs = refs.ok();
+        let meta = load_real_history_page(&repo_id, &page, refs.as_ref());
+        STATE.send_modify(|s| {
+            s.revision += 1;
+            s.active_graph_id = meta.graph_id.clone();
+            s.active_graph_commits = meta.total_loaded;
+            s.active_graph_layout_ms = meta.layout_ms;
+        });
+        Ok(meta)
+    }
+
+    /// Read a viewport slice of loaded commits from a `CommitGraphData` handle.
+    pub fn read_commit_slice(graph_id: String, start: u32, count: u32) -> Vec<CommitRowDto> {
+        read_commit_slice(&graph_id, start as usize, count as usize)
+    }
+
+    /// Open a real 3-way conflict file for a waiting workflow task into `NativeConflictView`.
+    pub async fn open_conflict_session(
+        repo_id: String,
+        task_id: String,
+        path: String,
+    ) -> Result<ConflictSessionMetaDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let file = runtime
+            .tokio_handle
+            .spawn(async move { handle.read_conflict_file(&repo_id, &task_id, &path).await })
+            .await
+            .map_err(|e| format!("Conflict worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        let meta = open_conflict_file_session(&file);
+        STATE.send_modify(|s| {
+            s.revision += 1;
+            s.active_conflict_session = meta.session_id.clone();
+            s.active_conflict_blocks = meta.remaining_blocks;
+            s.active_conflict_dirty = meta.dirty;
+            s.active_conflict_eol = meta.eol_summary.clone();
+        });
+        Ok(meta)
+    }
+
+    /// List active & recent background tasks directly in-process.
+    pub async fn list_tasks() -> Result<Vec<TaskDto>, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let tasks = runtime
+            .tokio_handle
+            .spawn(async move { handle.list_tasks().await })
+            .await
+            .map_err(|e| format!("Task worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(tasks.into_iter().map(task_to_dto).collect())
     }
 
     /// Generate a fresh N-line Rust diff benchmark session (`10_000` or `50_000` lines).
@@ -350,6 +807,54 @@ impl GitCrest {
                 let next = rx.borrow_and_update().clone();
                 if let Some(cb) = held.borrow().as_ref() {
                     let _ = cb.call(next);
+                } else {
+                    break;
+                }
+            }
+        });
+        Ok(Stop::new(move || {
+            listener.borrow_mut().take();
+        }))
+    }
+
+    /// Subscribe to fine-grained `EventBus` domain events scoped to a single `repo_id`.
+    /// Only fires when `event.repo_id == repo_id` (or `events.resync`), eliminating cross-tab storms.
+    pub fn on_repo_event(
+        repo_id: String,
+        listener: Callback<RepoEventDto>,
+        cx: CallCx<'_>,
+    ) -> Result<Stop, String> {
+        let listener = Rc::new(RefCell::new(Some(listener)));
+        let held = listener.clone();
+        cx.start(async move {
+            let mut rx = EVENT_BRIDGE.subscribe();
+            while let Ok(ev) = rx.recv().await {
+                if ev.repo_id == repo_id || ev.event_type == "events.resync" {
+                    if let Some(cb) = held.borrow().as_ref() {
+                        let _ = cb.call(ev);
+                    } else {
+                        break;
+                    }
+                }
+            }
+        });
+        Ok(Stop::new(move || {
+            listener.borrow_mut().take();
+        }))
+    }
+
+    /// Subscribe to global / task / account `EventBus` notifications.
+    pub fn on_global_event(
+        listener: Callback<RepoEventDto>,
+        cx: CallCx<'_>,
+    ) -> Result<Stop, String> {
+        let listener = Rc::new(RefCell::new(Some(listener)));
+        let held = listener.clone();
+        cx.start(async move {
+            let mut rx = EVENT_BRIDGE.subscribe();
+            while let Ok(ev) = rx.recv().await {
+                if let Some(cb) = held.borrow().as_ref() {
+                    let _ = cb.call(ev);
                 } else {
                     break;
                 }

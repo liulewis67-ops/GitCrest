@@ -29,7 +29,7 @@ pub(crate) use self::search_index::read_page_indexed;
 #[cfg(test)]
 use self::search_index::refs_fingerprint;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HistoryError {
     InvalidQuery,
     InvalidCommit,

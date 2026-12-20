@@ -1,4 +1,5 @@
 pub mod bridge;
+pub mod handles;
 pub mod sessions;
 pub mod views;
 

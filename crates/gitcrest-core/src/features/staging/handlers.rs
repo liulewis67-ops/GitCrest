@@ -22,18 +22,11 @@ use crate::{
     ports::undo::UndoStorePort,
     state::AppState,
 };
-pub(crate) async fn stage_repository(
-    State(state): State<AppState>,
-    Path(repo_id): Path<String>,
-    request: Result<Json<staging::StagingRequest>, JsonRejection>,
-) -> Result<(StatusCode, Json<TaskSnapshot>), ApiError> {
-    let Json(request) = request.map_err(|_| {
-        ApiError::new(
-            StatusCode::BAD_REQUEST,
-            ApiErrorCode::RequestInvalid,
-            "A staging action request is required.",
-        )
-    })?;
+pub(crate) async fn submit_staging_request(
+    state: AppState,
+    repo_id: String,
+    request: staging::StagingRequest,
+) -> Result<TaskSnapshot, ApiError> {
     let target = state
         .repository_targets
         .task_target(&repo_id)
@@ -60,7 +53,7 @@ pub(crate) async fn stage_repository(
     let commands = state.git_commands.clone();
     let task_repo_id = repo_id.clone();
     let repository_path = target.repository_path;
-    let task = state
+    state
         .tasks
         .submit(
             Some(repo_id),
@@ -101,7 +94,22 @@ pub(crate) async fn stage_repository(
             },
         )
         .await
-        .map_err(ApiError::task_submit)?;
+        .map_err(ApiError::task_submit)
+}
+
+pub(crate) async fn stage_repository(
+    State(state): State<AppState>,
+    Path(repo_id): Path<String>,
+    request: Result<Json<staging::StagingRequest>, JsonRejection>,
+) -> Result<(StatusCode, Json<TaskSnapshot>), ApiError> {
+    let Json(request) = request.map_err(|_| {
+        ApiError::new(
+            StatusCode::BAD_REQUEST,
+            ApiErrorCode::RequestInvalid,
+            "A staging action request is required.",
+        )
+    })?;
+    let task = submit_staging_request(state, repo_id, request).await?;
     Ok((StatusCode::ACCEPTED, Json(task)))
 }
 

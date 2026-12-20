@@ -13,16 +13,21 @@ use crate::{
     bootstrap::{assemble_app_state, BootstrapOptions},
     domain::{
         diff::{DiffContext, DiffDocument, DiffScope},
-        error::{DiffError, RepositoryError},
+        error::{ConflictError, DiffError, RepositoryError},
         status::StatusSnapshot,
-        task::TaskSnapshot,
+        task::{TaskSnapshot, TaskStatus},
     },
     events::envelope::EventEnvelope,
     features::{
         branches::{self, BranchError, BranchSnapshot},
         commits::CommitRequest,
         diff,
+        history::{
+            self, CommitDetail, CommitPage, HistoryError, HistoryFilters, RefSnapshot,
+        },
         repositories::Repository,
+        staging::StagingRequest,
+        workflows::conflicts::{self, ConflictFile, ReadConflictCommand},
     },
     refresh,
     state::AppState,
@@ -64,6 +69,8 @@ pub enum EngineError {
     Repository(RepositoryError),
     Branch(BranchError),
     Diff(DiffError),
+    History(HistoryError),
+    Conflict(ConflictError),
     Api {
         status: u16,
         message: String,
@@ -78,6 +85,8 @@ impl fmt::Display for EngineError {
             Self::Repository(err) => write!(formatter, "Repository error: {err:?}"),
             Self::Branch(err) => write!(formatter, "Branch error: {err:?}"),
             Self::Diff(err) => write!(formatter, "Diff error: {err:?}"),
+            Self::History(err) => write!(formatter, "History error: {err:?}"),
+            Self::Conflict(err) => write!(formatter, "Conflict error: {err:?}"),
             Self::Api { status, message } => write!(formatter, "Core error ({status}): {message}"),
         }
     }
@@ -100,6 +109,18 @@ impl From<BranchError> for EngineError {
 impl From<DiffError> for EngineError {
     fn from(value: DiffError) -> Self {
         Self::Diff(value)
+    }
+}
+
+impl From<HistoryError> for EngineError {
+    fn from(value: HistoryError) -> Self {
+        Self::History(value)
+    }
+}
+
+impl From<ConflictError> for EngineError {
+    fn from(value: ConflictError) -> Self {
+        Self::Conflict(value)
     }
 }
 
@@ -239,6 +260,22 @@ impl ScopedCoreHandle {
         }
     }
 
+    fn require_conflict_session(&self, repo_id: &str, task_id: &str) -> Result<(), EngineError> {
+        match &self.capability {
+            WindowCapability::MainReadWrite => Ok(()),
+            WindowCapability::ConflictSession {
+                repo_id: allowed_repo,
+                task_id: allowed_task,
+            } if allowed_repo == repo_id && allowed_task == task_id => Ok(()),
+            WindowCapability::ConflictSession { .. } => Err(EngineError::PermissionDenied(
+                "ConflictSession window does not match this repository/task session",
+            )),
+            WindowCapability::DiffReadOnly { .. } => Err(EngineError::PermissionDenied(
+                "DiffReadOnly window cannot access conflict resolution sessions",
+            )),
+        }
+    }
+
     pub fn subscribe_events(&self) -> broadcast::Receiver<EventEnvelope> {
         self.engine.subscribe_events()
     }
@@ -251,6 +288,25 @@ impl ScopedCoreHandle {
     pub async fn open_repository(&self, path: &str) -> Result<Repository, EngineError> {
         self.require_main_write()?;
         Ok(self.engine.state.repositories.open_path(path).await?)
+    }
+
+    pub async fn initialize_repository(&self, path: &str) -> Result<Repository, EngineError> {
+        self.require_main_write()?;
+        Ok(self.engine.state.repositories.initialize_path(path).await?)
+    }
+
+    pub async fn set_repository_favorite(
+        &self,
+        repo_id: &str,
+        favorite: bool,
+    ) -> Result<Option<Repository>, EngineError> {
+        self.require_main_write()?;
+        Ok(self
+            .engine
+            .state
+            .repositories
+            .set_favorite(repo_id.to_owned(), favorite)
+            .await?)
     }
 
     pub async fn remove_repository(&self, repo_id: &str) -> Result<bool, EngineError> {
@@ -473,9 +529,173 @@ impl ScopedCoreHandle {
         .await?)
     }
 
+    /// Submit a staging operation (stage/unstage single file, path batch, or all).
+    pub async fn submit_staging(
+        &self,
+        repo_id: &str,
+        request: StagingRequest,
+    ) -> Result<TaskSnapshot, EngineError> {
+        self.require_main_write()?;
+        Ok(crate::features::staging::handlers::submit_staging_request(
+            self.engine.state.clone(),
+            repo_id.to_owned(),
+            request,
+        )
+        .await?)
+    }
+
+    /// Read an indexed commit history page directly in-process (backed by SQLite FTS when filtering).
+    pub async fn list_commit_history(
+        &self,
+        repo_id: &str,
+        offset: usize,
+        limit: usize,
+        filters: &HistoryFilters,
+    ) -> Result<CommitPage, EngineError> {
+        self.require_repo_read(repo_id)?;
+        let target = self
+            .engine
+            .state
+            .repository_targets
+            .history_target(repo_id)
+            .await?;
+        Ok(history::read_page_indexed(
+            repo_id.to_owned(),
+            &target.repository_path,
+            offset,
+            limit.clamp(1, 500),
+            target.head.as_deref(),
+            filters,
+            self.engine.state.history_search_index.clone(),
+        )
+        .await?)
+    }
+
+    /// Read full commit detail (message + changed file stats) for a single commit OID.
+    pub async fn read_commit_detail(
+        &self,
+        repo_id: &str,
+        oid: &str,
+    ) -> Result<CommitDetail, EngineError> {
+        self.require_repo_read(repo_id)?;
+        let target = self
+            .engine
+            .state
+            .repository_targets
+            .task_target(repo_id)
+            .await?;
+        Ok(history::read_commit(repo_id.to_owned(), &target.repository_path, oid).await?)
+    }
+
+    /// Read lightweight refs snapshot (HEAD, branches, tags) for commit graph decoration.
+    pub async fn read_refs(&self, repo_id: &str) -> Result<RefSnapshot, EngineError> {
+        self.require_repo_read(repo_id)?;
+        let target = self
+            .engine
+            .state
+            .repository_targets
+            .task_target(repo_id)
+            .await?;
+        let metadata = self
+            .engine
+            .state
+            .repositories
+            .refresh_metadata(repo_id)
+            .await?;
+        Ok(history::read_refs(
+            repo_id.to_owned(),
+            &target.repository_path,
+            metadata.head,
+            metadata.branch,
+            metadata.detached,
+        )
+        .await?)
+    }
+
+    /// Read a 3-way conflict file for a waiting workflow task (capability-scoped to `ConflictSession` or `MainReadWrite`).
+    pub async fn read_conflict_file(
+        &self,
+        repo_id: &str,
+        task_id: &str,
+        relative_path: &str,
+    ) -> Result<ConflictFile, EngineError> {
+        self.require_conflict_session(repo_id, task_id)?;
+        conflicts::validate_relative_path(relative_path)?;
+        let task = self
+            .engine
+            .state
+            .tasks
+            .get(task_id)
+            .await
+            .ok_or_else(|| EngineError::Api {
+                status: 404,
+                message: "The workflow task is no longer available.".to_owned(),
+            })?;
+        let Some(task_operation) =
+            crate::features::workflows::recovery::workflow_operation_for_task(&task.operation)
+        else {
+            return Err(EngineError::Api {
+                status: 409,
+                message: "Conflict review requires a merge, cherry-pick, or revert task.".to_owned(),
+            });
+        };
+        if task.repo_id.as_deref() != Some(repo_id) || task.status != TaskStatus::WaitingForInput {
+            return Err(EngineError::Api {
+                status: 409,
+                message: "Conflict review requires a waiting workflow task for this repository."
+                    .to_owned(),
+            });
+        }
+        let target = self
+            .engine
+            .state
+            .repository_targets
+            .task_target(repo_id)
+            .await?;
+        let preview = crate::features::workflows::recovery::read_task_recovery_preflight(
+            &self.engine.state.git_commands,
+            repo_id,
+            task_id,
+            &task.operation,
+            &target.repository_path,
+        )
+        .await?;
+        if preview.operation != task_operation
+            || !preview.conflicted_paths.iter().any(|p| p == relative_path)
+        {
+            return Err(EngineError::Conflict(ConflictError::NotConflicted));
+        }
+        Ok(conflicts::read_file(
+            &self.engine.state.git_commands,
+            self.engine.state.conflict_worktree.as_ref(),
+            &target.repository_path,
+            ReadConflictCommand {
+                repo_id: repo_id.to_owned(),
+                task_id: task_id.to_owned(),
+                operation: preview.operation,
+                head_oid: preview.head_oid,
+                relative_path: relative_path.to_owned(),
+            },
+        )
+        .await?)
+    }
+
     pub async fn list_tasks(&self) -> Result<Vec<TaskSnapshot>, EngineError> {
         self.require_main_write()?;
         Ok(self.engine.state.tasks.list().await)
+    }
+
+    pub async fn get_task(&self, task_id: &str) -> Result<Option<TaskSnapshot>, EngineError> {
+        match &self.capability {
+            WindowCapability::MainReadWrite => Ok(self.engine.state.tasks.get(task_id).await),
+            WindowCapability::ConflictSession {
+                task_id: allowed_task,
+                ..
+            } if allowed_task == task_id => Ok(self.engine.state.tasks.get(task_id).await),
+            _ => Err(EngineError::PermissionDenied(
+                "Window capability does not grant access to this task",
+            )),
+        }
     }
 }
 
@@ -565,6 +785,45 @@ mod tests {
             )
             .await
             .is_ok());
+
+        // History paging, refs, and favorite toggle work directly in-process.
+        let history = main
+            .list_commit_history(&first.repository.repo_id, 0, 20, &HistoryFilters::default())
+            .await
+            .unwrap();
+        assert_eq!(history.commits.len(), 1);
+        assert_eq!(history.commits[0].subject, "init");
+
+        let refs = main.read_refs(&first.repository.repo_id).await.unwrap();
+        assert!(!refs.refs.is_empty());
+
+        let fav = main
+            .set_repository_favorite(&first.repository.repo_id, true)
+            .await
+            .unwrap()
+            .expect("repository should exist");
+        assert!(fav.is_favorite);
+
+        // ConflictSession capability isolation: blocks other repos, other tasks, and main writes.
+        let conflict_win = engine.scoped(WindowCapability::ConflictSession {
+            repo_id: first.repository.repo_id.clone(),
+            task_id: "task-1".to_owned(),
+        });
+        assert!(matches!(
+            conflict_win.list_tasks().await,
+            Err(EngineError::PermissionDenied(_))
+        ));
+        assert!(matches!(
+            conflict_win.get_task("task-2").await,
+            Err(EngineError::PermissionDenied(_))
+        ));
+        assert!(conflict_win.get_task("task-1").await.is_ok());
+        assert!(matches!(
+            conflict_win
+                .read_conflict_file(&first.repository.repo_id, "task-2", "README.md")
+                .await,
+            Err(EngineError::PermissionDenied(_))
+        ));
 
         engine.shutdown().await;
     }

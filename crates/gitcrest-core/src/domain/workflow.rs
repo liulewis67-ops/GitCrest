@@ -23,7 +23,7 @@ pub(crate) enum WorkflowAction {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum WorkflowOperation {
+pub enum WorkflowOperation {
     Merge,
     CherryPick,
     Revert,

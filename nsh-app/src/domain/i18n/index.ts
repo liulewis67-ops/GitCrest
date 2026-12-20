@@ -1,0 +1,53 @@
+// Reactive NSH Signal i18n directly reusing GitCrest's canonical bilingual dictionaries
+// from `src/shared/i18n/{en,zh}.ts` (single source of truth, zero React dependency).
+
+import { signal } from "nsh";
+import { en, type MessageKey } from "../../../../src/shared/i18n/en";
+import { zh } from "../../../../src/shared/i18n/zh";
+
+export type { MessageKey };
+export type Locale = "en" | "zh";
+export type TranslateParams = Record<string, string | number | null | undefined>;
+
+export const LOCALES: readonly Locale[] = ["en", "zh"];
+
+const catalogs: Record<Locale, Record<MessageKey, string>> = { en, zh };
+
+export const localeSignal = signal<Locale>("zh");
+
+export function getLocale(): Locale {
+  return localeSignal();
+}
+
+export function setLocale(next: Locale) {
+  if (next === localeSignal()) return;
+  localeSignal.set(next);
+}
+
+export function toggleLocale() {
+  localeSignal.set(localeSignal() === "zh" ? "en" : "zh");
+}
+
+export function translate(locale: Locale, key: MessageKey, params?: TranslateParams): string {
+  const template = catalogs[locale][key] ?? en[key];
+  if (!params) return template;
+  return template.replace(/\{(\w+)\}/g, (match, name: string) =>
+    name in params ? String(params[name] ?? "") : match,
+  );
+}
+
+/** Reactive translation helper: calling `t(...)` inside an NSH computed/JSX closure tracks `localeSignal`. */
+export function t(key: MessageKey, params?: TranslateParams): string {
+  return translate(localeSignal(), key, params);
+}
+
+/** Normalize Rust / native bridge errors into user-readable text. */
+export function formatCoreError(error: unknown): string {
+  if (typeof error === "string") {
+    return error.replace(/^Core error \(\d+\):\s*/i, "");
+  }
+  if (error && typeof error === "object" && "message" in error) {
+    return String((error as { message: unknown }).message);
+  }
+  return String(error ?? t("err.unexpected"));
+}

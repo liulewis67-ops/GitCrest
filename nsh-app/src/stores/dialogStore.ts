@@ -1,0 +1,48 @@
+// 5. Dialog & Toast Store — repository-scoped modal dialogs and lightweight notification queue.
+
+import { signal } from "nsh";
+
+export type NoticeTone = "info" | "success" | "warning" | "error";
+
+export interface ToastNotice {
+  id: string;
+  tone: NoticeTone;
+  title: string;
+  detail?: string;
+}
+
+export type ActiveDialog =
+  | { kind: "openRepo" }
+  | { kind: "initRepo" }
+  | { kind: "confirmRemoveRepo"; repoId: string; repoName: string }
+  | { kind: "confirmSensitiveCommit"; repoId: string; paths: string[] }
+  | { kind: "shortcuts" }
+  | null;
+
+export const activeDialog = signal<ActiveDialog>(null);
+export const notices = signal<ToastNotice[]>([]);
+
+let nextNoticeSeq = 1;
+
+export function openDialog(dialog: NonNullable<ActiveDialog>) {
+  activeDialog.set(dialog);
+}
+
+export function closeDialog() {
+  activeDialog.set(null);
+}
+
+export function pushNotice(tone: NoticeTone, title: string, detail?: string): string {
+  const id = `notice-${nextNoticeSeq++}`;
+  const next = [{ id, tone, title, detail }, ...notices()].slice(0, 6);
+  notices.set(next);
+  return id;
+}
+
+export function dismissNotice(id: string) {
+  notices.set(notices().filter((item) => item.id !== id));
+}
+
+export function clearNotices() {
+  notices.set([]);
+}

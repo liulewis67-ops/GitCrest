@@ -25,6 +25,7 @@ pub use domain::{
     git_result::GitFailureCode,
     status::{ChangeCategory, ChangeKind, StatusFile, StatusSnapshot},
     task::{TaskErrorCategory, TaskSnapshot, TaskStatus},
+    workflow::WorkflowOperation,
 };
 pub use engine::{
     CoreEngine, CoreEngineConfig, EngineError, FirstRepoSnapshot, ScopedCoreHandle,
@@ -37,7 +38,13 @@ pub use features::{
         CommitDiffSelection, CommitError, CommitFileIntent, CommitFileSource, CommitRequest,
         CommitSelection, CommitSelectionMode, SelectionCommitIntent,
     },
+    history::{
+        CommitDetail, CommitFileStat, CommitPage, CommitPatch, CommitStats, CommitSummary,
+        HistoryError, HistoryFilters, RefSnapshot, RepositoryRef,
+    },
     repositories::Repository,
+    staging::{StagingAction, StagingRequest},
+    workflows::conflicts::ConflictFile,
 };
 
 pub(crate) use events::publisher::EventBus;

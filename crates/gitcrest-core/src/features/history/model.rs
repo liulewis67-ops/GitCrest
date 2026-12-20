@@ -1,5 +1,5 @@
 #[derive(Clone, Debug)]
-pub(crate) struct CommitPage {
+pub struct CommitPage {
     pub repo_id: String,
     pub offset: usize,
     pub limit: usize,
@@ -9,7 +9,7 @@ pub(crate) struct CommitPage {
 }
 
 #[derive(Clone, Debug, Default)]
-pub(crate) struct HistoryFilters {
+pub struct HistoryFilters {
     pub sha: Option<String>,
     pub author: Option<String>,
     pub message: Option<String>,
@@ -20,7 +20,7 @@ pub(crate) struct HistoryFilters {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct CommitSummary {
+pub struct CommitSummary {
     pub oid: String,
     pub parents: Vec<String>,
     pub author_name: String,
@@ -30,7 +30,7 @@ pub(crate) struct CommitSummary {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct CommitDetail {
+pub struct CommitDetail {
     pub repo_id: String,
     pub oid: String,
     pub parents: Vec<String>,
@@ -51,14 +51,14 @@ pub struct CommitPatch {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct CommitStats {
+pub struct CommitStats {
     pub files_changed: usize,
     pub insertions: u64,
     pub deletions: u64,
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct CommitFileStat {
+pub struct CommitFileStat {
     pub path: String,
     pub additions: Option<u64>,
     pub deletions: Option<u64>,
@@ -85,7 +85,7 @@ pub(crate) struct BlameLine {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct RefSnapshot {
+pub struct RefSnapshot {
     pub repo_id: String,
     pub head: Option<String>,
     pub branch: Option<String>,
@@ -94,7 +94,7 @@ pub(crate) struct RefSnapshot {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct RepositoryRef {
+pub struct RepositoryRef {
     pub name: String,
     pub full_name: String,
     pub oid: String,
