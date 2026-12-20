@@ -4,6 +4,7 @@ mod config;
 mod credentials;
 pub mod engine;
 mod features;
+pub mod layout;
 
 mod domain;
 mod events;

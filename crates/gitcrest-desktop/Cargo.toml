@@ -1,0 +1,40 @@
+[workspace]
+resolver = "3"
+members = ["."]
+
+[package]
+name = "gitcrest-desktop"
+version = "0.1.13"
+edition = "2024"
+license = "Apache-2.0"
+
+[dependencies]
+env_logger = "0.11"
+gitcrest-core = { path = "../gitcrest-core" }
+gitcrest-nshm = { path = "../../ext/gitcrest-nshm" }
+gitcrest-syntax = { path = "../gitcrest-syntax" }
+gpui-kit = { version = "1.0.0", features = ["gpui-fast"] }
+gpui_platform = { package = "gpui-fast-platform", version = "0.1.23", default-features = false, features = ["font-kit", "wayland", "x11"] }
+log = "0.4"
+nsh-base = { version = "0.10.1", default-features = false }
+nsh-core = "0.10.1"
+nsh-platform-gpui = { version = "0.10.1", default-features = false, features = ["js", "svg", "highlight"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
+
+[build-dependencies]
+nsh-base = { version = "0.10.1", default-features = false }
+nsh-bundler = { version = "0.10.1", features = ["bundle"] }
+nsh-core = "0.10.1"
+nsh-js = { version = "0.10.1", default-features = false }
+serde_json = "1"
+
+# Keep QuickJS, Taffy, and Tree-sitter fast even in debug builds.
+[profile.dev.package.quickjs-jit-sys]
+opt-level = 3
+[profile.dev.package.taffy]
+opt-level = 3
+[profile.dev.package.tree-sitter]
+opt-level = 3
+[profile.dev.package.tree-sitter-rust]
+opt-level = 3

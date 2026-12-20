@@ -1,0 +1,25 @@
+pub mod bridge;
+pub mod sessions;
+pub mod views;
+
+use std::rc::Rc;
+
+use nsh_platform_gpui::AppView;
+
+pub use bridge::{init_host_runtime, record_first_frame_ms, registry};
+
+/// Register all GitCrest high-frequency 120Hz GPUI native views onto an NSH `AppView`.
+pub fn register_native_components(view: &AppView) {
+    view.register_component(
+        views::native_diff_view::NAME,
+        Rc::new(views::native_diff_view::NativeDiffView::make),
+    );
+    view.register_component(
+        views::native_commit_graph::NAME,
+        Rc::new(views::native_commit_graph::NativeCommitGraph::make),
+    );
+    view.register_component(
+        views::native_conflict_view::NAME,
+        Rc::new(views::native_conflict_view::NativeConflictView::make),
+    );
+}

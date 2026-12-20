@@ -4,6 +4,10 @@ members = [
     "crates/gitcrest-core",
     "crates/gitcrest-syntax",
 ]
+exclude = [
+    "crates/gitcrest-desktop",
+    "ext/gitcrest-nshm",
+]
 
 [profile.release]
 lto = "thin"
