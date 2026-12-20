@@ -104,6 +104,7 @@ impl GitTagAdapter {
         input: Option<&[u8]>,
     ) -> Result<GitOutput, GitAdapterError> {
         let mut command = Command::new("git");
+        super::process::apply_git_process_defaults(&mut command);
         command
             .arg("-C")
             .arg(repository_path)

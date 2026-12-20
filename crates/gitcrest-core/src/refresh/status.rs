@@ -21,6 +21,10 @@ enum FlightKey {
         repo_id: String,
         version: u64,
     },
+    FastFull {
+        repo_id: String,
+        version: u64,
+    },
     Paths {
         repo_id: String,
         version: u64,
@@ -97,6 +101,84 @@ impl<R: RepositoryPathPort, G: StatusReadPort> StatusSnapshotRefreshService<R, G
 
     pub(crate) fn invalidate(&self, repo_id: &str, paths: &[String]) {
         self.cache.invalidate(repo_id, paths.is_empty(), paths);
+    }
+
+    pub(crate) fn has_recent_full_snapshot(
+        &self,
+        repo_id: &str,
+        within: std::time::Duration,
+    ) -> bool {
+        self.cache.has_recent_full_snapshot(repo_id, within)
+    }
+
+    /// Force-refresh fast full status read without scanning gitignored trees (B-01).
+    pub(crate) async fn snapshot_fast(
+        &self,
+        repo_id: &str,
+    ) -> Result<StatusSnapshot, RepositoryError> {
+        let version = self.cache.version(repo_id);
+        let snapshot = self.read_fast_full(repo_id, version).await?;
+        Ok((*snapshot).clone())
+    }
+
+    /// Cached fast full status read (no ignored files) with single-flight deduplication.
+    pub(crate) async fn snapshot_fast_cached(
+        &self,
+        repo_id: &str,
+    ) -> Result<StatusSnapshot, RepositoryError> {
+        loop {
+            let version = self.cache.version(repo_id);
+            if let Some(snapshot) = self.cache.fast_full(repo_id) {
+                return Ok((*snapshot).clone());
+            }
+            let key = FlightKey::FastFull {
+                repo_id: repo_id.to_owned(),
+                version,
+            };
+            match self.in_flight.enter(key) {
+                FlightRole::Leader(tx, _guard) => {
+                    let result = self.read_fast_full(repo_id, version).await;
+                    let _ = tx.send(Some(result.clone()));
+                    return result.map(|arc| (*arc).clone());
+                }
+                FlightRole::Follower(mut rx) => {
+                    if let Ok(guard) = rx.wait_for(|value| value.is_some()).await {
+                        if let Some(result) = guard.as_ref() {
+                            return result.clone().map(|arc| (*arc).clone());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// On-demand ignored file listing for when the user expands the Ignored section.
+    pub(crate) async fn snapshot_ignored(
+        &self,
+        repo_id: &str,
+    ) -> Result<StatusSnapshot, RepositoryError> {
+        let path = self.repository_paths.read_repository_path(repo_id).await?;
+        self.git
+            .read_ignored_status(repo_id.to_owned(), &path)
+            .await
+            .map_err(map_status_error)
+    }
+
+    async fn read_fast_full(
+        &self,
+        repo_id: &str,
+        version: u64,
+    ) -> Result<Arc<StatusSnapshot>, RepositoryError> {
+        let path = self.repository_paths.read_repository_path(repo_id).await?;
+        let snapshot = Arc::new(
+            self.git
+                .read_status_fast(repo_id.to_owned(), &path, &[])
+                .await
+                .map_err(map_status_error)?,
+        );
+        self.cache
+            .store_fast_full(repo_id, version, Arc::clone(&snapshot));
+        Ok(snapshot)
     }
 
     /// Force-refresh full status read (also used by mutation preflights).

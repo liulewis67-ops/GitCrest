@@ -2,17 +2,17 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct EventEnvelope {
-    pub(crate) event_id: String,
-    pub(crate) protocol_version: u8,
+pub struct EventEnvelope {
+    pub event_id: String,
+    pub protocol_version: u8,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) repo_id: Option<String>,
+    pub repo_id: Option<String>,
     #[serde(rename = "type")]
-    pub(crate) event_type: String,
-    pub(crate) occurred_at_ms: u128,
-    pub(crate) payload: serde_json::Value,
+    pub event_type: String,
+    pub occurred_at_ms: u128,
+    pub payload: serde_json::Value,
 }
 
 impl EventEnvelope {

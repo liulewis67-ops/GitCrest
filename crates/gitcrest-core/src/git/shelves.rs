@@ -71,6 +71,7 @@ impl ShelfPatchCheckPort for GitCommandService {
     ) -> ShelfPatchCheckFuture<'a, bool> {
         Box::pin(async move {
             let mut command = Command::new(&self.git_program);
+            super::process::apply_git_process_defaults(&mut command);
             command
                 .arg("-C")
                 .arg(repository_path)

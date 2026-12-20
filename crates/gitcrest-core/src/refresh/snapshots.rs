@@ -1,6 +1,7 @@
 use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, Mutex},
+    time::{Duration, Instant},
 };
 
 use crate::domain::status::{StatusFile, StatusSnapshot};
@@ -24,6 +25,8 @@ struct CacheEntry {
     version: u64,
     last_used: u64,
     full_snapshot: Option<Arc<StatusSnapshot>>,
+    fast_full_snapshot: Option<Arc<StatusSnapshot>>,
+    last_full_refreshed_at: Option<Instant>,
     path_snapshots: HashMap<String, CachedPathStatus>,
     dirty_paths: HashSet<String>,
 }
@@ -44,6 +47,7 @@ impl StatusSnapshotCache {
                 || entry.dirty_paths.len().saturating_add(paths.len()) > MAX_CACHED_STATUS_PATHS
             {
                 entry.full_snapshot = None;
+                entry.fast_full_snapshot = None;
                 entry.path_snapshots.clear();
                 entry.dirty_paths.clear();
             } else {
@@ -72,6 +76,42 @@ impl StatusSnapshotCache {
         } else {
             None
         }
+    }
+
+    pub(crate) fn fast_full(&self, repo_id: &str) -> Option<Arc<StatusSnapshot>> {
+        let mut cache = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        touch(&mut cache, repo_id);
+        let entry = cache.entries.get(repo_id)?;
+        if !entry.dirty_paths.is_empty() {
+            return None;
+        }
+        if let Some(fast) = &entry.fast_full_snapshot {
+            return Some(Arc::clone(fast));
+        }
+        entry.full_snapshot.as_ref().map(|full| {
+            Arc::new(StatusSnapshot {
+                repo_id: full.repo_id.clone(),
+                refreshed_at_ms: full.refreshed_at_ms,
+                files: full
+                    .files
+                    .iter()
+                    .filter(|file| !file.is_ignored())
+                    .cloned()
+                    .collect(),
+            })
+        })
+    }
+
+    pub(crate) fn has_recent_full_snapshot(&self, repo_id: &str, within: Duration) -> bool {
+        let cache = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        let Some(entry) = cache.entries.get(repo_id) else {
+            return false;
+        };
+        entry.dirty_paths.is_empty()
+            && (entry.full_snapshot.is_some() || entry.fast_full_snapshot.is_some())
+            && entry
+                .last_full_refreshed_at
+                .is_some_and(|at| at.elapsed() <= within)
     }
 
     pub(crate) fn paths(&self, repo_id: &str, paths: &[String]) -> Option<StatusSnapshot> {
@@ -130,6 +170,22 @@ impl StatusSnapshotCache {
             if entry.version == version {
                 entry.full_snapshot =
                     (snapshot.files.len() <= MAX_CACHED_STATUS_FILES).then_some(snapshot);
+                entry.fast_full_snapshot = None;
+                entry.last_full_refreshed_at = Some(Instant::now());
+                entry.path_snapshots.clear();
+                entry.dirty_paths.clear();
+            }
+        }
+    }
+
+    pub(crate) fn store_fast_full(&self, repo_id: &str, version: u64, snapshot: Arc<StatusSnapshot>) {
+        let mut cache = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        ensure_entry(&mut cache, repo_id);
+        if let Some(entry) = cache.entries.get_mut(repo_id) {
+            if entry.version == version {
+                entry.fast_full_snapshot =
+                    (snapshot.files.len() <= MAX_CACHED_STATUS_FILES).then_some(snapshot);
+                entry.last_full_refreshed_at = Some(Instant::now());
                 entry.path_snapshots.clear();
                 entry.dirty_paths.clear();
             }
@@ -180,6 +236,21 @@ impl StatusSnapshotCache {
                 .files
                 .sort_by(|left, right| left.path.cmp(&right.path));
             full_snapshot.refreshed_at_ms = snapshot.refreshed_at_ms;
+        }
+        if let Some(fast_snapshot_arc) = entry.fast_full_snapshot.as_mut() {
+            let fast_snapshot = Arc::make_mut(fast_snapshot_arc);
+            fast_snapshot
+                .files
+                .retain(|file| !paths.iter().any(|path| file_matches_scope(file, path)));
+            for file in &snapshot.files {
+                if !file.is_ignored() && !fast_snapshot.files.contains(file) {
+                    fast_snapshot.files.push(file.clone());
+                }
+            }
+            fast_snapshot
+                .files
+                .sort_by(|left, right| left.path.cmp(&right.path));
+            fast_snapshot.refreshed_at_ms = snapshot.refreshed_at_ms;
         }
         entry
             .dirty_paths

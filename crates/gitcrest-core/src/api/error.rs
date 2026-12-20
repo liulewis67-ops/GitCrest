@@ -119,7 +119,7 @@ pub(crate) struct ApiErrorDetails {
 }
 
 pub(crate) struct ApiError {
-    status: StatusCode,
+    pub(crate) status: StatusCode,
     code: ApiErrorCode,
     pub(crate) message: String,
     details: Option<serde_json::Value>,

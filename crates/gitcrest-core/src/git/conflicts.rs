@@ -137,6 +137,7 @@ async fn git_output<const N: usize>(
     trailing_arg: Option<OsString>,
 ) -> Result<Vec<u8>, ConflictError> {
     let mut command = Command::new(&service.git_program);
+    super::process::apply_git_process_defaults(&mut command);
     command.arg("-C").arg(repository_path).args(args);
     if let Some(argument) = trailing_arg {
         command.arg(argument);

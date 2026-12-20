@@ -1,7 +1,7 @@
 use super::diff::DiffScope;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum ChangeKind {
+pub enum ChangeKind {
     Modified,
     Added,
     Deleted,
@@ -14,7 +14,7 @@ pub(crate) enum ChangeKind {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum ChangeCategory {
+pub enum ChangeCategory {
     Staged,
     Unstaged,
     Untracked,

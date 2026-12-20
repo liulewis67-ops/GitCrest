@@ -60,7 +60,7 @@ pub enum BranchKind {
     Remote,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BranchError {
     InvalidName,
     NameUnchanged,
@@ -395,10 +395,56 @@ pub async fn read_branches_with_git(
     let branches = references
         .into_iter()
         .map(|branch| {
-            let at_ms = activity.get(&branch.full_name).copied();
+            let at_ms = branch
+                .committer_date_ms
+                .into_iter()
+                .chain(activity.get(&branch.full_name).copied())
+                .max();
             let mut branch = map_branch_reference(branch, current);
             branch.last_activity_at_ms = at_ms;
             branch
+        })
+        .collect();
+    Ok(BranchSnapshot {
+        repo_id,
+        current: current.map(str::to_owned),
+        detached,
+        branches,
+    })
+}
+
+/// Fast two-stage branch loader (B-03): skips per-branch disk reflog reads and full
+/// `upstream:track` computation across thousands of refs; relies on inline
+/// `%(committerdate:unix)` plus favorites & SQLite `branch_activity`.
+pub async fn read_branches_fast_with_favorites(
+    repo_id: String,
+    repository_path: &Path,
+    current: Option<&str>,
+    detached: bool,
+    git: &dyn BranchGitPort,
+    favorites_store: Arc<dyn BranchFavoriteStorePort>,
+) -> Result<BranchSnapshot, BranchError> {
+    let references = git
+        .list_references_fast(repository_path, current)
+        .await
+        .map_err(map_git_error)?;
+    let favorite_repo_id = repo_id.clone();
+    let favorites = tokio::task::spawn_blocking(move || {
+        favorites_store.list_branch_favorites(&favorite_repo_id)
+    })
+    .await
+    .map_err(|_| BranchError::StorageUnavailable)?
+    .map_err(|_| BranchError::StorageUnavailable)?;
+    let favorite_set: std::collections::HashSet<&str> =
+        favorites.iter().map(String::as_str).collect();
+    let branches = references
+        .into_iter()
+        .map(|branch| {
+            let committer_ms = branch.committer_date_ms;
+            let mut mapped = map_branch_reference(branch, current);
+            mapped.last_activity_at_ms = committer_ms;
+            mapped.is_favorite = favorite_set.contains(mapped.full_name.as_str());
+            mapped
         })
         .collect();
     Ok(BranchSnapshot {

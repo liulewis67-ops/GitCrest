@@ -162,6 +162,23 @@ impl StatusReadPort for GitCommandService {
     ) -> Result<crate::domain::status::StatusSnapshot, std::io::Error> {
         super::status_snapshot::read_status(repo_id, repository_path, paths).await
     }
+
+    async fn read_status_fast(
+        &self,
+        repo_id: String,
+        repository_path: &Path,
+        paths: &[String],
+    ) -> Result<crate::domain::status::StatusSnapshot, std::io::Error> {
+        super::status_snapshot::read_status_fast(repo_id, repository_path, paths).await
+    }
+
+    async fn read_ignored_status(
+        &self,
+        repo_id: String,
+        repository_path: &Path,
+    ) -> Result<crate::domain::status::StatusSnapshot, std::io::Error> {
+        super::status_snapshot::read_ignored_status(repo_id, repository_path).await
+    }
 }
 
 impl GitReadPort for GitCommandService {
@@ -220,6 +237,7 @@ impl GitReadPort for GitCommandService {
         use crate::domain::workflow::{MergeKind, MergeRelation};
         let is_ancestor = |ancestor: &str, descendant: &str| {
             let mut command = Command::new(&self.git_program);
+            super::process::apply_git_process_defaults(&mut command);
             command
                 .args(["merge-base", "--is-ancestor", ancestor, descendant])
                 .current_dir(repository_path)
@@ -3740,6 +3758,7 @@ async fn capture_git_output_with_input(
     let capture =
         async {
             let mut command = Command::new(git_program);
+            super::process::apply_git_process_defaults(&mut command);
             command
                 .args(arguments)
                 .env("GIT_TERMINAL_PROMPT", "0")
@@ -4144,6 +4163,7 @@ async fn run_command(
     task.log(format!("git {rendered_args}")).await;
 
     let mut command = Command::new(git_program);
+    super::process::apply_git_process_defaults(&mut command);
     command
         .args(&arguments)
         .env("LC_ALL", "C")

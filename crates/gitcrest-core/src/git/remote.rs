@@ -336,6 +336,7 @@ impl GitRemoteAdapter {
         maximum_output: usize,
     ) -> Result<Option<Vec<u8>>, GitAdapterError> {
         let mut command = Command::new("git");
+        super::process::apply_git_process_defaults(&mut command);
         command
             .arg("-C")
             .arg(repository_path)

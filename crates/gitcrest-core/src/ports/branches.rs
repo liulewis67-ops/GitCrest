@@ -26,6 +26,17 @@ pub(crate) trait BranchGitPort: Send + Sync {
         repository_path: &'a Path,
     ) -> BranchGitFuture<'a, Vec<BranchReference>>;
 
+    /// Fast first-paint branch listing (B-03): reads all refs and committer timestamps in one
+    /// `for-each-ref` call, computing `upstream:track` only for `current_branch` so repositories
+    /// with thousands of branches open in milliseconds.
+    fn list_references_fast<'a>(
+        &'a self,
+        repository_path: &'a Path,
+        _current_branch: Option<&'a str>,
+    ) -> BranchGitFuture<'a, Vec<BranchReference>> {
+        self.list_references(repository_path)
+    }
+
     fn unmerged_commit_count<'a>(
         &'a self,
         repository_path: &'a Path,

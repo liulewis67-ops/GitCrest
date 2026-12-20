@@ -83,6 +83,16 @@ fn map_commit_patch_error(error: CommitPatchError) -> ApiError {
     }
 }
 
+pub(crate) async fn submit_commit_request(
+    state: AppState,
+    repo_id: String,
+    request: commits::CommitRequest,
+) -> Result<TaskSnapshot, ApiError> {
+    commit_repository(State(state), Path(repo_id), Ok(Json(request)))
+        .await
+        .map(|(_, Json(task))| task)
+}
+
 pub(super) async fn commit_repository(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,

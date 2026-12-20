@@ -15,6 +15,7 @@ release
 *.local
 
 # Rust build artifacts
+/target/
 crates/*/target/
 crates/**/target/
 

@@ -5,52 +5,114 @@ use tokio::process::Command;
 
 use crate::domain::status::{ChangeCategory, ChangeKind, StatusFile, StatusSnapshot};
 
+use super::process::apply_git_process_defaults;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct StatusReadOptions {
+    pub(crate) include_ignored: bool,
+}
+
+impl Default for StatusReadOptions {
+    fn default() -> Self {
+        Self {
+            include_ignored: true,
+        }
+    }
+}
+
 pub(super) async fn read_status(
     repo_id: String,
     path: &Path,
     paths: &[String],
 ) -> Result<StatusSnapshot, std::io::Error> {
-    read_scope(repo_id, path, paths).await
+    read_status_with_options(repo_id, path, paths, StatusReadOptions::default()).await
 }
 
-async fn read_scope(
+pub(super) async fn read_status_fast(
     repo_id: String,
     path: &Path,
     paths: &[String],
 ) -> Result<StatusSnapshot, std::io::Error> {
-    let native_path = path.to_owned();
-    let native_paths = paths.to_vec();
-    let native_files =
-        tokio::task::spawn_blocking(move || read_libgit2(&native_path, &native_paths))
-            .await
-            .map_err(|_| std::io::Error::other("Git status worker failed"))?;
-    let files = match native_files {
-        Ok(Some(files)) => filter_paths(files, paths),
-        Ok(None) | Err(_) => read_git_cli(path, paths).await?,
-    };
+    read_status_with_options(
+        repo_id,
+        path,
+        paths,
+        StatusReadOptions {
+            include_ignored: false,
+        },
+    )
+    .await
+}
 
+pub(super) async fn read_ignored_status(
+    repo_id: String,
+    path: &Path,
+) -> Result<StatusSnapshot, std::io::Error> {
+    let native_path = path.to_owned();
+    let native_files = tokio::task::spawn_blocking(move || read_libgit2_ignored(&native_path))
+        .await
+        .map_err(|_| std::io::Error::other("Git ignored status worker failed"))?;
+    let files = match native_files {
+        Ok(files) => files,
+        Err(_) => read_git_cli_ignored(path).await?,
+    };
     Ok(StatusSnapshot {
         repo_id,
-        refreshed_at_ms: std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis()
-            .min(i64::MAX as u128) as i64,
+        refreshed_at_ms: now_ms(),
         files,
     })
 }
 
-fn read_libgit2(path: &Path, paths: &[String]) -> Result<Option<Vec<StatusFile>>, git2::Error> {
+async fn read_status_with_options(
+    repo_id: String,
+    path: &Path,
+    paths: &[String],
+    options: StatusReadOptions,
+) -> Result<StatusSnapshot, std::io::Error> {
+    let native_path = path.to_owned();
+    let native_paths = paths.to_vec();
+    let native_files =
+        tokio::task::spawn_blocking(move || read_libgit2(&native_path, &native_paths, options))
+            .await
+            .map_err(|_| std::io::Error::other("Git status worker failed"))?;
+    let files = match native_files {
+        Ok(Some(files)) => filter_paths(files, paths),
+        Ok(None) | Err(_) => read_git_cli(path, paths, options).await?,
+    };
+
+    Ok(StatusSnapshot {
+        repo_id,
+        refreshed_at_ms: now_ms(),
+        files,
+    })
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis()
+        .min(i64::MAX as u128) as i64
+}
+
+fn read_libgit2(
+    path: &Path,
+    paths: &[String],
+    read_options: StatusReadOptions,
+) -> Result<Option<Vec<StatusFile>>, git2::Error> {
     let repo = Repository::open(path)?;
     let mut options = StatusOptions::new();
     options
         .show(StatusShow::IndexAndWorkdir)
         .include_untracked(true)
         .recurse_untracked_dirs(true)
-        .include_ignored(true)
+        .include_ignored(read_options.include_ignored)
         .recurse_ignored_dirs(false)
         .renames_head_to_index(true)
-        .renames_index_to_workdir(true)
+        // Worktree rename similarity scans compare every deleted tracked file against every
+        // untracked file in O(N*M) and diverge from `git status --porcelain=v2`, which only
+        // reports head-to-index (staged) renames.
+        .renames_index_to_workdir(false)
         .update_index(false);
     if !paths.is_empty() {
         options.disable_pathspec_match(true);
@@ -72,19 +134,95 @@ fn read_libgit2(path: &Path, paths: &[String]) -> Result<Option<Vec<StatusFile>>
             files.push(file);
         }
     }
+
+    // B-02 fix: never fall back to a full worktree scan for path-scoped refreshes.
+    // Only staged Added/Deleted entries can be one half of a head-to-index rename hidden by
+    // the pathspec; reconcile those against the index alone (zero worktree stat() calls).
     if !paths.is_empty()
-        && files.iter().any(|file| {
-            matches!(
-                file.kind,
-                ChangeKind::Added | ChangeKind::Deleted | ChangeKind::Untracked
-            )
-        })
+        && files
+            .iter()
+            .any(|file| matches!(file.index_status.as_str(), "A" | "D"))
     {
-        // A pathspec can hide the opposite side of a rename. Re-run the
-        // complete status only for scopes where rename identity is ambiguous.
-        return read_libgit2(path, &[]);
+        if let Ok(index_renames) = read_index_renames(&repo) {
+            reconcile_staged_renames(&mut files, &index_renames);
+        }
     }
     Ok(Some(files))
+}
+
+fn read_index_renames(repo: &Repository) -> Result<Vec<(String, String)>, git2::Error> {
+    let mut options = StatusOptions::new();
+    options
+        .show(StatusShow::Index)
+        .include_untracked(false)
+        .include_ignored(false)
+        .renames_head_to_index(true)
+        .update_index(false);
+    let statuses = repo.statuses(Some(&mut options))?;
+    let mut renames = Vec::new();
+    for entry in statuses.iter() {
+        if let Some(delta) = entry
+            .head_to_index()
+            .filter(|delta| delta.status() == Delta::Renamed)
+        {
+            if let (Some(old), Some(new)) = (
+                delta.old_file().path_bytes(),
+                delta.new_file().path_bytes(),
+            ) {
+                renames.push((status_path(old), status_path(new)));
+            }
+        }
+    }
+    Ok(renames)
+}
+
+fn reconcile_staged_renames(files: &mut Vec<StatusFile>, renames: &[(String, String)]) {
+    if renames.is_empty() {
+        return;
+    }
+    let mut drop_old_paths = Vec::new();
+    for file in files.iter_mut() {
+        if file.index_status == "A" {
+            if let Some((old_path, _)) = renames.iter().find(|(_, new_path)| new_path == &file.path)
+            {
+                file.index_status = "R".into();
+                file.original_path = Some(old_path.clone());
+                file.kind = change_kind('R', file.worktree_status.chars().next().unwrap_or('.'));
+                drop_old_paths.push(old_path.clone());
+            }
+        }
+    }
+    if !drop_old_paths.is_empty() {
+        files.retain(|file| {
+            !(file.index_status == "D"
+                && file.worktree_status == "."
+                && drop_old_paths.iter().any(|old| old == &file.path))
+        });
+    }
+}
+
+fn read_libgit2_ignored(path: &Path) -> Result<Vec<StatusFile>, git2::Error> {
+    let repo = Repository::open(path)?;
+    let mut options = StatusOptions::new();
+    options
+        .show(StatusShow::Workdir)
+        .include_untracked(false)
+        .recurse_untracked_dirs(false)
+        .include_ignored(true)
+        .recurse_ignored_dirs(false)
+        .renames_head_to_index(false)
+        .renames_index_to_workdir(false)
+        .update_index(false);
+    let statuses = repo.statuses(Some(&mut options))?;
+    let mut files = Vec::new();
+    for entry in statuses.iter() {
+        if entry.status().contains(Status::IGNORED) {
+            if let Some(file) = convert_status_entry(&entry) {
+                files.push(file);
+            }
+        }
+    }
+    Ok(files)
 }
 
 fn convert_status_entry(entry: &git2::StatusEntry<'_>) -> Option<StatusFile> {
@@ -213,8 +351,13 @@ fn path_matches(file_path: &str, requested_path: &str) -> bool {
             .is_some_and(|suffix| suffix.starts_with('/'))
 }
 
-async fn read_git_cli(path: &Path, paths: &[String]) -> Result<Vec<StatusFile>, std::io::Error> {
+async fn read_git_cli(
+    path: &Path,
+    paths: &[String],
+    options: StatusReadOptions,
+) -> Result<Vec<StatusFile>, std::io::Error> {
     let mut command = Command::new("git");
+    apply_git_process_defaults(&mut command);
     command
         .arg("--literal-pathspecs")
         .arg("-C")
@@ -224,9 +367,12 @@ async fn read_git_cli(path: &Path, paths: &[String]) -> Result<Vec<StatusFile>, 
             "--porcelain=v2",
             "-z",
             "--untracked-files=all",
-            "--ignored=matching",
+            if options.include_ignored {
+                "--ignored=matching"
+            } else {
+                "--ignored=no"
+            },
         ])
-        .env("GIT_OPTIONAL_LOCKS", "0")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -241,6 +387,36 @@ async fn read_git_cli(path: &Path, paths: &[String]) -> Result<Vec<StatusFile>, 
         return Err(std::io::Error::other("Git status failed"));
     }
     Ok(parse_porcelain_v2(&output.stdout))
+}
+
+async fn read_git_cli_ignored(path: &Path) -> Result<Vec<StatusFile>, std::io::Error> {
+    let mut command = Command::new("git");
+    apply_git_process_defaults(&mut command);
+    command
+        .arg("--literal-pathspecs")
+        .arg("-C")
+        .arg(path)
+        .args([
+            "status",
+            "--porcelain=v2",
+            "-z",
+            "--untracked-files=no",
+            "--ignored=matching",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    let output = tokio::time::timeout(std::time::Duration::from_secs(30), command.output())
+        .await
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "Git status timed out"))??;
+    if !output.status.success() {
+        return Err(std::io::Error::other("Git status failed"));
+    }
+    Ok(parse_porcelain_v2(&output.stdout)
+        .into_iter()
+        .filter(|file| file.is_ignored())
+        .collect())
 }
 
 fn parse_porcelain_v2(output: &[u8]) -> Vec<StatusFile> {
@@ -484,9 +660,24 @@ mod tests {
         fs::write(root.path().join("ignored-dir/deep/inside.txt"), "ignored\n").unwrap();
         git(root.path(), &["mv", "rename-old.txt", "rename-new.txt"]);
 
-        let native = sorted(read_libgit2(root.path(), &[]).unwrap().unwrap());
-        let cli = sorted(read_git_cli(root.path(), &[]).await.unwrap());
+        let full_opts = StatusReadOptions {
+            include_ignored: true,
+        };
+        let fast_opts = StatusReadOptions {
+            include_ignored: false,
+        };
+        let native = sorted(read_libgit2(root.path(), &[], full_opts).unwrap().unwrap());
+        let cli = sorted(read_git_cli(root.path(), &[], full_opts).await.unwrap());
         assert_eq!(native, cli);
+
+        let fast_native = sorted(read_libgit2(root.path(), &[], fast_opts).unwrap().unwrap());
+        let fast_cli = sorted(read_git_cli(root.path(), &[], fast_opts).await.unwrap());
+        assert_eq!(fast_native, fast_cli);
+        assert!(fast_native.iter().all(|file| !file.is_ignored()));
+
+        let ignored_only = sorted(read_ignored_status("repo-test".into(), root.path()).await.unwrap().files);
+        assert!(ignored_only.iter().all(|file| file.is_ignored()));
+        assert!(ignored_only.iter().any(|file| file.path == "visible.ignored"));
 
         let renamed = native
             .iter()
@@ -498,8 +689,20 @@ mod tests {
 
         let paths = vec!["untracked-dir".to_owned()];
         let filtered = sorted(filter_paths(native.clone(), &paths));
-        let scoped_cli = sorted(read_git_cli(root.path(), &paths).await.unwrap());
+        let scoped_cli = sorted(read_git_cli(root.path(), &paths, full_opts).await.unwrap());
         assert_eq!(filtered, scoped_cli, "scope {paths:?}");
+
+        // Scoped refresh on a newly renamed file reconciles staged rename identity via index-only scan
+        // without rescanning the whole worktree.
+        let scoped_rename = read_libgit2(root.path(), &["rename-new.txt".into()], fast_opts)
+            .unwrap()
+            .unwrap();
+        assert_eq!(scoped_rename.len(), 1);
+        assert_eq!(scoped_rename[0].kind, ChangeKind::Renamed);
+        assert_eq!(
+            scoped_rename[0].original_path.as_deref(),
+            Some("rename-old.txt")
+        );
 
         // A complete status pass retains rename identity when the requested
         // path only names the new side; a Git pathspec status sees an add.
@@ -538,14 +741,16 @@ mod tests {
             .unwrap();
         assert!(!output.status.success());
 
-        assert!(read_libgit2(root.path(), &[]).unwrap().is_none());
-        let via_status_service = read_scope("repo-test".into(), root.path(), &[])
-            .await
-            .unwrap()
-            .files;
+        let full_opts = StatusReadOptions::default();
+        assert!(read_libgit2(root.path(), &[], full_opts).unwrap().is_none());
+        let via_status_service =
+            read_status_with_options("repo-test".into(), root.path(), &[], full_opts)
+                .await
+                .unwrap()
+                .files;
         assert_eq!(
             via_status_service,
-            read_git_cli(root.path(), &[]).await.unwrap()
+            read_git_cli(root.path(), &[], full_opts).await.unwrap()
         );
         assert_eq!(via_status_service[0].index_status, "U");
         assert_eq!(via_status_service[0].worktree_status, "U");

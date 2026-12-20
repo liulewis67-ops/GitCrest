@@ -31,7 +31,7 @@ use crate::{
 
 pub(crate) async fn run() -> i32 {
     if env::var_os("GITCREST_GIT_ASKPASS").as_deref() == Some(std::ffi::OsStr::new("1")) {
-        return i32::from(run_git_askpass().is_err());
+        return run_askpass_cli();
     }
 
     match run_server().await {
@@ -41,6 +41,12 @@ pub(crate) async fn run() -> i32 {
             1
         }
     }
+}
+
+/// Entrypoint for single-binary GUI processes invoked by Git as `GIT_ASKPASS`.
+/// Must be called on line 1 of `main()` before spawning threads or GUI windows.
+pub(crate) fn run_askpass_cli() -> i32 {
+    i32::from(run_git_askpass().is_err())
 }
 
 fn run_git_askpass() -> Result<(), credentials::CredentialError> {
@@ -62,13 +68,19 @@ fn run_git_askpass() -> Result<(), credentials::CredentialError> {
         .map_err(|_| credentials::CredentialError::Unavailable)
 }
 
-async fn run_server() -> Result<(), Box<dyn std::error::Error>> {
-    let mut shutdown = shutdown::Shutdown::listen();
-    let config = AppConfig::from_env()?;
-    if shutdown.is_requested() {
-        return Ok(());
-    }
-    let database_path = config.database_path;
+pub(crate) struct BootstrapOptions {
+    pub(crate) database_path: std::path::PathBuf,
+    pub(crate) operation_creation_enabled: bool,
+    pub(crate) write_token: String,
+    pub(crate) read_only_token: Option<String>,
+    pub(crate) conflict_token: Option<String>,
+}
+
+pub(crate) async fn assemble_app_state(
+    options: BootstrapOptions,
+    mut shutdown: Option<&mut shutdown::Shutdown>,
+) -> Result<Option<AppState>, Box<dyn std::error::Error + Send + Sync>> {
+    let database_path = options.database_path;
     let pipeline_data_dir = database_path
         .parent()
         .map(std::path::Path::to_path_buf)
@@ -84,8 +96,8 @@ async fn run_server() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|error| {
             format!("Could not initialize the repository database at {display_path}: {error}")
         })?;
-    if shutdown.is_requested() {
-        return Ok(());
+    if shutdown.as_deref().is_some_and(shutdown::Shutdown::is_requested) {
+        return Ok(None);
     }
     let ephemeral_contexts =
         Arc::new(crate::features::pipelines::ephemeral::EphemeralContexts::default());
@@ -148,12 +160,14 @@ async fn run_server() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|_| "Could not recover background task history")?
         .with_write_access(write_access)
         .with_branch_activity(Arc::new(store.clone()));
-    shutdown.watch_tasks(tasks.clone());
+    if let Some(shutdown_handle) = shutdown.as_deref_mut() {
+        shutdown_handle.watch_tasks(tasks.clone());
+    }
     tasks.start_retention_cleanup();
-    if shutdown.is_requested() {
+    if shutdown.as_deref().is_some_and(shutdown::Shutdown::is_requested) {
         tasks.begin_shutdown().await;
         tasks.drain_workers(Duration::from_secs(5)).await;
-        return Ok(());
+        return Ok(None);
     }
     let clones = CloneService::new(
         tasks.clone(),
@@ -187,9 +201,9 @@ async fn run_server() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
     let state = AppState {
-        read_write_token: Arc::new(config.write_token),
-        read_only_token: config.read_only_token.map(Arc::new),
-        conflict_token: config.conflict_token.map(Arc::new),
+        read_write_token: Arc::new(options.write_token),
+        read_only_token: options.read_only_token.map(Arc::new),
+        conflict_token: options.conflict_token.map(Arc::new),
         shelf_store: Arc::new(store.clone()),
         operation_queries: crate::features::operations::query::OperationQueryService {
             store: Arc::new(store.clone()),
@@ -199,7 +213,7 @@ async fn run_server() -> Result<(), Box<dyn std::error::Error>> {
             repository_targets.clone(),
             git_commands.clone(),
         ),
-        operation_creation: config.operation_creation_enabled.then(|| {
+        operation_creation: options.operation_creation_enabled.then(|| {
             crate::features::operations::creation::OperationCreationService {
                 actions: crate::features::operations::actions::OperationActionService::assemble(
                     store.clone(),
@@ -245,11 +259,39 @@ async fn run_server() -> Result<(), Box<dyn std::error::Error>> {
     };
     // Unfinished pipeline runs are looked at before triggers can start new ones.
     state.pipelines.recover_on_startup().await;
-    if shutdown.is_requested() {
+    if shutdown.as_deref().is_some_and(shutdown::Shutdown::is_requested) {
         tasks.begin_shutdown().await;
         tasks.drain_workers(Duration::from_secs(5)).await;
+        return Ok(None);
+    }
+    Ok(Some(state))
+}
+
+async fn run_server() -> Result<(), Box<dyn std::error::Error>> {
+    let mut shutdown = shutdown::Shutdown::listen();
+    let config = AppConfig::from_env()?;
+    if shutdown.is_requested() {
         return Ok(());
     }
+    let Some(state) = assemble_app_state(
+        BootstrapOptions {
+            database_path: config.database_path,
+            operation_creation_enabled: config.operation_creation_enabled,
+            write_token: config.write_token,
+            read_only_token: config.read_only_token,
+            conflict_token: config.conflict_token,
+        },
+        Some(&mut shutdown),
+    )
+    .await
+    .map_err(|error| -> Box<dyn std::error::Error> { error })?
+    else {
+        return Ok(());
+    };
+    let repositories = state.repositories.clone();
+    let status = state.status.clone();
+    let tasks = state.tasks.clone();
+    let events = state.events.clone();
     let admission = Arc::new(tokio::sync::RwLock::new(()));
     shutdown.allow_idle_recovery(tasks.clone(), admission.clone());
     let request_admission = admission.clone();

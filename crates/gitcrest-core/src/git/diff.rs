@@ -167,6 +167,7 @@ async fn run_diff(
     input: Option<&[u8]>,
 ) -> Result<Vec<u8>, DiffError> {
     let mut command = Command::new("git");
+    super::process::apply_git_process_defaults(&mut command);
     command
         .arg("-C")
         .arg(repository_path)

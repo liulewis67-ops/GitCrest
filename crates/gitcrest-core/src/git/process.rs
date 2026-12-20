@@ -9,6 +9,29 @@ use crate::domain::error::WorkflowError;
 
 const MAX_PREFLIGHT_OUTPUT: usize = 2 * 1024 * 1024;
 const PREFLIGHT_DEADLINE: Duration = Duration::from_secs(20);
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Apply standard background Git subprocess defaults: suppress optional index locks
+/// and prevent console window flashes on Windows GUI builds.
+pub(crate) fn apply_git_process_defaults(command: &mut Command) {
+    command.env("GIT_OPTIONAL_LOCKS", "0");
+    #[cfg(windows)]
+    command.creation_flags(CREATE_NO_WINDOW);
+}
+
+/// Apply standard background Git subprocess defaults to a synchronous `std::process::Command`.
+#[allow(dead_code)]
+pub(crate) fn apply_std_git_process_defaults(command: &mut std::process::Command) {
+    command.env("GIT_OPTIONAL_LOCKS", "0");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+}
+
 pub(super) fn text(bytes: &[u8]) -> Result<&str, WorkflowError> {
     std::str::from_utf8(bytes)
         .map(str::trim)
@@ -40,6 +63,7 @@ async fn run_git_inner(
     allow_nonzero: bool,
 ) -> Result<Option<Vec<u8>>, WorkflowError> {
     let mut command = Command::new(git_program);
+    apply_git_process_defaults(&mut command);
     command
         .current_dir(repository_path)
         .args(arguments)

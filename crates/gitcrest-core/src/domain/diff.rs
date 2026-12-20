@@ -1,7 +1,7 @@
 use super::status::ChangeKind;
 
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
-pub(crate) enum DiffScope {
+pub enum DiffScope {
     WorkingTree,
     Index,
     Commit,
@@ -9,7 +9,7 @@ pub(crate) enum DiffScope {
 
 /// How much unchanged text a patch carries around each change.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum DiffContext {
+pub enum DiffContext {
     /// Three lines of context: the hunks that staging selections address.
     #[default]
     Hunks,
@@ -18,23 +18,23 @@ pub(crate) enum DiffContext {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct DiffSelection {
-    pub(crate) hunk_index: usize,
-    pub(crate) row_index: Option<usize>,
+pub struct DiffSelection {
+    pub hunk_index: usize,
+    pub row_index: Option<usize>,
     /// One half of a row that pairs a deleted line with an added line; `None` selects the whole row.
-    pub(crate) side: Option<DiffRowSide>,
+    pub side: Option<DiffRowSide>,
 }
 
 /// The deleted (old) or added (new) line of a change row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) enum DiffRowSide {
+pub enum DiffRowSide {
     Old,
     New,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum DiffContentStatus {
+pub enum DiffContentStatus {
     Text,
     Binary,
     Empty,
@@ -53,40 +53,40 @@ pub(crate) enum DiffWorktreeEntryKind {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum DiffRowKind {
+pub enum DiffRowKind {
     Context,
     Change,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct DiffRow {
-    pub(crate) kind: DiffRowKind,
-    pub(crate) old_line: Option<u32>,
-    pub(crate) new_line: Option<u32>,
-    pub(crate) old_text: Option<String>,
-    pub(crate) new_text: Option<String>,
-    pub(crate) patch_change_lines: Vec<usize>,
-    pub(crate) old_position: Option<u32>,
-    pub(crate) new_position: Option<u32>,
+pub struct DiffRow {
+    pub kind: DiffRowKind,
+    pub old_line: Option<u32>,
+    pub new_line: Option<u32>,
+    pub old_text: Option<String>,
+    pub new_text: Option<String>,
+    pub patch_change_lines: Vec<usize>,
+    pub old_position: Option<u32>,
+    pub new_position: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct DiffHunk {
-    pub(crate) old_start: u32,
-    pub(crate) old_lines: u32,
-    pub(crate) new_start: u32,
-    pub(crate) new_lines: u32,
-    pub(crate) rows: Vec<DiffRow>,
+pub struct DiffHunk {
+    pub old_start: u32,
+    pub old_lines: u32,
+    pub new_start: u32,
+    pub new_lines: u32,
+    pub rows: Vec<DiffRow>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct DiffDocument {
-    pub(crate) repo_id: String,
-    pub(crate) path: String,
-    pub(crate) revision: String,
-    pub(crate) original_path: Option<String>,
-    pub(crate) scope: DiffScope,
-    pub(crate) change_kind: ChangeKind,
-    pub(crate) status: DiffContentStatus,
-    pub(crate) hunks: Vec<DiffHunk>,
+pub struct DiffDocument {
+    pub repo_id: String,
+    pub path: String,
+    pub revision: String,
+    pub original_path: Option<String>,
+    pub scope: DiffScope,
+    pub change_kind: ChangeKind,
+    pub status: DiffContentStatus,
+    pub hunks: Vec<DiffHunk>,
 }

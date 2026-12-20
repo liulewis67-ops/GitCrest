@@ -37,9 +37,25 @@ impl RepositoryGitPort for GitRepositoryAdapter {
         })
     }
     fn worktree_root<'a>(&'a self, path: &'a Path) -> RepositoryGitFuture<'a, PathBuf> {
+        let path_buf = path.to_path_buf();
         Box::pin(async move {
+            let probe_path = path_buf.clone();
+            if let Ok(Some(workdir)) = tokio::task::spawn_blocking(move || {
+                let repo = git2::Repository::discover(&probe_path).ok()?;
+                let workdir = repo.workdir()?.to_path_buf();
+                let canonical_probe = std::fs::canonicalize(&probe_path).ok()?;
+                let canonical_git = std::fs::canonicalize(repo.path()).ok()?;
+                if canonical_probe.starts_with(&canonical_git) {
+                    return None;
+                }
+                Some(workdir)
+            })
+            .await
+            {
+                return Ok(workdir);
+            }
             let root = self
-                .git_output(path, ["rev-parse", "--show-toplevel"])
+                .git_output(&path_buf, ["rev-parse", "--show-toplevel"])
                 .await?;
             Ok(PathBuf::from(root))
         })
@@ -49,9 +65,24 @@ impl RepositoryGitPort for GitRepositoryAdapter {
         &'a self,
         repository_path: &'a Path,
     ) -> RepositoryGitFuture<'a, Option<String>> {
+        let path_buf = repository_path.to_path_buf();
         Box::pin(async move {
+            let probe_path = path_buf.clone();
+            if let Ok(Ok(head_opt)) = tokio::task::spawn_blocking(move || {
+                let repo = git2::Repository::open(probe_path)?;
+                let head_result = match repo.head() {
+                    Ok(head) => Ok(head.target().map(|oid| oid.to_string())),
+                    Err(err) if err.code() == git2::ErrorCode::UnbornBranch => Ok(None),
+                    Err(err) => Err(err),
+                };
+                head_result
+            })
+            .await
+            {
+                return Ok(head_opt);
+            }
             match self
-                .git_output(repository_path, ["rev-parse", "--verify", "HEAD"])
+                .git_output(&path_buf, ["rev-parse", "--verify", "HEAD"])
                 .await
             {
                 Ok(head) if !head.is_empty() => Ok(Some(head)),
@@ -65,10 +96,25 @@ impl RepositoryGitPort for GitRepositoryAdapter {
         &'a self,
         repository_path: &'a Path,
     ) -> RepositoryGitFuture<'a, Option<String>> {
+        let path_buf = repository_path.to_path_buf();
         Box::pin(async move {
+            let probe_path = path_buf.clone();
+            if let Ok(Ok(branch_opt)) = tokio::task::spawn_blocking(move || {
+                let repo = git2::Repository::open(probe_path)?;
+                let head = repo.find_reference("HEAD")?;
+                let branch = head
+                    .symbolic_target()
+                    .and_then(|target| target.strip_prefix("refs/heads/"))
+                    .map(str::to_owned);
+                Ok::<Option<String>, git2::Error>(branch)
+            })
+            .await
+            {
+                return Ok(branch_opt);
+            }
             match self
                 .git_output(
-                    repository_path,
+                    &path_buf,
                     ["symbolic-ref", "--quiet", "--short", "HEAD"],
                 )
                 .await
@@ -81,8 +127,18 @@ impl RepositoryGitPort for GitRepositoryAdapter {
     }
 
     fn common_dir<'a>(&'a self, repository_path: &'a Path) -> RepositoryGitFuture<'a, PathBuf> {
+        let path_buf = repository_path.to_path_buf();
         Box::pin(async move {
-            self.git_output(repository_path, ["rev-parse", "--git-common-dir"])
+            let probe_path = path_buf.clone();
+            if let Ok(Ok(common)) = tokio::task::spawn_blocking(move || {
+                let repo = git2::Repository::open(probe_path)?;
+                Ok::<PathBuf, git2::Error>(repo.commondir().to_path_buf())
+            })
+            .await
+            {
+                return Ok(common);
+            }
+            self.git_output(&path_buf, ["rev-parse", "--git-common-dir"])
                 .await
                 .map(PathBuf::from)
                 .map_err(|error| match error {
@@ -136,6 +192,7 @@ impl GitRepositoryAdapter {
         template_directory: Option<&Path>,
     ) -> Result<(), RepositoryError> {
         let mut command = Command::new("git");
+        super::process::apply_git_process_defaults(&mut command);
         command
             .arg("-C")
             .arg(repository_path)
@@ -174,7 +231,9 @@ impl GitRepositoryAdapter {
         path: &Path,
         args: [&str; N],
     ) -> Result<String, RepositoryError> {
-        let output = Command::new("git")
+        let mut command = Command::new("git");
+        super::process::apply_git_process_defaults(&mut command);
+        let output = command
             .arg("-C")
             .arg(path)
             .args(args)

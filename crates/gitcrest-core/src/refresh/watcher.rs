@@ -18,6 +18,7 @@ use tokio::{
 
 use crate::{
     features::{repositories::RepositoryManager, status::StatusService},
+    git::process::apply_git_process_defaults,
     ports::{repository::RepositoryPathPort, status::StatusReadPort},
     EventBus,
 };
@@ -26,6 +27,29 @@ const EVENT_QUEUE_CAPACITY: usize = 4096;
 const MAX_DIRTY_PATHS: usize = 256;
 const DEBOUNCE: Duration = Duration::from_millis(100);
 const RECONCILE_INTERVAL: Duration = Duration::from_secs(3);
+/// Suppress redundant `watcherAttached` full invalidation if the repository already
+/// completed a full status snapshot within this window (B-04).
+const WATCHER_ATTACH_SUPPRESS_WINDOW: Duration = Duration::from_secs(2);
+
+const HEAVY_IGNORED_TOP_DIRS: &[&str] = &[
+    "node_modules",
+    "target",
+    ".next",
+    ".nuxt",
+    "dist",
+    "dist-website",
+    "build",
+    "out",
+    ".gradle",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".cache",
+    ".turbo",
+    "vendor",
+    ".idea",
+    ".vs",
+];
 
 #[derive(Clone)]
 struct WatchInput {
@@ -84,10 +108,15 @@ struct WatchLocation {
     root: PathBuf,
     git_dir: PathBuf,
     common_dir: PathBuf,
+    ignored_top_dirs: HashSet<String>,
 }
 
 struct Registration {
-    _watcher: notify::RecommendedWatcher,
+    watcher: notify::RecommendedWatcher,
+    root: PathBuf,
+    pruned_mode: bool,
+    watched_top_dirs: HashSet<String>,
+    ignored_top_dirs: HashSet<String>,
 }
 
 struct WatchFailure {
@@ -192,7 +221,10 @@ async fn reconcile_repositories<R, G>(
         .into_iter()
         .filter(|repository| repository.availability == "available")
     {
-        if registrations.contains_key(&repository.repo_id) {
+        if let Some(registration) = registrations.get_mut(&repository.repo_id) {
+            if registration.pruned_mode {
+                sync_pruned_top_level_watches(registration).await;
+            }
             continue;
         }
         if let Some(failure) = failures.get_mut(&repository.repo_id) {
@@ -218,10 +250,14 @@ async fn reconcile_repositories<R, G>(
             Ok(registration) => {
                 failures.remove(&repository.repo_id);
                 registrations.insert(repository.repo_id.clone(), registration);
-                let scope = pending.entry(repository.repo_id).or_default();
-                scope.full("watcherAttached");
-                scope.repository_updated = true;
-                scope.refs_changed = true;
+                // B-04 fix: skip duplicate full refresh storm if the repo just completed its
+                // initial status snapshot when opened.
+                if !status.has_recent_full_snapshot(&repository.repo_id, WATCHER_ATTACH_SUPPRESS_WINDOW) {
+                    let scope = pending.entry(repository.repo_id).or_default();
+                    scope.full("watcherAttached");
+                    scope.repository_updated = true;
+                    scope.refs_changed = true;
+                }
             }
             Err(()) => {
                 failures
@@ -258,10 +294,13 @@ where
     let common_dir = git_path(&root, "--git-common-dir").await?;
     let git_dir = absolute_git_path(&root, git_dir);
     let common_dir = absolute_git_path(&root, common_dir);
+    let (pruned_top_dirs, watched_top_dirs) = classify_top_level_directories(&root).await;
+    let pruned_mode = !pruned_top_dirs.is_empty();
     let callback_location = WatchLocation {
         root: root.clone(),
         git_dir: git_dir.clone(),
         common_dir: common_dir.clone(),
+        ignored_top_dirs: pruned_top_dirs.clone(),
     };
     let repo_id = repo_id.to_owned();
     let sender = sender.clone();
@@ -299,43 +338,128 @@ where
     })
     .map_err(|_| ())?;
 
-    watcher
-        .watch(&root, RecursiveMode::Recursive)
-        .map_err(|_| ())?;
-    if git_dir != common_dir && !git_dir.starts_with(&root) {
+    if pruned_mode {
+        // B-04 fix: watch root non-recursively and only recurse into non-ignored top-level
+        // directories so heavy ignored build trees (`node_modules`, `target`, `dist`, etc.)
+        // never exhaust OS watch handles or overflow the event queue.
         watcher
-            .watch(&git_dir, RecursiveMode::Recursive)
+            .watch(&root, RecursiveMode::NonRecursive)
             .map_err(|_| ())?;
-    }
-    let mut metadata_roots = HashSet::new();
-    metadata_roots.insert(common_dir.clone());
-    for metadata_root in metadata_roots {
-        if metadata_root.starts_with(&root) {
-            continue;
+        for dir_name in &watched_top_dirs {
+            let dir_path = root.join(dir_name);
+            let _ = watcher.watch(&dir_path, RecursiveMode::Recursive);
         }
+        watch_git_metadata(&mut watcher, &git_dir).await?;
+        if common_dir != git_dir {
+            watch_git_metadata(&mut watcher, &common_dir).await?;
+        }
+    } else {
         watcher
-            .watch(&metadata_root, RecursiveMode::NonRecursive)
+            .watch(&root, RecursiveMode::Recursive)
             .map_err(|_| ())?;
-        for child in ["refs", "worktrees", "rebase-merge", "rebase-apply"] {
-            let path = metadata_root.join(child);
-            if tokio::fs::metadata(&path).await.is_ok() {
-                watcher
-                    .watch(&path, RecursiveMode::Recursive)
-                    .map_err(|_| ())?;
-            }
-        }
-        let info = metadata_root.join("info");
-        if tokio::fs::metadata(&info).await.is_ok() {
+        if git_dir != common_dir && !git_dir.starts_with(&root) {
             watcher
-                .watch(&info, RecursiveMode::NonRecursive)
+                .watch(&git_dir, RecursiveMode::Recursive)
                 .map_err(|_| ())?;
         }
+        if !common_dir.starts_with(&root) {
+            watch_git_metadata(&mut watcher, &common_dir).await?;
+        }
     }
-    Ok(Registration { _watcher: watcher })
+    Ok(Registration {
+        watcher,
+        root,
+        pruned_mode,
+        watched_top_dirs,
+        ignored_top_dirs: pruned_top_dirs,
+    })
+}
+
+async fn watch_git_metadata(
+    watcher: &mut notify::RecommendedWatcher,
+    metadata_root: &Path,
+) -> Result<(), ()> {
+    watcher
+        .watch(metadata_root, RecursiveMode::NonRecursive)
+        .map_err(|_| ())?;
+    for child in ["refs", "worktrees", "rebase-merge", "rebase-apply"] {
+        let path = metadata_root.join(child);
+        if tokio::fs::metadata(&path).await.is_ok() {
+            let _ = watcher.watch(&path, RecursiveMode::Recursive);
+        }
+    }
+    let info = metadata_root.join("info");
+    if tokio::fs::metadata(&info).await.is_ok() {
+        let _ = watcher.watch(&info, RecursiveMode::NonRecursive);
+    }
+    Ok(())
+}
+
+async fn classify_top_level_directories(root: &Path) -> (HashSet<String>, HashSet<String>) {
+    let root = root.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        let mut ignored = HashSet::new();
+        let mut watched = HashSet::new();
+        let Ok(entries) = std::fs::read_dir(&root) else {
+            return (ignored, watched);
+        };
+        let repo = git2::Repository::open(&root).ok();
+        for entry in entries.flatten() {
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            if !file_type.is_dir() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name == ".git" {
+                continue;
+            }
+            let is_heavy = HEAVY_IGNORED_TOP_DIRS
+                .iter()
+                .any(|candidate| candidate.eq_ignore_ascii_case(&name));
+            let is_git_ignored = repo
+                .as_ref()
+                .and_then(|r| r.is_path_ignored(Path::new(&name)).ok())
+                .unwrap_or(false);
+            if is_git_ignored || is_heavy {
+                if is_git_ignored {
+                    ignored.insert(name);
+                } else {
+                    watched.insert(name);
+                }
+            } else {
+                watched.insert(name);
+            }
+        }
+        (ignored, watched)
+    })
+    .await
+    .unwrap_or_default()
+}
+
+async fn sync_pruned_top_level_watches(registration: &mut Registration) {
+    let (_, current_watched) = classify_top_level_directories(&registration.root).await;
+    for dir_name in current_watched {
+        if !registration.watched_top_dirs.contains(&dir_name)
+            && !registration.ignored_top_dirs.contains(&dir_name)
+        {
+            let dir_path = registration.root.join(&dir_name);
+            if registration
+                .watcher
+                .watch(&dir_path, RecursiveMode::Recursive)
+                .is_ok()
+            {
+                registration.watched_top_dirs.insert(dir_name);
+            }
+        }
+    }
 }
 
 async fn git_path(root: &Path, argument: &str) -> Result<PathBuf, ()> {
-    let output = tokio::process::Command::new("git")
+    let mut command = tokio::process::Command::new("git");
+    apply_git_process_defaults(&mut command);
+    let output = command
         .arg("-C")
         .arg(root)
         .args(["rev-parse", argument])
@@ -448,6 +572,11 @@ fn classify_path(path: &Path, location: &WatchLocation) -> DirtyScope {
         return scope;
     };
     let path_string = relative.to_string_lossy().replace('\\', "/");
+    if let Some(top_segment) = path_string.split('/').next() {
+        if location.ignored_top_dirs.contains(top_segment) {
+            return scope;
+        }
+    }
     if path_string == ".git" {
         scope.full("gitDirectoryChanged");
         scope.repository_updated = true;
@@ -511,6 +640,7 @@ mod tests {
             root: root.to_path_buf(),
             git_dir: root.join(".git"),
             common_dir: root.join(".git"),
+            ignored_top_dirs: HashSet::new(),
         }
     }
 
@@ -718,6 +848,85 @@ mod tests {
         })
         .await
         .expect("external ref updates should refresh branch and history views");
+        let _ = shutdown_sender.send(true);
+        watcher.await.unwrap();
+    }
+
+    #[test]
+    fn prunes_heavy_ignored_top_level_directories_from_watch_events() {
+        let root = PathBuf::from("C:/fixture");
+        let location = WatchLocation {
+            root: root.clone(),
+            git_dir: root.join(".git"),
+            common_dir: root.join(".git"),
+            ignored_top_dirs: HashSet::from(["node_modules".into(), "target".into()]),
+        };
+        assert!(classify_path(&root.join("node_modules/pkg/index.js"), &location).is_empty());
+        assert!(classify_path(&root.join("target/debug/app.exe"), &location).is_empty());
+        assert_eq!(
+            classify_path(&root.join("src/main.rs"), &location).paths,
+            BTreeSet::from(["src/main.rs".into()])
+        );
+    }
+
+    #[tokio::test]
+    async fn suppresses_redundant_watcher_attached_after_recent_full_snapshot() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("recent-snap-repo");
+        std::fs::create_dir(&root).unwrap();
+        let git = |arguments: &[&str]| {
+            let mut command = Command::new("git");
+            crate::git::process::apply_std_git_process_defaults(&mut command);
+            let output = command.arg("-C").arg(&root).args(arguments).output().unwrap();
+            assert!(output.status.success());
+        };
+        git(&["init", "--quiet"]);
+        git(&["config", "user.name", "Watcher Test"]);
+        git(&["config", "user.email", "watcher@example.invalid"]);
+        std::fs::write(root.join("tracked.txt"), "initial\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "--quiet", "-m", "initial"]);
+
+        let repositories = RepositoryManager::default();
+        let repository = repositories
+            .open_path(root.to_str().unwrap())
+            .await
+            .unwrap();
+        let status = StatusService::new(repositories.clone());
+        // Complete an initial fast snapshot right before starting the watcher.
+        let _ = status.snapshot_fast_cached(&repository.repo_id).await.unwrap();
+        assert!(status.has_recent_full_snapshot(&repository.repo_id, WATCHER_ATTACH_SUPPRESS_WINDOW));
+
+        let events = EventBus::default();
+        let mut receiver = events.subscribe();
+        let (shutdown_sender, shutdown_receiver) = watch::channel(false);
+        let watcher = tokio::spawn(run(
+            repositories.clone(),
+            status.clone(),
+            events,
+            shutdown_receiver,
+        ));
+
+        // No redundant `watcherAttached` full refresh should be emitted within 500ms.
+        let unexpected = tokio::time::timeout(Duration::from_millis(500), async {
+            loop {
+                let event = receiver.recv().await.unwrap();
+                if event.repo_id.as_deref() == Some(&repository.repo_id)
+                    && event.event_type == "status.changed"
+                    && event.payload["reasons"]
+                        .as_array()
+                        .is_some_and(|reasons| reasons.iter().any(|r| r == "watcherAttached"))
+                {
+                    return true;
+                }
+            }
+        })
+        .await;
+        assert!(
+            unexpected.is_err(),
+            "watcherAttached full refresh should be suppressed right after initial snapshot"
+        );
+
         let _ = shutdown_sender.send(true);
         watcher.await.unwrap();
     }

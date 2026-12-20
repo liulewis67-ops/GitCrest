@@ -1,8 +1,9 @@
 mod service;
 
 mod dto;
-mod handlers;
+pub(crate) mod handlers;
 pub(crate) mod routes;
 
-pub(crate) use dto::*;
+pub use dto::*;
+pub use service::CommitError;
 pub(crate) use service::*;

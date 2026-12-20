@@ -72,4 +72,6 @@ pub(crate) struct BranchReference {
     pub(crate) behind: Option<u32>,
     /// Folder of the working tree that has this branch checked out, when there is one.
     pub(crate) worktree_path: Option<String>,
+    /// Committer timestamp (Unix ms) retrieved inline by `for-each-ref` without touching reflogs.
+    pub(crate) committer_date_ms: Option<i64>,
 }

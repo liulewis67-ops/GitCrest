@@ -11,11 +11,14 @@ use crate::domain::{
     workflow::{WorkflowBackupNamespace, WorkflowBackupReference, WorkflowRemoteBranchComparison},
 };
 
-use super::process::{run_git, text};
+use super::process::{apply_git_process_defaults, run_git, text};
 use crate::ports::branches::{BranchGitFuture, BranchGitPort};
 
 const MAX_BRANCH_OUTPUT: usize = 8 * 1024 * 1024;
 const BRANCH_GIT_DEADLINE: Duration = Duration::from_secs(20);
+/// Above this local branch count, skip per-branch disk reflog reads and rely on
+/// `%(committerdate:unix)` from `for-each-ref` + SQLite `branch_activity` (B-03).
+const MAX_LOCAL_REFLOG_SCAN_BRANCHES: usize = 128;
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct GitBranchAdapter;
@@ -31,26 +34,29 @@ impl BranchGitPort for GitBranchAdapter {
                 let repository =
                     git2::Repository::open(path).map_err(|_| GitAdapterError::Failed)?;
                 let mut activity = std::collections::HashMap::new();
+                // B-03 fix: never read local reflogs or peel commits for `refs/remotes/*` (often
+                // thousands of branches). Committer dates already come from `for-each-ref`, so
+                // here we only check bounded local branch reflogs (`refs/heads/*`).
+                let mut local_names = Vec::new();
                 for reference in repository
-                    .references()
+                    .references_glob("refs/heads/*")
                     .map_err(|_| GitAdapterError::Failed)?
                 {
                     let reference = reference.map_err(|_| GitAdapterError::Failed)?;
-                    let Some(name) = reference.name().filter(|name| {
-                        name.starts_with("refs/heads/") || name.starts_with("refs/remotes/")
-                    }) else {
-                        continue;
-                    };
-                    let commit_time = reference
-                        .peel_to_commit()
+                    if let Some(name) = reference.name() {
+                        local_names.push(name.to_owned());
+                        if local_names.len() > MAX_LOCAL_REFLOG_SCAN_BRANCHES {
+                            return Ok(activity);
+                        }
+                    }
+                }
+                for name in local_names {
+                    if let Some(seconds) = repository
+                        .reflog(&name)
                         .ok()
-                        .map(|commit| commit.time().seconds());
-                    let reflog_time = repository
-                        .reflog(name)
-                        .ok()
-                        .and_then(|log| log.get(0).map(|entry| entry.committer().when().seconds()));
-                    if let Some(seconds) = reflog_time.or(commit_time) {
-                        activity.insert(name.to_owned(), seconds.saturating_mul(1000));
+                        .and_then(|log| log.get(0).map(|entry| entry.committer().when().seconds()))
+                    {
+                        activity.insert(name, seconds.saturating_mul(1000));
                     }
                 }
                 Ok(activity)
@@ -113,7 +119,7 @@ impl BranchGitPort for GitBranchAdapter {
                     repository_path,
                     &[
                         "for-each-ref",
-                        "--format=%(refname)%00%(refname:short)%00%(objectname)%00%(upstream:short)%00%(upstream:track)%00%(worktreepath)",
+                        "--format=%(refname)%00%(refname:short)%00%(objectname)%00%(upstream:short)%00%(upstream:track)%00%(worktreepath)%00%(committerdate:unix)",
                         "refs/heads",
                         "refs/remotes",
                     ],
@@ -126,6 +132,78 @@ impl BranchGitPort for GitBranchAdapter {
                 .filter(|record| !record.is_empty())
                 .map(parse_branch_reference)
                 .collect()
+        })
+    }
+
+    fn list_references_fast<'a>(
+        &'a self,
+        repository_path: &'a Path,
+        current_branch: Option<&'a str>,
+    ) -> BranchGitFuture<'a, Vec<BranchReference>> {
+        let path = repository_path.to_path_buf();
+        let current = current_branch.map(str::to_owned);
+        Box::pin(async move {
+            let libgit2_path = path.clone();
+            let libgit2_current = current.clone();
+            if let Ok(Ok(refs)) = tokio::task::spawn_blocking(move || {
+                list_references_fast_libgit2(&libgit2_path, libgit2_current.as_deref())
+            })
+            .await
+            {
+                return Ok(refs);
+            }
+            // Fallback to `git for-each-ref` if libgit2 cannot open an exotic repository format.
+            let output = self
+                .run_git(
+                    &path,
+                    &[
+                        "for-each-ref",
+                        "--format=%(refname)%00%(refname:short)%00%(objectname)%00%(upstream:short)%00%00%(worktreepath)%00%(committerdate:unix)",
+                        "refs/heads",
+                        "refs/remotes",
+                    ],
+                    false,
+                )
+                .await?
+                .ok_or(GitAdapterError::Failed)?;
+            let mut refs = output
+                .split(|byte| *byte == b'\n')
+                .filter(|record| !record.is_empty())
+                .map(parse_branch_reference)
+                .collect::<Result<Vec<_>, _>>()?;
+            if let Some(current) = current.as_deref() {
+                let current_full = format!("refs/heads/{current}");
+                if let Some(active) = refs.iter_mut().find(|r| r.full_name == current_full) {
+                    if active.upstream.is_some() {
+                        if let Ok(Some(track_out)) = self
+                            .run_git(
+                                &path,
+                                &[
+                                    "for-each-ref",
+                                    "--format=%(upstream:track)",
+                                    &current_full,
+                                ],
+                                true,
+                            )
+                            .await
+                        {
+                            let track_text = String::from_utf8_lossy(&track_out);
+                            if let Ok((mut ahead, mut behind, upstream_gone)) =
+                                parse_branch_track(track_text.trim())
+                            {
+                                if !upstream_gone && ahead.is_none() && behind.is_none() {
+                                    ahead = Some(0);
+                                    behind = Some(0);
+                                }
+                                active.ahead = ahead;
+                                active.behind = behind;
+                                active.upstream_gone = upstream_gone;
+                            }
+                        }
+                    }
+                }
+            }
+            Ok(refs)
         })
     }
 
@@ -190,9 +268,162 @@ fn normalize_current_ref(current: &str) -> String {
     }
 }
 
+/// Zero-subprocess in-process `libgit2` fast branch reader (B-03).
+/// Reads thousands of packed/loose refs, upstream mappings, worktree bindings, and cached
+/// committer dates in milliseconds without spawning `git.exe`.
+fn list_references_fast_libgit2(
+    repository_path: &Path,
+    current_branch: Option<&str>,
+) -> Result<Vec<BranchReference>, git2::Error> {
+    use std::collections::HashMap;
+
+    let repo = git2::Repository::open(repository_path)?;
+
+    // 1. Collect branch.<name>.remote / branch.<name>.merge from config snapshot in one pass.
+    let mut branch_remote: HashMap<String, String> = HashMap::new();
+    let mut branch_merge: HashMap<String, String> = HashMap::new();
+    if let Ok(mut cfg) = repo.config().and_then(|mut c| c.snapshot()) {
+        if let Ok(mut entries) = cfg.entries(Some("branch\\..*\\.(remote|merge)$")) {
+            while let Some(entry_res) = entries.next() {
+                if let Ok(entry) = entry_res {
+                    if let (Some(key), Some(val)) = (entry.name(), entry.value()) {
+                        if let Some(rest) = key.strip_prefix("branch.") {
+                            if let Some(name) = rest.strip_suffix(".remote") {
+                                branch_remote.insert(name.to_owned(), val.to_owned());
+                            } else if let Some(name) = rest.strip_suffix(".merge") {
+                                branch_merge.insert(name.to_owned(), val.to_owned());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let _ = &mut cfg;
+    }
+
+    // 2. Collect checked-out branch -> worktree path map (O(worktrees), never O(refs)).
+    let mut worktree_by_branch: HashMap<String, String> = HashMap::new();
+    if let Some(workdir) = repo.workdir() {
+        if let Ok(head_ref) = repo.find_reference("HEAD") {
+            if let Some(target) = head_ref.symbolic_target() {
+                worktree_by_branch.insert(
+                    target.to_owned(),
+                    workdir.to_string_lossy().trim_end_matches(['/', '\\']).to_owned(),
+                );
+            }
+        }
+    }
+    if let Ok(worktrees) = repo.worktrees() {
+        for wt_name in worktrees.iter().flatten() {
+            if let Ok(wt) = repo.find_worktree(wt_name) {
+                if let Ok(wt_repo) = git2::Repository::open_from_worktree(&wt) {
+                    if let (Some(workdir), Ok(head_ref)) =
+                        (wt_repo.workdir(), wt_repo.find_reference("HEAD"))
+                    {
+                        if let Some(target) = head_ref.symbolic_target() {
+                            worktree_by_branch.insert(
+                                target.to_owned(),
+                                workdir.to_string_lossy().trim_end_matches(['/', '\\']).to_owned(),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Single pass over all refs/heads/* and refs/remotes/* with Oid->timestamp cache.
+    let mut commit_time_cache: HashMap<git2::Oid, Option<i64>> = HashMap::new();
+    let mut oid_by_full_name: HashMap<String, git2::Oid> = HashMap::new();
+    let mut raw_refs: Vec<(String, String, git2::Oid, Option<i64>)> = Vec::new();
+
+    for reference in repo.references()? {
+        let reference = reference?;
+        let Some(full_name) = reference.name() else {
+            continue;
+        };
+        let short_name = if let Some(short) = full_name.strip_prefix("refs/heads/") {
+            short
+        } else if let Some(short) = full_name.strip_prefix("refs/remotes/") {
+            short
+        } else {
+            continue;
+        };
+        // Fast path: direct references already carry their target OID in memory (`packed-refs`),
+        // avoiding per-ref loose-file `stat()` calls that `reference.resolve()` triggers on NTFS.
+        let oid = match reference.target() {
+            Some(oid) => oid,
+            None => match reference.resolve().ok().and_then(|r| r.target()) {
+                Some(oid) => oid,
+                None => continue,
+            },
+        };
+        let committer_date_ms = *commit_time_cache.entry(oid).or_insert_with(|| {
+            repo.find_commit(oid)
+                .ok()
+                .map(|c| c.committer().when().seconds().saturating_mul(1000))
+        });
+        oid_by_full_name.insert(full_name.to_owned(), oid);
+        raw_refs.push((full_name.to_owned(), short_name.to_owned(), oid, committer_date_ms));
+    }
+
+    let mut result = Vec::with_capacity(raw_refs.len());
+    for (full_name, name, oid, committer_date_ms) in raw_refs {
+        let is_local = full_name.starts_with("refs/heads/");
+        let mut upstream = None;
+        let mut upstream_gone = false;
+        let mut ahead = None;
+        let mut behind = None;
+
+        if is_local {
+            if let (Some(remote), Some(merge)) = (branch_remote.get(&name), branch_merge.get(&name))
+            {
+                let upstream_branch = merge.strip_prefix("refs/heads/").unwrap_or(merge.as_str());
+                let (short_up, full_up) = if remote == "." {
+                    (
+                        upstream_branch.to_owned(),
+                        format!("refs/heads/{upstream_branch}"),
+                    )
+                } else {
+                    (
+                        format!("{remote}/{upstream_branch}"),
+                        format!("refs/remotes/{remote}/{upstream_branch}"),
+                    )
+                };
+                upstream = Some(short_up);
+                if let Some(&up_oid) = oid_by_full_name.get(&full_up) {
+                    if current_branch == Some(name.as_str()) {
+                        if let Ok((a, b)) = repo.graph_ahead_behind(oid, up_oid) {
+                            ahead = Some(a as u32);
+                            behind = Some(b as u32);
+                        }
+                    }
+                } else {
+                    upstream_gone = true;
+                }
+            }
+        }
+
+        let worktree_path = worktree_by_branch.get(&full_name).cloned();
+        result.push(BranchReference {
+            full_name,
+            name,
+            oid: oid.to_string(),
+            upstream,
+            upstream_gone,
+            ahead,
+            behind,
+            worktree_path,
+            committer_date_ms,
+        });
+    }
+
+    Ok(result)
+}
+
 fn parse_branch_reference(record: &[u8]) -> Result<BranchReference, GitAdapterError> {
-    let fields = record.splitn(6, |byte| *byte == 0).collect::<Vec<_>>();
-    if fields.len() != 6 {
+    let fields = record.splitn(7, |byte| *byte == 0).collect::<Vec<_>>();
+    if fields.len() < 6 {
         return Err(GitAdapterError::Failed);
     }
     let full_name = String::from_utf8_lossy(fields[0]).into_owned();
@@ -208,6 +439,11 @@ fn parse_branch_reference(record: &[u8]) -> Result<BranchReference, GitAdapterEr
         ahead = Some(0);
         behind = Some(0);
     }
+    let committer_date_ms = fields
+        .get(6)
+        .and_then(|raw| std::str::from_utf8(raw).ok())
+        .and_then(|text| text.trim().parse::<i64>().ok())
+        .map(|seconds| seconds.saturating_mul(1000));
     Ok(BranchReference {
         full_name,
         name: String::from_utf8_lossy(fields[1]).into_owned(),
@@ -217,6 +453,7 @@ fn parse_branch_reference(record: &[u8]) -> Result<BranchReference, GitAdapterEr
         ahead,
         behind,
         worktree_path,
+        committer_date_ms,
     })
 }
 
@@ -258,6 +495,7 @@ impl GitBranchAdapter {
         allow_nonzero: bool,
     ) -> Result<Option<Vec<u8>>, GitAdapterError> {
         let mut command = Command::new("git");
+        apply_git_process_defaults(&mut command);
         command
             .env("GIT_NO_LAZY_FETCH", "1")
             .arg("-C")

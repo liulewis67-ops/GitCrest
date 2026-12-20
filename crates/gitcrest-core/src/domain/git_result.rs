@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 /// Stable failure reasons; display text and retained task logs are not their source of truth.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub(crate) enum GitFailureCode {
+pub enum GitFailureCode {
     LocalChangesWouldBeOverwritten,
     UntrackedFilesWouldBeOverwritten,
     HistoryConflict,

@@ -1,5 +1,5 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RepositoryError {
+pub enum RepositoryError {
     InvalidPath,
     PathNotFound,
     PathPermissionDenied,
@@ -12,8 +12,8 @@ pub(crate) enum RepositoryError {
     StatusFailed,
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum DiffError {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DiffError {
     InvalidPath,
     PathNotFound,
     PermissionDenied,
@@ -24,7 +24,7 @@ pub(crate) enum DiffError {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum ConflictError {
+pub enum ConflictError {
     InvalidPath,
     NotConflicted,
     FileNotFound,
@@ -39,7 +39,7 @@ pub(crate) enum ConflictError {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum WorkflowError {
+pub enum WorkflowError {
     InvalidTarget,
     CommitNotFound,
     NoActiveOperation,
