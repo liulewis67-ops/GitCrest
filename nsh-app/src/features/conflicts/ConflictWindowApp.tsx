@@ -1,0 +1,670 @@
+// Standalone GPUI ConflictWindow bound to `WindowCapability::ConflictSession { repo_id, task_id }`.
+// Integrates <NativeConflictView />, ConflictSuggestionPanel (AI + Rust SmartMerge fallback),
+// unsaved-switch confirmation guard, binary conflict side picker, Mark Resolved + Continue/Skip/Abort,
+// and Return to Task Center.
+
+import { computed, host, keymap, Scroll, signal, Text, View } from "nsh";
+import {
+  GitCrest,
+  NativeConflictView,
+  type ConflictSessionMetaDto,
+  type ConflictSuggestionDto,
+  type WorkflowRecoveryDto,
+} from "../../api/native";
+import { Badge, Button, Dialog, ToastHost } from "../../components";
+import { formatCoreError } from "../../domain/i18n";
+import { cycleThemeMode, pushNotice, themeMode } from "../../stores";
+import { palette } from "../../theme/tokens";
+import { ConflictSuggestionPanel } from "./ConflictSuggestionPanel";
+
+export interface ConflictWindowParams {
+  repoId: string;
+  taskId: string;
+  path: string;
+}
+
+export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
+  const repoId = props.initial.repoId;
+  const taskId = props.initial.taskId;
+
+  const recovery = signal<WorkflowRecoveryDto | null>(null);
+  const selectedPath = signal(props.initial.path || "");
+  const meta = signal<ConflictSessionMetaDto | null>(null);
+  const revision = signal(1);
+  const remainingBlocks = signal(0);
+  const dirty = signal(false);
+  const eolSummary = signal("LF");
+  const busy = signal(false);
+  const errorBanner = signal("");
+
+  // Unsaved-changes guard when switching conflicted files.
+  const pendingSwitchPath = signal<string | null>(null);
+
+  // AI / SmartMerge suggestion side panel.
+  const suggestionOpen = signal(false);
+  const suggestionLoading = signal(false);
+  const suggestionData = signal<ConflictSuggestionDto | null>(null);
+  const suggestionError = signal("");
+
+  const conflictedPaths = computed(() => recovery()?.conflictedPaths ?? []);
+
+  async function refreshRecovery(autoSelectPath?: string) {
+    try {
+      const preflight = await GitCrest.readWorkflowRecoveryPreflight(repoId, taskId, true);
+      recovery.set(preflight);
+      errorBanner.set("");
+      const desired = autoSelectPath ?? selectedPath();
+      if (desired && preflight.conflictedPaths.includes(desired)) {
+        await loadConflictFile(desired);
+      } else if (preflight.conflictedPaths.length > 0) {
+        await loadConflictFile(preflight.conflictedPaths[0]);
+      } else {
+        meta.set(null);
+        selectedPath.set("");
+        dirty.set(false);
+        remainingBlocks.set(0);
+      }
+    } catch (err) {
+      errorBanner.set(formatCoreError(err));
+    }
+  }
+
+  async function loadConflictFile(path: string) {
+    if (!path) return;
+    busy.set(true);
+    try {
+      const loaded = await GitCrest.openConflictSessionScoped(repoId, taskId, path, true);
+      selectedPath.set(path);
+      meta.set(loaded);
+      remainingBlocks.set(loaded.remainingBlocks);
+      dirty.set(loaded.dirty);
+      eolSummary.set(loaded.eolSummary);
+      revision.set(revision() + 1);
+      suggestionData.set(null);
+      suggestionError.set("");
+      errorBanner.set("");
+    } catch (err) {
+      errorBanner.set(formatCoreError(err));
+    } finally {
+      busy.set(false);
+    }
+  }
+
+  function requestSelectFile(path: string) {
+    if (path === selectedPath()) return;
+    if (dirty()) {
+      pendingSwitchPath.set(path);
+      return;
+    }
+    void loadConflictFile(path);
+  }
+
+  function runBufferAction(action: "ours" | "theirs" | "both" | "smartMerge" | "undo" | "redo") {
+    const current = meta();
+    if (!current) return;
+    try {
+      const next = GitCrest.conflictSessionAction(current.sessionId, action, 0);
+      remainingBlocks.set(next.remainingBlocks);
+      dirty.set(next.dirty);
+      eolSummary.set(next.eolSummary);
+      revision.set(revision() + 1);
+    } catch (err) {
+      pushNotice("error", "Conflict action failed", formatCoreError(err));
+    }
+  }
+
+  async function saveCurrentFile(): Promise<boolean> {
+    const current = meta();
+    if (!current) return false;
+    busy.set(true);
+    try {
+      await GitCrest.saveConflictSession(
+        repoId,
+        taskId,
+        current.path,
+        current.sessionId,
+        current.operation,
+        current.headOid,
+        current.resultRevision,
+        true,
+      );
+      dirty.set(false);
+      pushNotice("success", "Saved conflict result", current.path);
+      // Re-open to refresh resultRevision after disk write.
+      await loadConflictFile(current.path);
+      return true;
+    } catch (err) {
+      pushNotice("error", "Save failed", formatCoreError(err));
+      return false;
+    } finally {
+      busy.set(false);
+    }
+  }
+
+  async function markCurrentResolved() {
+    const current = meta();
+    if (!current) return;
+    if (dirty()) {
+      const ok = await saveCurrentFile();
+      if (!ok) return;
+    }
+    const latest = meta();
+    if (!latest) return;
+    if (remainingBlocks() > 0) {
+      pushNotice(
+        "warning",
+        "Conflict markers still present",
+        `Resolve the remaining ${remainingBlocks()} block(s) before marking resolved.`,
+      );
+      return;
+    }
+    busy.set(true);
+    try {
+      await GitCrest.markConflictResolved(
+        repoId,
+        taskId,
+        latest.path,
+        latest.operation,
+        latest.headOid,
+        latest.resultRevision,
+        true,
+      );
+      dirty.set(false);
+      pushNotice("success", "Marked resolved", latest.path);
+      await refreshRecovery();
+    } catch (err) {
+      pushNotice("error", "Mark resolved failed", formatCoreError(err));
+    } finally {
+      busy.set(false);
+    }
+  }
+
+  async function chooseBinarySide(side: "ours" | "theirs") {
+    const current = meta();
+    if (!current) return;
+    busy.set(true);
+    try {
+      await GitCrest.chooseConflictSide(
+        repoId,
+        taskId,
+        current.path,
+        current.operation,
+        current.headOid,
+        current.resultRevision,
+        side,
+        true,
+      );
+      pushNotice("success", `Resolved binary conflict (${side})`, current.path);
+      await refreshRecovery();
+    } catch (err) {
+      pushNotice("error", "Failed to choose conflict side", formatCoreError(err));
+    } finally {
+      busy.set(false);
+    }
+  }
+
+  async function requestSuggestion() {
+    const current = meta();
+    if (!current || !current.isText) return;
+    suggestionOpen.set(true);
+    suggestionLoading.set(true);
+    suggestionError.set("");
+    try {
+      const result = await GitCrest.requestConflictSuggestion(
+        repoId,
+        taskId,
+        current.path,
+        current.sessionId,
+        current.operation,
+        current.headOid,
+        current.resultRevision,
+        true,
+      );
+      suggestionData.set(result);
+    } catch (err) {
+      suggestionError.set(formatCoreError(err));
+    } finally {
+      suggestionLoading.set(false);
+    }
+  }
+
+  function applySuggestionText(text: string) {
+    const current = meta();
+    if (!current) return;
+    try {
+      const next = GitCrest.applyConflictSessionText(current.sessionId, text);
+      remainingBlocks.set(next.remainingBlocks);
+      dirty.set(next.dirty);
+      eolSummary.set(next.eolSummary);
+      revision.set(revision() + 1);
+      pushNotice("success", "Applied suggestion into merged editor");
+    } catch (err) {
+      pushNotice("error", "Failed to apply suggestion", formatCoreError(err));
+    }
+  }
+
+  async function runWorkflowRecovery(action: "continue" | "skip" | "abort") {
+    const rec = recovery();
+    if (!rec) return;
+    busy.set(true);
+    try {
+      await GitCrest.recoverWorkflow(
+        repoId,
+        taskId,
+        action,
+        rec.operation,
+        rec.headOid,
+        rec.conflictedPaths,
+        true,
+      );
+      pushNotice("success", `Workflow ${action} started`, `${rec.operation}`);
+      await refreshRecovery();
+    } catch (err) {
+      pushNotice("error", `Workflow ${action} failed`, formatCoreError(err));
+    } finally {
+      busy.set(false);
+    }
+  }
+
+  function returnToMainTaskCenter() {
+    try {
+      GitCrest.returnToTaskCenter(repoId, taskId);
+    } catch (err) {
+      pushNotice("error", "Could not focus main window", formatCoreError(err));
+    }
+  }
+
+  // Listen for live file selection pushes when main window re-opens this ConflictWindow.
+  host.on("conflictFile", (payload: unknown) => {
+    const p = (payload ?? {}) as Record<string, unknown>;
+    const incomingPath = String(p.path ?? "");
+    if (incomingPath) {
+      requestSelectFile(incomingPath);
+    } else {
+      void refreshRecovery();
+    }
+  });
+
+  // Keyboard shortcuts inside ConflictWindow.
+  keymap.bind("Mod+S", () => void saveCurrentFile());
+  keymap.bind("Mod+Shift+Enter", () => void markCurrentResolved());
+  keymap.bind("Mod+Z", () => runBufferAction("undo"));
+  keymap.bind("Mod+Shift+Z", () => runBufferAction("redo"));
+
+  // Initial load.
+  void refreshRecovery(props.initial.path || undefined);
+
+  return (
+    <View class={() => `relative flex-1 flex-col min-h-0 ${palette().canvas} ${palette().text}`}>
+      {/* Header Bar */}
+      <View
+        class={() =>
+          `flex-row items-center justify-between px-3 py-2 border-b ${palette().border} ${palette().surface}`
+        }
+      >
+        <View class="flex-row items-center gap-2">
+          <Text class={() => `text-xs font-bold ${palette().text}`}>
+            GitCrest Conflict Resolver
+          </Text>
+          <Badge label={() => recovery()?.operation || "conflict"} tone="warning" />
+          <Badge label="ConflictSession Scoped" tone="accent" />
+          {() =>
+            dirty() ? <Badge label="Unsaved" tone="danger" /> : null
+          }
+        </View>
+
+        <View class="flex-row items-center gap-1.5">
+          <Button
+            label="Refresh"
+            size="xs"
+            variant="ghost"
+            onPress={() => void refreshRecovery()}
+          />
+          <Button
+            label={() => (themeMode() === "dark" ? "Light" : "Dark")}
+            size="xs"
+            variant="ghost"
+            onPress={cycleThemeMode}
+          />
+          <Button
+            label="Return to Task Center"
+            size="xs"
+            variant="primary"
+            onPress={returnToMainTaskCenter}
+          />
+        </View>
+      </View>
+
+      {() =>
+        errorBanner() ? (
+          <View class="px-3 py-1.5 bg-red-500/15 border-b border-red-500/30 flex-row items-center justify-between">
+            <Text class="text-xs text-red-400">{() => errorBanner()}</Text>
+            <Button label="Dismiss" size="xs" variant="ghost" onPress={() => errorBanner.set("")} />
+          </View>
+        ) : null
+      }
+
+      {/* Main Split: Conflicted Files Rail + 3-Pane NativeConflictView + Suggestion Panel */}
+      <View class="flex-1 flex-row min-h-0 min-w-0">
+        {/* Left Conflicted Files Rail */}
+        <View
+          class={() =>
+            `w-[240px] flex-col border-r ${palette().border} ${palette().surfaceSoft} min-h-0`
+          }
+        >
+          <View
+            class={() =>
+              `flex-row items-center justify-between px-3 py-2 border-b ${palette().border}`
+            }
+          >
+            <Text class={() => `text-[11px] font-semibold uppercase ${palette().textMuted}`}>
+              Conflicted Files
+            </Text>
+            <Badge
+              label={() => `${conflictedPaths().length}`}
+              tone={conflictedPaths().length > 0 ? "warning" : "success"}
+            />
+          </View>
+          <Scroll class="flex-1 min-h-0">
+            {() => {
+              const paths = conflictedPaths();
+              if (paths.length === 0) {
+                return (
+                  <View class="p-4 items-center gap-2">
+                    <Text class="text-xs text-emerald-400 font-medium">
+                      All conflicts resolved!
+                    </Text>
+                    <Text class={() => `text-[11px] text-center ${palette().textMuted}`}>
+                      Use Continue below to finish the Git operation.
+                    </Text>
+                  </View>
+                );
+              }
+              return paths.map((p) => {
+                const active = p === selectedPath();
+                return (
+                  <View
+                    key={p}
+                    onPress={() => requestSelectFile(p)}
+                    class={() =>
+                      `px-3 py-2 border-b cursor-pointer ${palette().border} ${
+                        active ? palette().surfaceRaised : ""
+                      }`
+                    }
+                  >
+                    <Text
+                      class={() =>
+                        `text-xs font-mono ${active ? palette().accentText : palette().text}`
+                      }
+                    >
+                      {p.split("/").pop() || p}
+                    </Text>
+                    <Text class={() => `text-[10px] font-mono ${palette().textMuted}`}>
+                      {p}
+                    </Text>
+                  </View>
+                );
+              });
+            }}
+          </Scroll>
+        </View>
+
+        {/* Center Resolver Surface */}
+        <View class="flex-1 flex-col min-h-0 min-w-0">
+          {() => {
+            const current = meta();
+            if (!current) {
+              return (
+                <View class="flex-1 items-center justify-center p-6 gap-2">
+                  <Text class={() => `text-sm font-medium ${palette().text}`}>
+                    {conflictedPaths().length === 0
+                      ? "All conflicts in this workflow are resolved."
+                      : "Select a conflicted file from the left sidebar."}
+                  </Text>
+                  {recovery()?.canContinue ? (
+                    <Button
+                      label={`Continue ${recovery()?.operation ?? "Workflow"}`}
+                      variant="primary"
+                      onPress={() => void runWorkflowRecovery("continue")}
+                    />
+                  ) : null}
+                </View>
+              );
+            }
+
+            if (!current.isText) {
+              return (
+                <View class="flex-1 items-center justify-center p-8">
+                  <View
+                    class={() =>
+                      `w-[460px] p-6 rounded-xl border ${palette().border} ${palette().surface} flex-col gap-4`
+                    }
+                  >
+                    <View class="flex-row items-center justify-between">
+                      <Text class={() => `text-sm font-semibold ${palette().text}`}>
+                        Binary / Non-Text Conflict
+                      </Text>
+                      <Badge label="Binary" tone="warning" />
+                    </View>
+                    <Text class={() => `text-xs font-mono ${palette().textSecondary}`}>
+                      {current.path}
+                    </Text>
+                    <Text class={() => `text-xs ${palette().textMuted}`}>
+                      Binary files cannot be merged line-by-line. Choose which version to keep and
+                      stage as resolved:
+                    </Text>
+                    <View class="flex-row items-center gap-2 pt-2">
+                      <Button
+                        label={
+                          current.oursPresent ? "Keep Ours (Current)" : "Keep Ours (Delete File)"
+                        }
+                        variant="primary"
+                        disabled={() => busy()}
+                        onPress={() => void chooseBinarySide("ours")}
+                      />
+                      <Button
+                        label={
+                          current.theirsPresent
+                            ? "Take Theirs (Incoming)"
+                            : "Take Theirs (Delete File)"
+                        }
+                        disabled={() => busy()}
+                        onPress={() => void chooseBinarySide("theirs")}
+                      />
+                    </View>
+                  </View>
+                </View>
+              );
+            }
+
+            return (
+              <View class="flex-1 flex-col min-h-0">
+                {/* Text Conflict Action Toolbar */}
+                <View
+                  class={() =>
+                    `flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surfaceSoft} gap-2`
+                  }
+                >
+                  <View class="flex-row items-center gap-1.5">
+                    <Button
+                      label="Ours"
+                      size="xs"
+                      onPress={() => runBufferAction("ours")}
+                    />
+                    <Button
+                      label="Theirs"
+                      size="xs"
+                      onPress={() => runBufferAction("theirs")}
+                    />
+                    <Button
+                      label="Both"
+                      size="xs"
+                      onPress={() => runBufferAction("both")}
+                    />
+                    <Button
+                      label="Smart Merge"
+                      size="xs"
+                      onPress={() => runBufferAction("smartMerge")}
+                    />
+                    <Button
+                      label="Undo"
+                      size="xs"
+                      variant="ghost"
+                      onPress={() => runBufferAction("undo")}
+                    />
+                    <Button
+                      label="Redo"
+                      size="xs"
+                      variant="ghost"
+                      onPress={() => runBufferAction("redo")}
+                    />
+                    <Button
+                      label="AI Suggest"
+                      size="xs"
+                      active={() => suggestionOpen()}
+                      onPress={() => void requestSuggestion()}
+                    />
+                  </View>
+
+                  <View class="flex-row items-center gap-1.5">
+                    <Badge
+                      label={() => `${remainingBlocks()} blocks · ${eolSummary()}`}
+                      tone={remainingBlocks() === 0 ? "success" : "warning"}
+                    />
+                    <Button
+                      label="Save"
+                      size="xs"
+                      disabled={() => busy() || !dirty()}
+                      onPress={() => void saveCurrentFile()}
+                    />
+                    <Button
+                      label="Mark Resolved"
+                      size="xs"
+                      variant="primary"
+                      disabled={() => busy() || remainingBlocks() > 0}
+                      onPress={() => void markCurrentResolved()}
+                    />
+                  </View>
+                </View>
+
+                <NativeConflictView
+                  class="flex-1 min-h-0"
+                  sessionId={() => current.sessionId}
+                  revision={() => revision()}
+                  onDirtyChange={(ev: { dirty: boolean; remainingBlocks: number }) => {
+                    dirty.set(ev.dirty);
+                    remainingBlocks.set(ev.remainingBlocks);
+                  }}
+                />
+              </View>
+            );
+          }}
+        </View>
+
+        {/* Right AI / SmartMerge Suggestion Drawer */}
+        {() =>
+          suggestionOpen() ? (
+            <ConflictSuggestionPanel
+              loading={() => suggestionLoading()}
+              suggestion={() => suggestionData()}
+              error={() => suggestionError()}
+              onRequest={() => void requestSuggestion()}
+              onApply={applySuggestionText}
+              onDismiss={() => suggestionOpen.set(false)}
+            />
+          ) : null
+        }
+      </View>
+
+      {/* Footer Workflow Recovery Bar */}
+      <View
+        class={() =>
+          `flex-row items-center justify-between px-3 py-2 border-t ${palette().border} ${palette().surface}`
+        }
+      >
+        <Text class={() => `text-[11px] font-mono ${palette().textMuted}`}>
+          {() =>
+            recovery()
+              ? `HEAD ${recovery()!.headOid.slice(0, 7) || "unborn"} · ${recovery()!.conflictedPaths.length} remaining`
+              : "Loading conflict state..."
+          }
+        </Text>
+        <View class="flex-row items-center gap-2">
+          {() =>
+            recovery()?.canAbort ? (
+              <Button
+                label="Abort Operation"
+                size="xs"
+                variant="danger"
+                disabled={() => busy()}
+                onPress={() => void runWorkflowRecovery("abort")}
+              />
+            ) : null
+          }
+          {() =>
+            recovery()?.canSkip ? (
+              <Button
+                label="Skip Commit"
+                size="xs"
+                disabled={() => busy()}
+                onPress={() => void runWorkflowRecovery("skip")}
+              />
+            ) : null
+          }
+          <Button
+            label="Continue Workflow"
+            size="xs"
+            variant="primary"
+            disabled={() => busy() || !recovery()?.canContinue}
+            onPress={() => void runWorkflowRecovery("continue")}
+          />
+        </View>
+      </View>
+
+      {/* Unsaved Changes Guard Dialog */}
+      <Dialog
+        open={() => pendingSwitchPath() !== null}
+        title="Unsaved Conflict Changes"
+        subtitle="You have unsaved edits in the current conflict file."
+        widthClass="w-[420px]"
+        onClose={() => pendingSwitchPath.set(null)}
+        footer={
+          <View class="flex-row items-center gap-2">
+            <Button label="Cancel" variant="ghost" onPress={() => pendingSwitchPath.set(null)} />
+            <Button
+              label="Discard & Switch"
+              variant="danger"
+              onPress={() => {
+                const target = pendingSwitchPath();
+                pendingSwitchPath.set(null);
+                dirty.set(false);
+                if (target) void loadConflictFile(target);
+              }}
+            />
+            <Button
+              label="Save & Switch"
+              variant="primary"
+              onPress={async () => {
+                const target = pendingSwitchPath();
+                pendingSwitchPath.set(null);
+                const ok = await saveCurrentFile();
+                if (ok && target) {
+                  await loadConflictFile(target);
+                }
+              }}
+            />
+          </View>
+        }
+      >
+        <Text class={() => `text-xs ${palette().textSecondary}`}>
+          Switching to{" "}
+          <Text class="font-mono">{() => pendingSwitchPath() ?? ""}</Text> without saving will
+          discard your local merge edits for{" "}
+          <Text class="font-mono">{() => selectedPath()}</Text>.
+        </Text>
+      </Dialog>
+
+      <ToastHost />
+    </View>
+  );
+}

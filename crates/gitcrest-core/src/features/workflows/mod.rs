@@ -1,5 +1,5 @@
 #[path = "service.rs"]
-mod service;
+pub(crate) mod service;
 
 #[path = "conflicts.rs"]
 pub(crate) mod conflicts;

@@ -3,6 +3,7 @@ pub mod diff_handle;
 pub mod events_bridge;
 pub mod history_handle;
 pub mod phase3_dtos;
+pub mod phase4_dtos;
 pub mod status_handle;
 
 #[cfg(test)]

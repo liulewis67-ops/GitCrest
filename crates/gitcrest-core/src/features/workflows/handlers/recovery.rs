@@ -25,7 +25,7 @@ use crate::{
 
 /// Tracks a merge, cherry-pick, revert or rebase that was started outside GitCrest (or before a
 /// restart) as a waiting task, so the normal conflict resolver, Continue and Abort controls apply.
-pub(in crate::features::workflows) async fn adopt_repository_workflow(
+pub(crate) async fn adopt_repository_workflow(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
 ) -> Result<Json<WorkflowAdoptionDto>, ApiError> {
@@ -143,7 +143,7 @@ pub(in crate::features::workflows) async fn preflight_repository_workflow_recove
     Ok(Json(preview.into()))
 }
 
-pub(in crate::features::workflows) async fn recover_repository_workflow(
+pub(crate) async fn recover_repository_workflow(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
     Extension(access): Extension<RequestAccess>,

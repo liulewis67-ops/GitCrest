@@ -17,6 +17,9 @@ export const diffLayout = signal<DiffLayoutMode>("split");
 export const fullFileDiffMode = signal(false);
 export const ignoreWhitespace = signal(false);
 export const collapseUnchanged = signal(true);
+export const externalEditor = signal("code");
+export const externalTerminal = signal("wt");
+export const taskRetentionDays = signal(14);
 export const shortcutPreferences = signal<ShortcutPreferences>({ ...defaultShortcutPreferences });
 
 export function setThemeMode(mode: ThemeMode) {

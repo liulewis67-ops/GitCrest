@@ -57,7 +57,7 @@ pub(super) fn parse_line(index: usize, line: &str) -> Option<StashEntry> {
 }
 
 /// The stash list, newest first. A repository without a stash has an empty list.
-pub(super) async fn list(repository_path: &Path) -> Result<Vec<StashEntry>, StashError> {
+pub(crate) async fn list(repository_path: &Path) -> Result<Vec<StashEntry>, StashError> {
     let output = Command::new("git")
         .arg("-C")
         .arg(repository_path)

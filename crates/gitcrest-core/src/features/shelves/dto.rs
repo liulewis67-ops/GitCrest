@@ -32,7 +32,7 @@ impl From<crate::domain::diff::DiffScope> for ShelfDiffScope {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ShelfSnapshotDto {
+pub(crate) struct ShelfSnapshotDto {
     shelf_id: String,
     repo_id: String,
     name: String,
@@ -106,17 +106,17 @@ pub(super) struct ShelfDetailResponse {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ShelfApplyPreviewResponse {
-    pub(super) shelf: ShelfSnapshotDto,
-    pub(super) expected_head_oid: Option<String>,
-    pub(super) preview_revision: String,
-    pub(super) can_apply_cleanly: bool,
-    pub(super) can_apply_with_conflicts: bool,
+pub(crate) struct ShelfApplyPreviewResponse {
+    pub(crate) shelf: ShelfSnapshotDto,
+    pub(crate) expected_head_oid: Option<String>,
+    pub(crate) preview_revision: String,
+    pub(crate) can_apply_cleanly: bool,
+    pub(crate) can_apply_with_conflicts: bool,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct ShelfApplyRequest {
-    pub(super) expected_head_oid: Option<String>,
-    pub(super) preview_revision: String,
+pub(crate) struct ShelfApplyRequest {
+    pub(crate) expected_head_oid: Option<String>,
+    pub(crate) preview_revision: String,
 }

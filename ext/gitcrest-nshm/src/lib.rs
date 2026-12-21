@@ -9,7 +9,9 @@ use std::rc::Rc;
 use nsh_platform_gpui::AppView;
 
 pub use bridge::{init_host_runtime, record_first_frame_ms, registry, scoped_core_handle};
-pub use host_commands::{init_host_commands, DiffWindowOpenRequest, HostCommand};
+pub use host_commands::{
+    init_host_commands, ConflictWindowOpenRequest, DiffWindowOpenRequest, HostCommand,
+};
 
 /// Register all GitCrest high-frequency 120Hz GPUI native views onto an NSH `AppView`.
 pub fn register_native_components(view: &AppView) {
@@ -24,5 +26,9 @@ pub fn register_native_components(view: &AppView) {
     view.register_component(
         views::native_conflict_view::NAME,
         Rc::new(views::native_conflict_view::NativeConflictView::make),
+    );
+    view.register_component(
+        views::native_log_console::NAME,
+        Rc::new(views::native_log_console::NativeLogConsole::make),
     );
 }

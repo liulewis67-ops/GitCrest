@@ -57,27 +57,27 @@ pub(super) struct RemoteBranchDeleteRequest {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct RemoteRequest {
-    pub(super) name: String,
+pub(crate) struct RemoteRequest {
+    pub(crate) name: String,
     #[serde(default)]
-    pub(super) url: Option<String>,
+    pub(crate) url: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct RemoteNameRequest {
-    pub(super) name: String,
+pub(crate) struct RemoteNameRequest {
+    pub(crate) name: String,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct DefaultRemoteRequest {
-    pub(super) name: RequiredNullableRemoteName,
+pub(crate) struct DefaultRemoteRequest {
+    pub(crate) name: RequiredNullableRemoteName,
 }
 
 #[derive(Deserialize)]
 #[serde(untagged)]
-pub(super) enum RequiredNullableRemoteName {
+pub(crate) enum RequiredNullableRemoteName {
     Value(String),
     Null(()),
 }

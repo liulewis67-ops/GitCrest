@@ -76,6 +76,14 @@ pub struct ConflictSessionData {
     pub buffer: ConflictBuffer,
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct LogConsoleData {
+    pub console_id: String,
+    pub title: String,
+    pub lines: Vec<String>,
+    pub revision: u64,
+}
+
 #[derive(Default)]
 pub struct SessionRegistry {
     pub syntax: SyntaxRegistry,
@@ -83,6 +91,7 @@ pub struct SessionRegistry {
     pub diff_sessions: RwLock<HashMap<String, Arc<RwLock<DiffSessionData>>>>,
     pub commit_graphs: RwLock<HashMap<String, Arc<CommitGraphData>>>,
     pub conflict_sessions: RwLock<HashMap<String, Arc<RwLock<ConflictSessionData>>>>,
+    pub log_consoles: RwLock<HashMap<String, Arc<RwLock<LogConsoleData>>>>,
 }
 
 pub static SESSIONS: LazyLock<SessionRegistry> = LazyLock::new(SessionRegistry::default);
@@ -145,6 +154,35 @@ impl SessionRegistry {
             .unwrap()
             .insert(id, Arc::clone(&arc));
         arc
+    }
+
+    pub fn get_log_console(&self, console_id: &str) -> Option<Arc<RwLock<LogConsoleData>>> {
+        self.log_consoles.read().unwrap().get(console_id).cloned()
+    }
+
+    pub fn put_log_console(
+        &self,
+        console_id: String,
+        title: String,
+        lines: Vec<String>,
+    ) -> u64 {
+        let mut map = self.log_consoles.write().unwrap();
+        if let Some(existing) = map.get(&console_id) {
+            let mut guard = existing.write().unwrap();
+            guard.title = title;
+            guard.lines = lines;
+            guard.revision = guard.revision.wrapping_add(1).max(1);
+            return guard.revision;
+        }
+        let revision = 1u64;
+        let arc = Arc::new(RwLock::new(LogConsoleData {
+            console_id: console_id.clone(),
+            title,
+            lines,
+            revision,
+        }));
+        map.insert(console_id, arc);
+        revision
     }
 }
 

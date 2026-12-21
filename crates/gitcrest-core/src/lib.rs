@@ -28,8 +28,16 @@ pub use domain::{
     workflow::WorkflowOperation,
 };
 pub use engine::{
-    CommitMessageSuggestion, CoreEngine, CoreEngineConfig, EngineError, FirstRepoSnapshot,
-    ImageDiffPair, ScopedCoreHandle, WindowCapability,
+    AccountSummaryInfo, AiProviderInputData, AiProviderSummary, AiSettingsSummary,
+    CommitMessageSuggestion, ConflictSuggestionResult, CoreEngine, CoreEngineConfig,
+    CredentialStatusSummary, DurableOperationSummary, EngineError, FirstRepoSnapshot,
+    IdentitySummary, ImageDiffPair, PipelineCommandSummary, PipelineRuleSummary,
+    PipelineRunSummary, PipelineStepSummary, PipelineTargetSummary, PullPreflightSummary,
+    PushCommitSummary, PushPreflightSummary, RebaseCommitSummary, RebasePreviewSummary,
+    RebaseTodoEntry, RemoteInfo, RemoteListSummary, ResetPreviewSummary, ScopedCoreHandle,
+    ShelfApplyPreviewSummary, ShelfSummary, SigningSummary, SigningTestSummary,
+    StashImportSummary, StashSummary, WindowCapability, WorkflowAdoptionSummary,
+    WorkflowParentSummary, WorkflowPreflightSummary, WorkflowRecoverySummary,
 };
 pub use events::envelope::EventEnvelope;
 pub use features::{

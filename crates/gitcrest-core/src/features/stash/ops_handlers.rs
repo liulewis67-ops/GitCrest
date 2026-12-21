@@ -119,7 +119,7 @@ pub(super) async fn preview_stash(
     }))
 }
 
-pub(super) async fn apply_stash(
+pub(crate) async fn apply_stash(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
     request: Result<Json<StashApplyRequest>, JsonRejection>,
@@ -228,7 +228,7 @@ pub(super) async fn apply_stash(
     Ok((StatusCode::ACCEPTED, Json(task)))
 }
 
-pub(super) async fn drop_stash(
+pub(crate) async fn drop_stash(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
     request: Result<Json<StashDropRequest>, JsonRejection>,
@@ -248,7 +248,7 @@ pub(super) async fn drop_stash(
     }))
 }
 
-pub(super) async fn import_stash(
+pub(crate) async fn import_stash(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
     request: Result<Json<StashImportRequest>, JsonRejection>,
@@ -377,7 +377,7 @@ fn validate_stash_paths(raw_paths: Vec<String>) -> Result<Vec<String>, ApiError>
     Ok(normalized)
 }
 
-pub(super) async fn create_stash(
+pub(crate) async fn create_stash(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
     request: Result<Json<StashCreateRequest>, JsonRejection>,

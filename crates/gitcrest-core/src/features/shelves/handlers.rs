@@ -99,7 +99,7 @@ pub(super) struct ShelfDiffQuery {
     path: String,
 }
 
-pub(super) async fn delete_repository_shelf(
+pub(crate) async fn delete_repository_shelf(
     State(state): State<AppState>,
     Path((repo_id, shelf_id)): Path<(String, String)>,
 ) -> Result<StatusCode, ApiError> {
@@ -124,7 +124,7 @@ pub(super) async fn delete_repository_shelf(
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub(super) async fn preflight_repository_shelf_apply(
+pub(crate) async fn preflight_repository_shelf_apply(
     State(state): State<AppState>,
     Path((repo_id, shelf_id)): Path<(String, String)>,
 ) -> Result<Json<ShelfApplyPreviewResponse>, ApiError> {
@@ -182,7 +182,7 @@ pub(super) async fn preflight_repository_shelf_apply(
     }))
 }
 
-pub(super) async fn apply_repository_shelf(
+pub(crate) async fn apply_repository_shelf(
     State(state): State<AppState>,
     Path((repo_id, shelf_id)): Path<(String, String)>,
     request: Result<Json<ShelfApplyRequest>, JsonRejection>,

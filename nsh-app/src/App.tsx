@@ -8,6 +8,7 @@ import {
   NativeCommitGraph,
   NativeConflictView,
   NativeDiffView,
+  NativeLogConsole,
 } from "./api/native";
 import {
   Badge,
@@ -20,9 +21,13 @@ import {
 import { t } from "./domain/i18n";
 import { shortcutActions } from "./domain/shortcuts";
 import { ChangesWorkbench } from "./features/changes/ChangesWorkbench";
+import { ConflictWindowApp, type ConflictWindowParams } from "./features/conflicts/ConflictWindowApp";
 import { Phase3Dialogs } from "./features/dialogs/Phase3Dialogs";
+import { Phase4Dialogs } from "./features/dialogs/Phase4Dialogs";
 import { DiffWindowApp, type DiffWindowParams } from "./features/diff/DiffWindowApp";
 import { HistoryWorkbench } from "./features/history/HistoryWorkbench";
+import { OperationRecoveryBanner } from "./features/operations/OperationRecoveryBanner";
+import { SettingsPage } from "./features/settings/SettingsPage";
 import { AppTitlebar } from "./features/titlebar/AppTitlebar";
 import { CommandPalette } from "./features/titlebar/CommandPalette";
 import {
@@ -42,9 +47,11 @@ import {
   diffLayout,
   focusMode,
   getOrCreateRepoScope,
+  highlightedTaskId,
   inspectorVisible,
   openRepoIds,
   openRepository,
+  openTaskCenterForTask,
   pushNotice,
   refreshCatalog,
   refreshTasks,
@@ -58,6 +65,7 @@ import {
   toggleInspector,
   toggleSidebar,
   toggleTaskDrawer,
+  waitingConflictTasks,
   type WorkspaceMode,
 } from "./stores";
 import { palette } from "./theme/tokens";
@@ -66,6 +74,39 @@ function MainWindowApp() {
   const dragOver = signal(false);
   const fallbackMode = signal<WorkspaceMode>("changes");
   const fallbackSelectedOid = signal("");
+  const selectedTaskId = signal<string | null>(null);
+  const taskLogRevision = signal(1);
+
+  // Listen for "Return to Task Center" events pushed from standalone ConflictWindow.
+  host.on("returnToTaskCenter", (payload: unknown) => {
+    const p = (payload ?? {}) as Record<string, unknown>;
+    const tid = String(p.taskId ?? "");
+    const rid = String(p.repoId ?? "");
+    if (rid && openRepoIds().includes(rid)) {
+      activateRepoTab(rid);
+    }
+    if (tid) {
+      selectedTaskId.set(tid);
+    }
+    openTaskCenterForTask(tid || null);
+    void refreshTasks();
+  });
+
+  effect(() => {
+    const tid = highlightedTaskId() || selectedTaskId();
+    if (!taskDrawerOpen() || !tid) return;
+    const task = tasks().find((item) => item.taskId === tid);
+    if (!task) return;
+    const lines =
+      task.logs && task.logs.length > 0
+        ? task.logs
+        : [
+            `[${task.status}] ${task.operation} — ${task.phase}`,
+            ...(task.message ? [task.message] : []),
+          ];
+    const rev = GitCrest.setLogConsole(`task:${task.taskId}`, `${task.operation} (${task.status})`, lines);
+    taskLogRevision.set(rev);
+  });
 
   // Start on WelcomePage when no repository is currently open.
   if (!activeRepoId() && !desktopState().repoId) {
@@ -251,6 +292,9 @@ function MainWindowApp() {
         ) : null
       }
 
+      {/* 2b. Active Conflict & Durable Operation Recovery Banner */}
+      {() => (activePage() === "workspace" ? <OperationRecoveryBanner /> : null)}
+
       {/* 3. Main Content Surface — STRICTLY ONE active page/workbench mounted at a time */}
       <View class="flex-1 flex-row min-h-0 min-w-0">
         {() => {
@@ -261,6 +305,10 @@ function MainWindowApp() {
                 onInitLocalFolder={() => void promptAndInitializeRepository()}
               />
             );
+          }
+
+          if (activePage() === "settings") {
+            return <SettingsPage />;
           }
 
           const scope = currentScope();
@@ -397,8 +445,9 @@ function MainWindowApp() {
         onInitLocalFolder={() => void promptAndInitializeRepository()}
       />
 
-      {/* Phase 3 Repository / Changes / History Dialogs */}
+      {/* Phase 3 & Phase 4 Repository / Changes / History / Workflow / Remote / Clone Dialogs */}
       <Phase3Dialogs />
+      <Phase4Dialogs />
 
       {/* Keyboard Shortcuts Settings Dialog */}
       <Dialog
@@ -423,54 +472,106 @@ function MainWindowApp() {
         </Scroll>
       </Dialog>
 
-      {/* Task Center Drawer Dialog */}
+      {/* Task Center Drawer Dialog with 120Hz NativeLogConsole */}
       <Dialog
         open={() => taskDrawerOpen()}
         title={() => t("titlebar.tasks")}
-        widthClass="w-[520px]"
+        subtitle="Inspect running/completed Git tasks, stream execution logs, or jump into Conflict Resolver"
+        widthClass="w-[720px]"
         onClose={() => toggleTaskDrawer(false)}
       >
-        <Scroll class="max-h-72">
+        <View class="flex-col gap-3">
+          <Scroll class="max-h-56">
+            {() => {
+              const list = tasks();
+              if (list.length === 0) {
+                return (
+                  <View class="py-5 items-center">
+                    <Text class={() => `text-xs ${palette().textMuted}`}>
+                      No background Git tasks yet.
+                    </Text>
+                  </View>
+                );
+              }
+              return list.map((task) => {
+                const isSelected = (selectedTaskId() || highlightedTaskId()) === task.taskId;
+                return (
+                  <View
+                    key={task.taskId}
+                    onPress={() => {
+                      selectedTaskId.set(task.taskId);
+                      highlightedTaskId.set(task.taskId);
+                    }}
+                    class={() =>
+                      `flex-row items-center justify-between px-2.5 py-2 border-b cursor-pointer gap-2 ${palette().border} ${
+                        isSelected ? palette().surfaceRaised : ""
+                      }`
+                    }
+                  >
+                    <View class="flex-col gap-0.5 flex-1">
+                      <Text class={() => `text-xs font-medium ${palette().text}`}>
+                        {task.operation}
+                      </Text>
+                      <Text class={() => `text-[11px] ${palette().textMuted}`}>
+                        {task.message || task.phase}
+                      </Text>
+                    </View>
+                    <View class="flex-row items-center gap-1.5">
+                      {task.status === "waitingForInput" && task.repoId ? (
+                        <Button
+                          label="Resolve Conflicts ↗"
+                          size="xs"
+                          variant="primary"
+                          onPress={() => {
+                            GitCrest.openConflictWindow(task.repoId, task.taskId, "");
+                            toggleTaskDrawer(false);
+                          }}
+                        />
+                      ) : null}
+                      {task.status === "queued" || task.status === "running" ? (
+                        <Button
+                          label="Cancel"
+                          size="xs"
+                          variant="danger"
+                          onPress={() =>
+                            void GitCrest.cancelTask(task.taskId).then(() => refreshTasks())
+                          }
+                        />
+                      ) : null}
+                      <Badge
+                        label={task.status}
+                        tone={
+                          task.status === "failed"
+                            ? "danger"
+                            : task.status === "succeeded"
+                              ? "success"
+                              : task.status === "waitingForInput"
+                                ? "warning"
+                                : "accent"
+                        }
+                      />
+                    </View>
+                  </View>
+                );
+              });
+            }}
+          </Scroll>
+
           {() => {
-            const list = tasks();
-            if (list.length === 0) {
-              return (
-                <View class="py-5 items-center">
-                  <Text class={() => `text-xs ${palette().textMuted}`}>
-                    No background Git tasks yet.
-                  </Text>
-                </View>
-              );
-            }
-            return list.map((task) => (
-              <View
-                key={task.taskId}
-                class={() =>
-                  `flex-row items-center justify-between px-2.5 py-2 border-b ${palette().border}`
-                }
-              >
-                <View class="flex-col gap-0.5 flex-1">
-                  <Text class={() => `text-xs font-medium ${palette().text}`}>
-                    {task.operation}
-                  </Text>
-                  <Text class={() => `text-[11px] ${palette().textMuted}`}>
-                    {task.message || task.phase}
-                  </Text>
-                </View>
-                <Badge
-                  label={task.status}
-                  tone={
-                    task.status === "failed"
-                      ? "danger"
-                      : task.status === "succeeded"
-                        ? "success"
-                        : "accent"
-                  }
+            const tid = selectedTaskId() || highlightedTaskId() || tasks()[0]?.taskId;
+            if (!tid) return null;
+            return (
+              <View class="h-[190px] w-full">
+                <NativeLogConsole
+                  class="flex-1 min-h-0"
+                  consoleId={() => `task:${tid}`}
+                  revision={() => taskLogRevision()}
+                  followTail={true}
                 />
               </View>
-            ));
+            );
           }}
-        </Scroll>
+        </View>
       </Dialog>
 
       {/* Floating Toast Notification Stack */}
@@ -491,6 +592,14 @@ function RootRouter() {
       toOid: String(params.toOid ?? ""),
     };
     return <DiffWindowApp initial={initial} />;
+  }
+  if (params.role === "conflict") {
+    const initial: ConflictWindowParams = {
+      repoId: String(params.repoId ?? ""),
+      taskId: String(params.taskId ?? ""),
+      path: String(params.path ?? ""),
+    };
+    return <ConflictWindowApp initial={initial} />;
   }
   return <MainWindowApp />;
 }

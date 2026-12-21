@@ -62,6 +62,20 @@ export function CommandPalette(props: CommandPaletteProps) {
         run: props.onInitLocalFolder,
       },
       {
+        id: "repo.clone",
+        title: "Clone Remote Repository...",
+        subtitle: "Clone via HTTPS or SSH into a local directory",
+        keywords: ["clone", "remote", "github", "gitlab"],
+        run: () => openDialog({ kind: "clone" }),
+      },
+      {
+        id: "nav.settings",
+        title: "Open Settings Page",
+        subtitle: "Appearance, Shortcuts, Identity, Signing, Accounts, AI & Automations",
+        keywords: ["settings", "preferences", "identity", "signing", "ai", "accounts", "pipelines"],
+        run: () => setActivePage("settings"),
+      },
+      {
         id: "nav.welcome",
         title: t("titlebar.goWelcome"),
         keywords: ["home", "welcome", "recent"],

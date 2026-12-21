@@ -44,7 +44,7 @@ pub(in crate::features::workflows) async fn preflight_repository_rebase(
     .map_err(ApiError::from_workflow_error)
 }
 
-pub(in crate::features::workflows) async fn start_repository_rebase(
+pub(crate) async fn start_repository_rebase(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
     request: Result<Json<RebaseRequest>, JsonRejection>,

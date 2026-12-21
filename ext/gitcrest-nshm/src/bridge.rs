@@ -27,9 +27,25 @@ use crate::{
             DiffOpenResultDto, IgnoreRuleDto, ImageDiffDto, ReflogPageDto, SubmoduleDto, TagDto,
             WorktreeDto,
         },
+        phase4_dtos::{
+            account_to_dto, ai_settings_to_dto, conflict_suggestion_to_dto, credential_to_dto,
+            durable_operation_to_dto, identity_to_dto, opt_task_to_action_result,
+            pipeline_rule_to_dto, pipeline_run_to_dto, pull_preflight_to_dto,
+            push_preflight_to_dto, rebase_preview_to_dto, remote_list_to_dto, reset_preview_to_dto,
+            shelf_to_dto, signing_test_to_dto, signing_to_dto, stash_import_to_dto, stash_to_dto,
+            workflow_adoption_to_dto, workflow_preflight_to_dto, workflow_recovery_to_dto,
+            AccountItemDto, AiSettingsDto, ConflictActionStateDto, ConflictSuggestionDto,
+            CredentialStatusDto, DurableOperationDto, IdentityDto, OperationActionResultDto,
+            PipelineRuleDto, PipelineRunDto, PullPreflightDto, PushPreflightDto, RebasePreviewDto,
+            RemoteListDto, ResetPreviewDto, ShelfItemDto, SigningDto, SigningTestDto,
+            StashImportDto, StashItemDto, WorkflowAdoptionDto, WorkflowPreflightDto,
+            WorkflowRecoveryDto,
+        },
         status_handle::{StatusSummaryDto, VirtualStatusRow, STATUS_HANDLE},
     },
-    host_commands::{send_host_command, DiffWindowOpenRequest, HostCommand},
+    host_commands::{
+        send_host_command, ConflictWindowOpenRequest, DiffWindowOpenRequest, HostCommand,
+    },
     sessions::{
         apply_conflict_action, build_benchmark_diff, build_benchmark_graph,
         build_diff_session_from_document, build_sample_conflict, describe_eol, SESSIONS,
@@ -113,6 +129,7 @@ pub struct TaskDto {
     pub phase: String,
     pub progress: u32,
     pub message: String,
+    pub logs: Vec<String>,
     pub updated_at_ms: f64,
 }
 
@@ -154,6 +171,7 @@ fn task_to_dto(task: TaskSnapshot) -> TaskDto {
         phase: task.phase,
         progress: task.progress.unwrap_or(0) as u32,
         message: task.message.unwrap_or_default(),
+        logs: task.logs,
         updated_at_ms: task.updated_at_ms as f64,
     }
 }
@@ -1818,6 +1836,1271 @@ impl GitCrest {
             .map_err(|e| format!("Reset worker failed: {e}"))?
             .map_err(|e| e.to_string())?;
         Ok(task_to_dto(task))
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 4: ConflictWindow, NativeLogConsole, Workflows, Remotes, Shelves,
+    //          Stash, Pipelines, Identity, Signing, Accounts, Credentials & AI
+    // -------------------------------------------------------------------------
+
+    /// Open or reuse a standalone GPUI `ConflictWindow` bound to `(repo_id, task_id)`.
+    pub fn open_conflict_window(
+        repo_id: String,
+        task_id: String,
+        path: String,
+    ) -> Result<bool, String> {
+        send_host_command(HostCommand::OpenConflictWindow(ConflictWindowOpenRequest {
+            repo_id,
+            task_id,
+            path,
+        }))?;
+        Ok(true)
+    }
+
+    /// Focus the main GitCrest window and highlight `task_id` in the Task Center drawer.
+    pub fn return_to_task_center(repo_id: String, task_id: String) -> Result<bool, String> {
+        send_host_command(HostCommand::ReturnToTaskCenter { repo_id, task_id })?;
+        Ok(true)
+    }
+
+    /// Update lines stored in a Rust-backed `<NativeLogConsole />` session and return its revision.
+    pub fn set_log_console(console_id: String, title: String, lines: Vec<String>) -> u32 {
+        SESSIONS.put_log_console(console_id, title, lines) as u32
+    }
+
+    pub async fn adopt_workflow(repo_id: String) -> Result<WorkflowAdoptionDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let res = runtime
+            .tokio_handle
+            .spawn(async move { handle.adopt_workflow(&repo_id).await })
+            .await
+            .map_err(|e| format!("Adopt workflow worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(workflow_adoption_to_dto(res))
+    }
+
+    pub async fn read_workflow_recovery_preflight(
+        repo_id: String,
+        task_id: String,
+        scoped: bool,
+    ) -> Result<WorkflowRecoveryDto, String> {
+        let runtime = require_runtime()?;
+        let handle = if scoped {
+            runtime.engine.scoped(WindowCapability::ConflictSession {
+                repo_id: repo_id.clone(),
+                task_id: task_id.clone(),
+            })
+        } else {
+            runtime.main_handle.clone()
+        };
+        let res = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .read_workflow_recovery_preflight(&repo_id, &task_id)
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Recovery preflight worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(workflow_recovery_to_dto(res))
+    }
+
+    pub async fn open_conflict_session_scoped(
+        repo_id: String,
+        task_id: String,
+        path: String,
+        scoped: bool,
+    ) -> Result<ConflictSessionMetaDto, String> {
+        let runtime = require_runtime()?;
+        let handle = if scoped {
+            runtime.engine.scoped(WindowCapability::ConflictSession {
+                repo_id: repo_id.clone(),
+                task_id: task_id.clone(),
+            })
+        } else {
+            runtime.main_handle.clone()
+        };
+        let file = runtime
+            .tokio_handle
+            .spawn(async move { handle.read_conflict_file(&repo_id, &task_id, &path).await })
+            .await
+            .map_err(|e| format!("Conflict worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        let meta = open_conflict_file_session(&file);
+        notify_conflict_changed(&meta.session_id);
+        Ok(meta)
+    }
+
+    pub fn conflict_session_action(
+        session_id: String,
+        action: String,
+        block_index: i32,
+    ) -> Result<ConflictActionStateDto, String> {
+        let block = if block_index < 0 { 0usize } else { block_index as usize };
+        let (remaining_blocks, dirty, _can_undo, _can_redo, eol_summary) =
+            apply_conflict_action(&session_id, &action, block)
+                .ok_or_else(|| "Conflict session not found".to_owned())?;
+        STATE.send_modify(|s| {
+            s.revision += 1;
+            if s.active_conflict_session == session_id {
+                s.active_conflict_blocks = remaining_blocks as u32;
+                s.active_conflict_dirty = dirty;
+                s.active_conflict_eol = eol_summary.clone();
+            }
+        });
+        let revision = STATE.borrow().revision;
+        Ok(ConflictActionStateDto {
+            session_id,
+            remaining_blocks: remaining_blocks as u32,
+            dirty,
+            eol_summary,
+            revision,
+        })
+    }
+
+    pub fn apply_conflict_session_text(
+        session_id: String,
+        text: String,
+    ) -> Result<ConflictActionStateDto, String> {
+        let arc = SESSIONS
+            .get_conflict(&session_id)
+            .ok_or_else(|| "Conflict session not found".to_owned())?;
+        let (remaining_blocks, dirty, eol_summary) = {
+            let mut guard = arc.write().unwrap();
+            guard.buffer.apply_text(text);
+            (
+                guard.buffer.blocks().len(),
+                guard.buffer.is_dirty(),
+                describe_eol(&guard.buffer.serialize_for_disk()),
+            )
+        };
+        STATE.send_modify(|s| {
+            s.revision += 1;
+            if s.active_conflict_session == session_id {
+                s.active_conflict_blocks = remaining_blocks as u32;
+                s.active_conflict_dirty = dirty;
+                s.active_conflict_eol = eol_summary.clone();
+            }
+        });
+        let revision = STATE.borrow().revision;
+        Ok(ConflictActionStateDto {
+            session_id,
+            remaining_blocks: remaining_blocks as u32,
+            dirty,
+            eol_summary,
+            revision,
+        })
+    }
+
+    pub fn read_conflict_session_text(session_id: String) -> Result<String, String> {
+        let arc = SESSIONS
+            .get_conflict(&session_id)
+            .ok_or_else(|| "Conflict session not found".to_owned())?;
+        let text = arc.read().unwrap().buffer.serialize_for_disk();
+        Ok(text)
+    }
+
+    pub async fn save_conflict_session(
+        repo_id: String,
+        task_id: String,
+        path: String,
+        session_id: String,
+        expected_operation: String,
+        expected_head_oid: String,
+        expected_result_revision: String,
+        scoped: bool,
+    ) -> Result<TaskDto, String> {
+        let content = {
+            let arc = SESSIONS
+                .get_conflict(&session_id)
+                .ok_or_else(|| "Conflict session not found".to_owned())?;
+            let guard = arc.read().unwrap();
+            guard.buffer.serialize_for_disk()
+        };
+        let runtime = require_runtime()?;
+        let handle = if scoped {
+            runtime.engine.scoped(WindowCapability::ConflictSession {
+                repo_id: repo_id.clone(),
+                task_id: task_id.clone(),
+            })
+        } else {
+            runtime.main_handle.clone()
+        };
+        let task = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .save_conflict_file(
+                        &repo_id,
+                        &task_id,
+                        &path,
+                        &expected_operation,
+                        &expected_head_oid,
+                        &expected_result_revision,
+                        content,
+                    )
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Save conflict worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn choose_conflict_side(
+        repo_id: String,
+        task_id: String,
+        path: String,
+        expected_operation: String,
+        expected_head_oid: String,
+        expected_result_revision: String,
+        side: String,
+        scoped: bool,
+    ) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = if scoped {
+            runtime.engine.scoped(WindowCapability::ConflictSession {
+                repo_id: repo_id.clone(),
+                task_id: task_id.clone(),
+            })
+        } else {
+            runtime.main_handle.clone()
+        };
+        let task = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .choose_conflict_side(
+                        &repo_id,
+                        &task_id,
+                        &path,
+                        &expected_operation,
+                        &expected_head_oid,
+                        &expected_result_revision,
+                        &side,
+                    )
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Choose conflict side worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn mark_conflict_resolved(
+        repo_id: String,
+        task_id: String,
+        path: String,
+        expected_operation: String,
+        expected_head_oid: String,
+        expected_result_revision: String,
+        scoped: bool,
+    ) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = if scoped {
+            runtime.engine.scoped(WindowCapability::ConflictSession {
+                repo_id: repo_id.clone(),
+                task_id: task_id.clone(),
+            })
+        } else {
+            runtime.main_handle.clone()
+        };
+        let task = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .mark_conflict_resolved(
+                        &repo_id,
+                        &task_id,
+                        &path,
+                        &expected_operation,
+                        &expected_head_oid,
+                        &expected_result_revision,
+                    )
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Mark conflict resolved worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn request_conflict_suggestion(
+        repo_id: String,
+        task_id: String,
+        path: String,
+        session_id: String,
+        expected_operation: String,
+        expected_head_oid: String,
+        expected_result_revision: String,
+        scoped: bool,
+    ) -> Result<ConflictSuggestionDto, String> {
+        let runtime = require_runtime()?;
+        let handle = if scoped {
+            runtime.engine.scoped(WindowCapability::ConflictSession {
+                repo_id: repo_id.clone(),
+                task_id: task_id.clone(),
+            })
+        } else {
+            runtime.main_handle.clone()
+        };
+        let head_opt = (!expected_head_oid.trim().is_empty()).then_some(expected_head_oid);
+        let ai_result = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .request_conflict_suggestion(
+                        &repo_id,
+                        &task_id,
+                        &path,
+                        &expected_operation,
+                        head_opt,
+                        &expected_result_revision,
+                    )
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Conflict suggestion worker failed: {e}"))?;
+
+        match ai_result {
+            Ok(res) => Ok(conflict_suggestion_to_dto(res)),
+            Err(_ai_err) => {
+                // Offline/unconfigured AI fallback: compute deterministic 3-way smart merge in Rust.
+                let arc = SESSIONS
+                    .get_conflict(&session_id)
+                    .ok_or_else(|| "No AI provider configured and conflict session is closed.".to_owned())?;
+                let mut cloned_buf = arc.read().unwrap().buffer.clone();
+                let mut idx = 0usize;
+                while idx < cloned_buf.blocks().len() {
+                    let before = cloned_buf.blocks().len();
+                    let _ = cloned_buf.smart_merge_block_at(idx);
+                    if cloned_buf.blocks().len() == before {
+                        idx += 1;
+                    }
+                }
+                Ok(ConflictSuggestionDto {
+                    provider: "Local 3-Way Smart Merge".to_owned(),
+                    model: "deterministic-fallback".to_owned(),
+                    response: cloned_buf.serialize_for_disk(),
+                    used_fallback: true,
+                })
+            }
+        }
+    }
+
+    pub async fn recover_workflow(
+        repo_id: String,
+        task_id: String,
+        action: String,
+        expected_operation: String,
+        expected_head_oid: String,
+        expected_conflicted_paths: Vec<String>,
+        scoped: bool,
+    ) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = if scoped {
+            runtime.engine.scoped(WindowCapability::ConflictSession {
+                repo_id: repo_id.clone(),
+                task_id: task_id.clone(),
+            })
+        } else {
+            runtime.main_handle.clone()
+        };
+        let task = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .recover_workflow(
+                        &repo_id,
+                        &task_id,
+                        &action,
+                        &expected_operation,
+                        &expected_head_oid,
+                        expected_conflicted_paths,
+                    )
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Workflow recovery worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    // === Workflow / Rebase / Reset Preflights & Durable Operations ===
+
+    pub async fn preflight_workflow(
+        repo_id: String,
+        action: String,
+        target_oid: String,
+    ) -> Result<WorkflowPreflightDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let res = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .preflight_workflow(&repo_id, &action, &target_oid)
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Workflow preflight worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(workflow_preflight_to_dto(res))
+    }
+
+    pub async fn start_commit_workflow_with_options(
+        repo_id: String,
+        action: String,
+        target_oid: String,
+        no_fast_forward: bool,
+        mainline: u32,
+    ) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let ml = if mainline > 0 { Some(mainline) } else { None };
+        let task = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .start_commit_workflow_with_options(
+                        &repo_id,
+                        &action,
+                        &target_oid,
+                        no_fast_forward,
+                        ml,
+                    )
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Workflow start worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn preflight_rebase(
+        repo_id: String,
+        onto_oid: String,
+    ) -> Result<RebasePreviewDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let res = runtime
+            .tokio_handle
+            .spawn(async move { handle.preflight_rebase(&repo_id, &onto_oid).await })
+            .await
+            .map_err(|e| format!("Rebase preflight worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(rebase_preview_to_dto(res))
+    }
+
+    pub async fn start_interactive_rebase(
+        repo_id: String,
+        expected_head_oid: String,
+        expected_onto_oid: String,
+        preview_revision: String,
+        todo_json: String,
+        confirm_drop: bool,
+        confirm_published_rewrite: bool,
+    ) -> Result<TaskDto, String> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct TodoIn {
+            oid: String,
+            action: String,
+            #[serde(default)]
+            message: Option<String>,
+        }
+        let parsed: Vec<TodoIn> =
+            serde_json::from_str(&todo_json).map_err(|e| format!("Invalid rebase todo: {e}"))?;
+        let todo = parsed
+            .into_iter()
+            .map(|t| gitcrest_core::RebaseTodoEntry {
+                oid: t.oid,
+                action: t.action,
+                message: t.message,
+            })
+            .collect();
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let task = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .start_interactive_rebase(
+                        &repo_id,
+                        &expected_head_oid,
+                        &expected_onto_oid,
+                        &preview_revision,
+                        todo,
+                        confirm_drop,
+                        confirm_published_rewrite,
+                    )
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Rebase worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn preflight_reset(
+        repo_id: String,
+        target_oid: String,
+        mode: String,
+    ) -> Result<ResetPreviewDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let res = runtime
+            .tokio_handle
+            .spawn(async move { handle.preflight_reset(&repo_id, &target_oid, &mode).await })
+            .await
+            .map_err(|e| format!("Reset preflight worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(reset_preview_to_dto(res))
+    }
+
+    pub async fn list_active_operations(
+        repo_id: String,
+    ) -> Result<Vec<DurableOperationDto>, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let ops = runtime
+            .tokio_handle
+            .spawn(async move { handle.list_active_operations(&repo_id).await })
+            .await
+            .map_err(|e| format!("Operations list worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(ops.into_iter().map(durable_operation_to_dto).collect())
+    }
+
+    pub async fn submit_operation_action(
+        repo_id: String,
+        operation_id: String,
+        expected_version: f64,
+        action_kind: String,
+    ) -> Result<OperationActionResultDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let task = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .submit_operation_action(
+                        &repo_id,
+                        &operation_id,
+                        expected_version as i64,
+                        &action_kind,
+                    )
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Operation action worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(opt_task_to_action_result(task.map(task_to_dto)))
+    }
+
+    // === Remotes, Pull/Push Preflight & Clone ===
+
+    pub async fn preflight_pull(repo_id: String) -> Result<PullPreflightDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let res = runtime
+            .tokio_handle
+            .spawn(async move { handle.preflight_pull(&repo_id).await })
+            .await
+            .map_err(|e| format!("Pull preflight worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(pull_preflight_to_dto(res))
+    }
+
+    pub async fn pull_with_strategy(repo_id: String, strategy: String) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let task = runtime
+            .tokio_handle
+            .spawn(async move { handle.pull_with_strategy(&repo_id, &strategy).await })
+            .await
+            .map_err(|e| format!("Pull worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn preflight_push(
+        repo_id: String,
+        remote_name: String,
+        remote_branch: String,
+    ) -> Result<PushPreflightDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let res = runtime
+            .tokio_handle
+            .spawn(async move {
+                let rn = (!remote_name.trim().is_empty()).then_some(remote_name.as_str());
+                let rb = (!remote_branch.trim().is_empty()).then_some(remote_branch.as_str());
+                handle.preflight_push(&repo_id, rn, rb).await
+            })
+            .await
+            .map_err(|e| format!("Push preflight worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(push_preflight_to_dto(res))
+    }
+
+    pub async fn push_with_options(
+        repo_id: String,
+        remote_name: String,
+        remote_branch: String,
+        force_with_lease: bool,
+        tags_mode: String,
+    ) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let task = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .push_with_options(
+                        &repo_id,
+                        &remote_name,
+                        &remote_branch,
+                        force_with_lease,
+                        &tags_mode,
+                    )
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Push worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn list_remotes(repo_id: String) -> Result<RemoteListDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let res = runtime
+            .tokio_handle
+            .spawn(async move { handle.list_remotes(&repo_id).await })
+            .await
+            .map_err(|e| format!("List remotes worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(remote_list_to_dto(res))
+    }
+
+    pub async fn add_remote(
+        repo_id: String,
+        name: String,
+        url: String,
+    ) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let task = runtime
+            .tokio_handle
+            .spawn(async move { handle.add_remote(&repo_id, &name, &url).await })
+            .await
+            .map_err(|e| format!("Add remote worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn set_remote_url(
+        repo_id: String,
+        name: String,
+        url: String,
+    ) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let task = runtime
+            .tokio_handle
+            .spawn(async move { handle.set_remote_url(&repo_id, &name, &url).await })
+            .await
+            .map_err(|e| format!("Set remote URL worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn delete_remote(repo_id: String, name: String) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let task = runtime
+            .tokio_handle
+            .spawn(async move { handle.delete_remote(&repo_id, &name).await })
+            .await
+            .map_err(|e| format!("Delete remote worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn set_default_remote(repo_id: String, name: String) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let opt = (!name.trim().is_empty()).then_some(name);
+        let task = runtime
+            .tokio_handle
+            .spawn(async move { handle.set_default_remote(&repo_id, opt).await })
+            .await
+            .map_err(|e| format!("Set default remote worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn clone_repository(
+        remote_url: String,
+        parent_path: String,
+        directory_name: String,
+    ) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let task = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .clone_repository(remote_url, parent_path, directory_name)
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Clone worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    // === Shelves & Stashes ===
+
+    pub async fn list_shelves(repo_id: String) -> Result<Vec<ShelfItemDto>, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let shelves = runtime
+            .tokio_handle
+            .spawn(async move { handle.list_shelves(&repo_id).await })
+            .await
+            .map_err(|e| format!("List shelves worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(shelves.into_iter().map(shelf_to_dto).collect())
+    }
+
+    pub async fn apply_shelf(repo_id: String, shelf_id: String) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let task = runtime
+            .tokio_handle
+            .spawn(async move { handle.apply_shelf(&repo_id, &shelf_id).await })
+            .await
+            .map_err(|e| format!("Apply shelf worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn delete_shelf(repo_id: String, shelf_id: String) -> Result<bool, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        runtime
+            .tokio_handle
+            .spawn(async move { handle.delete_shelf(&repo_id, &shelf_id).await })
+            .await
+            .map_err(|e| format!("Delete shelf worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+
+    pub async fn list_stashes(repo_id: String) -> Result<Vec<StashItemDto>, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let stashes = runtime
+            .tokio_handle
+            .spawn(async move { handle.list_stashes(&repo_id).await })
+            .await
+            .map_err(|e| format!("List stashes worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(stashes.into_iter().map(stash_to_dto).collect())
+    }
+
+    pub async fn create_stash(
+        repo_id: String,
+        message: String,
+        include_untracked: bool,
+        paths: Vec<String>,
+    ) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let msg = (!message.trim().is_empty()).then_some(message);
+        let task = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .create_stash(&repo_id, msg, include_untracked, paths)
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Create stash worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn apply_stash(
+        repo_id: String,
+        oid: String,
+        pop: bool,
+    ) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let task = runtime
+            .tokio_handle
+            .spawn(async move { handle.apply_stash(&repo_id, &oid, pop).await })
+            .await
+            .map_err(|e| format!("Apply stash worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn drop_stash(repo_id: String, oid: String) -> Result<bool, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        runtime
+            .tokio_handle
+            .spawn(async move { handle.drop_stash(&repo_id, &oid).await })
+            .await
+            .map_err(|e| format!("Drop stash worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+
+    pub async fn import_stash_to_shelf(
+        repo_id: String,
+        oid: String,
+        name: String,
+        drop_after: bool,
+    ) -> Result<StashImportDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let name_opt = (!name.trim().is_empty()).then_some(name);
+        let res = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .import_stash_to_shelf(&repo_id, &oid, name_opt, drop_after)
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Import stash worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(stash_import_to_dto(res))
+    }
+
+    // === Pipelines / Automations & Task Cancellation ===
+
+    pub async fn list_pipeline_rules(repo_id: String) -> Result<Vec<PipelineRuleDto>, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let rules = runtime
+            .tokio_handle
+            .spawn(async move {
+                let opt = (!repo_id.trim().is_empty()).then_some(repo_id.as_str());
+                handle.list_pipeline_rules(opt).await
+            })
+            .await
+            .map_err(|e| format!("List pipeline rules worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(rules.into_iter().map(pipeline_rule_to_dto).collect())
+    }
+
+    pub async fn save_pipeline_rules_json(
+        repo_id: String,
+        rules_json: String,
+    ) -> Result<Vec<PipelineRuleDto>, String> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct TargetIn {
+            branch: String,
+            remote: String,
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct CmdIn {
+            program: String,
+            #[serde(default)]
+            args: Vec<String>,
+            #[serde(default = "default_timeout")]
+            timeout_seconds: u64,
+        }
+        fn default_timeout() -> u64 {
+            60
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct RuleIn {
+            rule_id: String,
+            name: String,
+            enabled: bool,
+            trigger_kind: String,
+            branch_pattern: String,
+            #[serde(default)]
+            targets: Vec<TargetIn>,
+            #[serde(default)]
+            commands: Vec<CmdIn>,
+            #[serde(default)]
+            merge_mode: String,
+            #[serde(default)]
+            commit_message_template: String,
+            #[serde(default)]
+            push_after_merge: bool,
+            #[serde(default)]
+            on_conflict: String,
+            #[serde(default)]
+            after_conflict_resolved: String,
+            #[serde(default)]
+            confirmation: String,
+        }
+        let parsed: Vec<RuleIn> = serde_json::from_str(&rules_json)
+            .map_err(|e| format!("Invalid pipeline rules JSON: {e}"))?;
+        let summaries = parsed
+            .into_iter()
+            .map(|r| gitcrest_core::PipelineRuleSummary {
+                rule_id: r.rule_id,
+                name: r.name,
+                enabled: r.enabled,
+                trigger_kind: r.trigger_kind,
+                branch_pattern: r.branch_pattern,
+                targets: r
+                    .targets
+                    .into_iter()
+                    .map(|t| gitcrest_core::PipelineTargetSummary {
+                        branch: t.branch,
+                        remote: t.remote,
+                    })
+                    .collect(),
+                commands: r
+                    .commands
+                    .into_iter()
+                    .map(|c| gitcrest_core::PipelineCommandSummary {
+                        program: c.program,
+                        args: c.args,
+                        timeout_seconds: c.timeout_seconds,
+                    })
+                    .collect(),
+                merge_mode: if r.merge_mode.is_empty() {
+                    "noFastForward".to_owned()
+                } else {
+                    r.merge_mode
+                },
+                commit_message_template: if r.commit_message_template.is_empty() {
+                    "Merge branch '{source}' into {target}".to_owned()
+                } else {
+                    r.commit_message_template
+                },
+                push_after_merge: r.push_after_merge,
+                on_conflict: if r.on_conflict.is_empty() {
+                    "openResolver".to_owned()
+                } else {
+                    r.on_conflict
+                },
+                after_conflict_resolved: if r.after_conflict_resolved.is_empty() {
+                    "ask".to_owned()
+                } else {
+                    r.after_conflict_resolved
+                },
+                confirmation: if r.confirmation.is_empty() {
+                    "ask".to_owned()
+                } else {
+                    r.confirmation
+                },
+            })
+            .collect();
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let saved = runtime
+            .tokio_handle
+            .spawn(async move {
+                let opt = (!repo_id.trim().is_empty()).then_some(repo_id.as_str());
+                handle.save_pipeline_rules(opt, summaries).await
+            })
+            .await
+            .map_err(|e| format!("Save pipeline rules worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(saved.into_iter().map(pipeline_rule_to_dto).collect())
+    }
+
+    pub async fn list_pipeline_runs(
+        repo_id: String,
+        limit: u32,
+    ) -> Result<Vec<PipelineRunDto>, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let runs = runtime
+            .tokio_handle
+            .spawn(async move { handle.list_pipeline_runs(&repo_id, limit as usize).await })
+            .await
+            .map_err(|e| format!("List pipeline runs worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(runs.into_iter().map(pipeline_run_to_dto).collect())
+    }
+
+    pub async fn start_pipeline_run(
+        repo_id: String,
+        rule_id: String,
+        source_branch: String,
+        source_oid: String,
+        execution_mode: String,
+    ) -> Result<PipelineRunDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let run = runtime
+            .tokio_handle
+            .spawn(async move {
+                let mode = (!execution_mode.trim().is_empty()).then_some(execution_mode.as_str());
+                handle
+                    .start_pipeline_run(&repo_id, &rule_id, &source_branch, &source_oid, mode)
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Start pipeline run worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(pipeline_run_to_dto(run))
+    }
+
+    pub async fn act_pipeline_run(
+        repo_id: String,
+        run_id: String,
+        action: String,
+    ) -> Result<PipelineRunDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let run = runtime
+            .tokio_handle
+            .spawn(async move { handle.act_pipeline_run(&repo_id, &run_id, &action).await })
+            .await
+            .map_err(|e| format!("Pipeline action worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(pipeline_run_to_dto(run))
+    }
+
+    pub async fn cancel_task(task_id: String) -> Result<bool, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let res = runtime
+            .tokio_handle
+            .spawn(async move { handle.cancel_task(&task_id).await })
+            .await
+            .map_err(|e| format!("Cancel task worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(res.is_some())
+    }
+
+    // === Settings: Identity, Signing, Accounts, Credentials & AI ===
+
+    pub async fn get_identity(repo_id: String) -> Result<IdentityDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let res = runtime
+            .tokio_handle
+            .spawn(async move {
+                let opt = (!repo_id.trim().is_empty()).then_some(repo_id.as_str());
+                handle.get_identity(opt).await
+            })
+            .await
+            .map_err(|e| format!("Identity worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(identity_to_dto(res))
+    }
+
+    pub async fn set_identity(
+        repo_id: String,
+        name: String,
+        email: String,
+    ) -> Result<IdentityDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let res = runtime
+            .tokio_handle
+            .spawn(async move {
+                let opt = (!repo_id.trim().is_empty()).then_some(repo_id.as_str());
+                handle.set_identity(opt, &name, &email).await
+            })
+            .await
+            .map_err(|e| format!("Set identity worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(identity_to_dto(res))
+    }
+
+    pub async fn clear_repo_identity(repo_id: String) -> Result<bool, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        runtime
+            .tokio_handle
+            .spawn(async move { handle.clear_repo_identity(&repo_id).await })
+            .await
+            .map_err(|e| format!("Clear identity worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+
+    pub async fn get_signing_config(repo_id: String) -> Result<SigningDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let res = runtime
+            .tokio_handle
+            .spawn(async move { handle.get_signing_config(&repo_id).await })
+            .await
+            .map_err(|e| format!("Signing config worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(signing_to_dto(res))
+    }
+
+    pub async fn test_signing(repo_id: String) -> Result<SigningTestDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let res = runtime
+            .tokio_handle
+            .spawn(async move { handle.test_signing(&repo_id).await })
+            .await
+            .map_err(|e| format!("Test signing worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(signing_test_to_dto(res))
+    }
+
+    pub async fn list_accounts() -> Result<Vec<AccountItemDto>, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let accounts = runtime
+            .tokio_handle
+            .spawn(async move { handle.list_accounts().await })
+            .await
+            .map_err(|e| format!("List accounts worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(accounts.into_iter().map(account_to_dto).collect())
+    }
+
+    pub async fn sign_in_account_token(
+        provider: String,
+        host: String,
+        token: String,
+    ) -> Result<AccountItemDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let account = runtime
+            .tokio_handle
+            .spawn(async move { handle.sign_in_account_token(&provider, &host, &token).await })
+            .await
+            .map_err(|e| format!("Sign in worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(account_to_dto(account))
+    }
+
+    pub async fn select_account(account_id: String) -> Result<AccountItemDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let account = runtime
+            .tokio_handle
+            .spawn(async move { handle.select_account(&account_id).await })
+            .await
+            .map_err(|e| format!("Select account worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(account_to_dto(account))
+    }
+
+    pub async fn sign_out_account(account_id: String) -> Result<bool, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        runtime
+            .tokio_handle
+            .spawn(async move { handle.sign_out_account(&account_id).await })
+            .await
+            .map_err(|e| format!("Sign out worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+
+    pub async fn get_credential_status(host: String) -> Result<CredentialStatusDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let res = runtime
+            .tokio_handle
+            .spawn(async move { handle.get_credential_status(&host).await })
+            .await
+            .map_err(|e| format!("Credential status worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(credential_to_dto(res))
+    }
+
+    pub async fn set_credential(
+        host: String,
+        username: String,
+        token: String,
+    ) -> Result<CredentialStatusDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let res = runtime
+            .tokio_handle
+            .spawn(async move { handle.set_credential(&host, &username, &token).await })
+            .await
+            .map_err(|e| format!("Set credential worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(credential_to_dto(res))
+    }
+
+    pub async fn delete_credential(host: String) -> Result<bool, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        runtime
+            .tokio_handle
+            .spawn(async move { handle.delete_credential(&host).await })
+            .await
+            .map_err(|e| format!("Delete credential worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+
+    pub async fn get_ai_settings() -> Result<AiSettingsDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let res = runtime
+            .tokio_handle
+            .spawn(async move { handle.get_ai_settings().await })
+            .await
+            .map_err(|e| format!("AI settings worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(ai_settings_to_dto(res))
+    }
+
+    pub async fn set_ai_settings_json(
+        active_provider_id: String,
+        providers_json: String,
+    ) -> Result<AiSettingsDto, String> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct ProviderIn {
+            id: String,
+            name: String,
+            api_format: String,
+            base_url: String,
+            model: String,
+            #[serde(default)]
+            max_output_tokens: Option<u32>,
+            #[serde(default)]
+            api_key: Option<String>,
+        }
+        let parsed: Vec<ProviderIn> = serde_json::from_str(&providers_json)
+            .map_err(|e| format!("Invalid AI providers JSON: {e}"))?;
+        let providers = parsed
+            .into_iter()
+            .map(|p| gitcrest_core::AiProviderInputData {
+                id: p.id,
+                name: p.name,
+                api_format: p.api_format,
+                base_url: p.base_url,
+                model: p.model,
+                max_output_tokens: p.max_output_tokens.filter(|v| *v > 0),
+                api_key: p.api_key,
+            })
+            .collect();
+        let active = (!active_provider_id.trim().is_empty()).then_some(active_provider_id);
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let res = runtime
+            .tokio_handle
+            .spawn(async move { handle.set_ai_settings(active, providers).await })
+            .await
+            .map_err(|e| format!("Save AI settings worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(ai_settings_to_dto(res))
     }
 }
 

@@ -15,7 +15,7 @@ pub(crate) enum IdentityError {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Scope {
+pub(crate) enum Scope {
     Global,
     Local,
 }
@@ -93,7 +93,7 @@ async fn read_key(
 
 /// With a repository the effective values are read (local overrides global); without one, only
 /// the global values.
-pub(super) async fn read(repository_path: Option<&Path>) -> Result<GitIdentity, IdentityError> {
+pub(crate) async fn read(repository_path: Option<&Path>) -> Result<GitIdentity, IdentityError> {
     let only = repository_path.is_none().then_some(Scope::Global);
     let name = read_key(repository_path, "user.name", only).await?;
     let email = read_key(repository_path, "user.email", only).await?;
@@ -106,7 +106,7 @@ pub(super) async fn read(repository_path: Option<&Path>) -> Result<GitIdentity, 
     })
 }
 
-pub(super) async fn write(
+pub(crate) async fn write(
     repository_path: Option<&Path>,
     scope: Scope,
     name: &str,
@@ -124,7 +124,7 @@ pub(super) async fn write(
 }
 
 /// Removes a repository's own identity so the global one applies again.
-pub(super) async fn clear_local(repository_path: &Path) -> Result<(), IdentityError> {
+pub(crate) async fn clear_local(repository_path: &Path) -> Result<(), IdentityError> {
     for key in ["user.name", "user.email"] {
         // Exit code 5 means the key was not set, which is already the wanted state.
         run_git(

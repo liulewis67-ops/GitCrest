@@ -112,22 +112,51 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
       },
       {
         id: "cherry-pick",
-        label: "Cherry-pick Commit",
+        label: "Cherry-pick Commit...",
         separatorBefore: true,
         disabled: !availability.cherryPick.enabled,
-        onSelect: () => void props.scope.runCommitWorkflow("cherryPick", target.oid),
+        onSelect: () =>
+          openDialog({
+            kind: "workflow",
+            repoId: props.scope.repoId,
+            action: "cherryPick",
+            targetOid: target.oid,
+          }),
       },
       {
         id: "revert",
-        label: "Revert Commit",
+        label: "Revert Commit...",
         disabled: !availability.revert.enabled,
-        onSelect: () => void props.scope.runCommitWorkflow("revert", target.oid),
+        onSelect: () =>
+          openDialog({
+            kind: "workflow",
+            repoId: props.scope.repoId,
+            action: "revert",
+            targetOid: target.oid,
+          }),
       },
       {
         id: "merge",
-        label: "Merge Commit into HEAD",
+        label: "Merge Commit into HEAD...",
         disabled: !availability.merge.enabled,
-        onSelect: () => void props.scope.runCommitWorkflow("merge", target.oid),
+        onSelect: () =>
+          openDialog({
+            kind: "workflow",
+            repoId: props.scope.repoId,
+            action: "merge",
+            targetOid: target.oid,
+          }),
+      },
+      {
+        id: "interactive-rebase",
+        label: "Interactive Rebase onto Here...",
+        disabled: !availability.reset.enabled,
+        onSelect: () =>
+          openDialog({
+            kind: "interactiveRebase",
+            repoId: props.scope.repoId,
+            ontoOid: target.oid,
+          }),
       },
       {
         id: "compare-head",
@@ -148,23 +177,41 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
       },
       {
         id: "reset-soft",
-        label: "Reset Current Branch Here (Soft)",
+        label: "Reset Current Branch Here (Soft)...",
         separatorBefore: true,
         disabled: !availability.reset.enabled,
-        onSelect: () => void props.scope.runReset(target.oid, "soft"),
+        onSelect: () =>
+          openDialog({
+            kind: "reset",
+            repoId: props.scope.repoId,
+            targetOid: target.oid,
+            initialMode: "soft",
+          }),
       },
       {
         id: "reset-mixed",
-        label: "Reset Current Branch Here (Mixed)",
+        label: "Reset Current Branch Here (Mixed)...",
         disabled: !availability.reset.enabled,
-        onSelect: () => void props.scope.runReset(target.oid, "mixed"),
+        onSelect: () =>
+          openDialog({
+            kind: "reset",
+            repoId: props.scope.repoId,
+            targetOid: target.oid,
+            initialMode: "mixed",
+          }),
       },
       {
         id: "reset-hard",
-        label: "Reset Current Branch Here (Hard)",
+        label: "Reset Current Branch Here (Hard)...",
         danger: true,
         disabled: !availability.reset.enabled,
-        onSelect: () => void props.scope.runReset(target.oid, "hard"),
+        onSelect: () =>
+          openDialog({
+            kind: "reset",
+            repoId: props.scope.repoId,
+            targetOid: target.oid,
+            initialMode: "hard",
+          }),
       },
     ];
   }

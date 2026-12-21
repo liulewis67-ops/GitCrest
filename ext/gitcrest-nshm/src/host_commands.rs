@@ -12,8 +12,20 @@ pub struct DiffWindowOpenRequest {
     pub to_oid: String,
 }
 
+#[derive(Clone, Debug)]
+pub struct ConflictWindowOpenRequest {
+    pub repo_id: String,
+    pub task_id: String,
+    pub path: String,
+}
+
 pub enum HostCommand {
     OpenDiffWindow(DiffWindowOpenRequest),
+    OpenConflictWindow(ConflictWindowOpenRequest),
+    ReturnToTaskCenter {
+        repo_id: String,
+        task_id: String,
+    },
     SetThemeDark(bool),
     ChooseFolder {
         title: String,

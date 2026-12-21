@@ -25,6 +25,14 @@ export type ActiveDialog =
   | { kind: "reflog"; repoId: string }
   | { kind: "compare"; repoId: string; base?: string; head?: string }
   | { kind: "submodules"; repoId: string }
+  | { kind: "workflow"; repoId: string; action: "merge" | "cherryPick" | "revert"; targetOid: string }
+  | { kind: "interactiveRebase"; repoId: string; ontoOid: string }
+  | { kind: "reset"; repoId: string; targetOid: string; initialMode?: "soft" | "mixed" | "hard" }
+  | { kind: "pull"; repoId: string }
+  | { kind: "push"; repoId: string }
+  | { kind: "remotes"; repoId: string }
+  | { kind: "clone" }
+  | { kind: "createStash"; repoId: string; paths?: string[] }
   | { kind: "shortcuts" }
   | null;
 

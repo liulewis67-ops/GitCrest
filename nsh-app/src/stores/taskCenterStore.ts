@@ -5,6 +5,7 @@ import { GitCrest, type TaskDto } from "../api/native";
 
 export const tasks = signal<TaskDto[]>([]);
 export const taskDrawerOpen = signal(false);
+export const highlightedTaskId = signal<string | null>(null);
 export const tasksLoading = signal(false);
 
 export const activeTasks = computed(() =>
@@ -29,6 +30,13 @@ export function hasBlockingWriteTask(repoId: string): boolean {
 
 export function toggleTaskDrawer(force?: boolean) {
   taskDrawerOpen.set(force ?? !taskDrawerOpen());
+}
+
+export function openTaskCenterForTask(taskId?: string | null) {
+  taskDrawerOpen.set(true);
+  if (taskId) {
+    highlightedTaskId.set(taskId);
+  }
 }
 
 export async function refreshTasks(): Promise<TaskDto[]> {

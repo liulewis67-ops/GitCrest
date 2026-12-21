@@ -70,18 +70,18 @@ pub(in crate::features::workflows) struct WorkflowRecoveryQuery {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(in crate::features::workflows) struct WorkflowRecoveryRequest {
-    pub(in crate::features::workflows) task_id: String,
-    pub(in crate::features::workflows) action: WorkflowRecoveryActionDto,
+pub(crate) struct WorkflowRecoveryRequest {
+    pub(crate) task_id: String,
+    pub(crate) action: WorkflowRecoveryActionDto,
     #[serde(deserialize_with = "deserialize_workflow_operation")]
-    pub(in crate::features::workflows) expected_operation: WorkflowOperation,
-    pub(in crate::features::workflows) expected_head_oid: String,
-    pub(in crate::features::workflows) expected_conflicted_paths: Vec<String>,
+    pub(crate) expected_operation: WorkflowOperation,
+    pub(crate) expected_head_oid: String,
+    pub(crate) expected_conflicted_paths: Vec<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(in crate::features::workflows) enum WorkflowRecoveryActionDto {
+pub(crate) enum WorkflowRecoveryActionDto {
     Continue,
     Skip,
     Abort,
@@ -107,26 +107,26 @@ pub(in crate::features::workflows) struct RebasePreviewQuery {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(in crate::features::workflows) struct RebaseRequest {
-    pub(in crate::features::workflows) expected_head_oid: String,
-    pub(in crate::features::workflows) expected_onto_oid: String,
-    pub(in crate::features::workflows) preview_revision: String,
-    pub(in crate::features::workflows) todo: Vec<RebaseTodoItemDto>,
-    pub(in crate::features::workflows) confirm_drop: bool,
-    pub(in crate::features::workflows) confirm_published_rewrite: bool,
+pub(crate) struct RebaseRequest {
+    pub(crate) expected_head_oid: String,
+    pub(crate) expected_onto_oid: String,
+    pub(crate) preview_revision: String,
+    pub(crate) todo: Vec<RebaseTodoItemDto>,
+    pub(crate) confirm_drop: bool,
+    pub(crate) confirm_published_rewrite: bool,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(in crate::features::workflows) struct RebaseTodoItemDto {
-    pub(in crate::features::workflows) oid: String,
-    pub(in crate::features::workflows) action: RebaseActionDto,
-    pub(in crate::features::workflows) message: Option<String>,
+pub(crate) struct RebaseTodoItemDto {
+    pub(crate) oid: String,
+    pub(crate) action: RebaseActionDto,
+    pub(crate) message: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub(in crate::features::workflows) enum RebaseActionDto {
+pub(crate) enum RebaseActionDto {
     Pick,
     Reword,
     Edit,
@@ -199,45 +199,45 @@ pub(in crate::features::workflows) struct WorkflowConflictFileQuery {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(in crate::features::workflows) struct WorkflowConflictSuggestionRequest {
-    pub(in crate::features::workflows) task_id: String,
-    pub(in crate::features::workflows) path: String,
+pub(crate) struct WorkflowConflictSuggestionRequest {
+    pub(crate) task_id: String,
+    pub(crate) path: String,
     #[serde(deserialize_with = "deserialize_workflow_operation")]
-    pub(in crate::features::workflows) expected_operation: WorkflowOperation,
-    pub(in crate::features::workflows) expected_head_oid: Option<String>,
-    pub(in crate::features::workflows) expected_result_revision: String,
+    pub(crate) expected_operation: WorkflowOperation,
+    pub(crate) expected_head_oid: Option<String>,
+    pub(crate) expected_result_revision: String,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(in crate::features::workflows) struct WorkflowConflictMutationRequest {
-    pub(in crate::features::workflows) task_id: String,
-    pub(in crate::features::workflows) path: String,
+pub(crate) struct WorkflowConflictMutationRequest {
+    pub(crate) task_id: String,
+    pub(crate) path: String,
     #[serde(deserialize_with = "deserialize_workflow_operation")]
-    pub(in crate::features::workflows) expected_operation: WorkflowOperation,
-    pub(in crate::features::workflows) expected_head_oid: String,
-    pub(in crate::features::workflows) expected_result_revision: String,
+    pub(crate) expected_operation: WorkflowOperation,
+    pub(crate) expected_head_oid: String,
+    pub(crate) expected_result_revision: String,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(in crate::features::workflows) struct WorkflowConflictSaveRequest {
+pub(crate) struct WorkflowConflictSaveRequest {
     #[serde(flatten)]
-    pub(in crate::features::workflows) mutation: WorkflowConflictMutationRequest,
-    pub(in crate::features::workflows) content: String,
+    pub(crate) mutation: WorkflowConflictMutationRequest,
+    pub(crate) content: String,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(in crate::features::workflows) struct WorkflowConflictChooseRequest {
+pub(crate) struct WorkflowConflictChooseRequest {
     #[serde(flatten)]
-    pub(in crate::features::workflows) mutation: WorkflowConflictMutationRequest,
-    pub(in crate::features::workflows) side: WorkflowConflictSideDto,
+    pub(crate) mutation: WorkflowConflictMutationRequest,
+    pub(crate) side: WorkflowConflictSideDto,
 }
 
 #[derive(Deserialize, Clone, Copy)]
 #[serde(rename_all = "camelCase")]
-pub(in crate::features::workflows) enum WorkflowConflictSideDto {
+pub(crate) enum WorkflowConflictSideDto {
     Ours,
     Theirs,
 }

@@ -73,7 +73,7 @@ pub(crate) async fn get_ai_settings(
     Ok(Json(settings_view(&state, &config)))
 }
 
-pub(super) async fn set_ai_settings(
+pub(crate) async fn set_ai_settings(
     State(state): State<AppState>,
     request: Result<Json<ai_dto::AiSettingsRequest>, JsonRejection>,
 ) -> Result<Json<ai_dto::AiSettings>, ApiError> {

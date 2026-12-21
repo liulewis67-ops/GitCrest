@@ -9,10 +9,26 @@ pub struct ConflictSessionMetaDto {
     pub repo_id: String,
     pub task_id: String,
     pub path: String,
+    pub operation: String,
+    pub head_oid: String,
+    pub result_revision: String,
     pub is_text: bool,
+    pub ours_present: bool,
+    pub theirs_present: bool,
     pub remaining_blocks: u32,
     pub dirty: bool,
     pub eol_summary: String,
+}
+
+fn op_to_str(op: gitcrest_core::WorkflowOperation) -> &'static str {
+    match op {
+        gitcrest_core::WorkflowOperation::Merge => "merge",
+        gitcrest_core::WorkflowOperation::CherryPick => "cherryPick",
+        gitcrest_core::WorkflowOperation::Revert => "revert",
+        gitcrest_core::WorkflowOperation::Rebase => "rebase",
+        gitcrest_core::WorkflowOperation::ShelfApply => "shelfApply",
+        gitcrest_core::WorkflowOperation::ResolveConflicts => "resolveConflicts",
+    }
 }
 
 /// Mount a real 3-way `ConflictFile` into Rust `ConflictBuffer` session memory.
@@ -37,7 +53,12 @@ pub fn open_conflict_file_session(file: &ConflictFile) -> ConflictSessionMetaDto
         repo_id: file.repo_id.clone(),
         task_id: file.task_id.clone(),
         path: file.path.clone(),
+        operation: op_to_str(file.operation).to_owned(),
+        head_oid: file.head_oid.clone().unwrap_or_default(),
+        result_revision: file.result_revision.clone(),
         is_text: file.is_text,
+        ours_present: file.ours_present,
+        theirs_present: file.theirs_present,
         remaining_blocks,
         dirty,
         eol_summary,

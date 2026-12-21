@@ -5,7 +5,7 @@ use std::{
     rc::Rc,
 };
 
-use gitcrest_nshm::{DiffWindowOpenRequest, HostCommand};
+use gitcrest_nshm::{ConflictWindowOpenRequest, DiffWindowOpenRequest, HostCommand};
 use gpui_kit::{
     component::{ActiveTheme, Theme, ThemeMode},
     *,
@@ -49,7 +49,7 @@ pub fn open_nsh_surface(
     view
 }
 
-struct DiffWindowEntry {
+struct WindowEntry {
     handle: AnyWindowHandle,
     view: Entity<AppView>,
 }
@@ -57,7 +57,9 @@ struct DiffWindowEntry {
 #[derive(Default)]
 pub struct WindowManager {
     main_view: Option<Entity<AppView>>,
-    diff_windows: HashMap<String, DiffWindowEntry>,
+    main_handle: Option<AnyWindowHandle>,
+    diff_windows: HashMap<String, WindowEntry>,
+    conflict_windows: HashMap<(String, String), WindowEntry>,
 }
 
 impl WindowManager {
@@ -65,9 +67,15 @@ impl WindowManager {
         self.main_view = Some(view);
     }
 
+    pub fn set_main_handle(&mut self, handle: AnyWindowHandle) {
+        self.main_handle = Some(handle);
+    }
+
     pub fn prune_closed(&mut self, cx: &App) {
         let open_handles = cx.windows();
         self.diff_windows
+            .retain(|_, entry| open_handles.contains(&entry.handle));
+        self.conflict_windows
             .retain(|_, entry| open_handles.contains(&entry.handle));
     }
 
@@ -88,6 +96,26 @@ impl WindowManager {
                 .view
                 .update(cx, |view, cx| view.set_appearance(appearance, cx));
         }
+        for entry in self.conflict_windows.values() {
+            entry
+                .view
+                .update(cx, |view, cx| view.set_appearance(appearance, cx));
+        }
+    }
+
+    pub fn return_to_task_center(&mut self, repo_id: String, task_id: String, cx: &mut App) {
+        if let Some(ref main) = self.main_view {
+            let _ = main.read(cx).host().send(
+                "returnToTaskCenter",
+                json!({ "repoId": repo_id, "taskId": task_id }),
+            );
+        }
+        if let Some(handle) = self.main_handle {
+            let _ = handle.update(cx, |_, window, _| {
+                window.activate_window();
+            });
+        }
+        cx.activate(true);
     }
 
     pub fn open_or_reuse_diff_window(
@@ -159,7 +187,75 @@ impl WindowManager {
                     manager_for_task
                         .borrow_mut()
                         .diff_windows
-                        .insert(repo_id, DiffWindowEntry { handle, view });
+                        .insert(repo_id, WindowEntry { handle, view });
+                    cx.activate(true);
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub fn open_or_reuse_conflict_window(
+        manager: Rc<RefCell<Self>>,
+        bundle: PathBuf,
+        req: ConflictWindowOpenRequest,
+        cx: &mut App,
+    ) {
+        let key = (req.repo_id.clone(), req.task_id.clone());
+        {
+            let mut mgr = manager.borrow_mut();
+            mgr.prune_closed(cx);
+            if let Some(entry) = mgr.conflict_windows.get(&key) {
+                let payload = json!({
+                    "repoId": req.repo_id,
+                    "taskId": req.task_id,
+                    "path": req.path,
+                });
+                let _ = entry.view.read(cx).host().send("conflictFile", payload);
+                let handle = entry.handle;
+                let _ = handle.update(cx, |_, window, _| {
+                    window.activate_window();
+                });
+                return;
+            }
+        }
+
+        let title = if req.path.is_empty() {
+            "GitCrest Conflict Resolver".to_owned()
+        } else {
+            let file_label = req.path.rsplit('/').next().unwrap_or(&req.path);
+            format!("GitCrest Conflicts — {file_label}")
+        };
+        let mut params = Map::new();
+        params.insert("role".into(), json!("conflict"));
+        params.insert("repoId".into(), json!(req.repo_id));
+        params.insert("taskId".into(), json!(req.task_id));
+        params.insert("path".into(), json!(req.path));
+
+        let window_options = WindowOptions {
+            window_bounds: Some(WindowBounds::centered(None, size(px(1280.), px(820.)), cx)),
+            titlebar: Some(TitlebarOptions {
+                title: Some(title.into()),
+                ..Default::default()
+            }),
+            inactive_frame_interval: None,
+            ..Default::default()
+        };
+
+        let opening = gpui_kit::open_window(window_options, cx, move |window, cx| {
+            let surface = open_nsh_surface(&bundle, params, window, cx);
+            window.focus(&surface.focus_handle(cx), cx);
+            surface
+        });
+
+        let manager_for_task = Rc::clone(&manager);
+        cx.spawn(async move |cx| {
+            if let Ok((handle, view)) = opening.await {
+                let _ = cx.update(|cx| {
+                    manager_for_task
+                        .borrow_mut()
+                        .conflict_windows
+                        .insert(key, WindowEntry { handle, view });
                     cx.activate(true);
                 });
             }
@@ -177,6 +273,14 @@ pub fn handle_host_command(
     match cmd {
         HostCommand::OpenDiffWindow(req) => {
             WindowManager::open_or_reuse_diff_window(manager, bundle, req, cx);
+        }
+        HostCommand::OpenConflictWindow(req) => {
+            WindowManager::open_or_reuse_conflict_window(manager, bundle, req, cx);
+        }
+        HostCommand::ReturnToTaskCenter { repo_id, task_id } => {
+            manager
+                .borrow_mut()
+                .return_to_task_center(repo_id, task_id, cx);
         }
         HostCommand::SetThemeDark(dark) => {
             manager.borrow_mut().apply_theme_all(dark, cx);

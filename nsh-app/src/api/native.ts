@@ -119,10 +119,311 @@ export interface ConflictSessionMetaDto {
   repoId: string;
   taskId: string;
   path: string;
+  operation: string;
+  headOid: string;
+  resultRevision: string;
   isText: boolean;
+  oursPresent: boolean;
+  theirsPresent: boolean;
   remainingBlocks: number;
   dirty: boolean;
   eolSummary: string;
+}
+
+export interface WorkflowParentDto {
+  mainline: number;
+  oid: string;
+  subject: string;
+}
+
+export interface WorkflowPreflightDto {
+  repoId: string;
+  action: string;
+  headOid: string;
+  currentBranch: string;
+  targetOid: string;
+  targetSubject: string;
+  targetParents: WorkflowParentDto[];
+  requiresMainline: boolean;
+  operationInProgress: string;
+  isClean: boolean;
+  dirtyPaths: string[];
+  conflictedPaths: string[];
+  canStart: boolean;
+  mergeKind: string;
+  incomingCommitCount: number;
+}
+
+export interface WorkflowAdoptionDto {
+  adopted: boolean;
+  taskId: string;
+  operation: string;
+}
+
+export interface WorkflowRecoveryDto {
+  repoId: string;
+  taskId: string;
+  operation: string;
+  headOid: string;
+  dirtyPaths: string[];
+  conflictedPaths: string[];
+  canContinue: boolean;
+  canSkip: boolean;
+  canAbort: boolean;
+}
+
+export interface ConflictSuggestionDto {
+  provider: string;
+  model: string;
+  response: string;
+  usedFallback: boolean;
+}
+
+export interface ConflictActionStateDto {
+  sessionId: string;
+  remainingBlocks: number;
+  dirty: boolean;
+  eolSummary: string;
+  revision: number;
+}
+
+export interface RebaseCommitDto {
+  oid: string;
+  subject: string;
+}
+
+export interface RebasePreviewDto {
+  repoId: string;
+  headOid: string;
+  ontoOid: string;
+  currentBranch: string;
+  commits: RebaseCommitDto[];
+  omittedCommitCount: number;
+  publishedCommitOids: string[];
+  dirtyPaths: string[];
+  operationInProgress: string;
+  previewRevision: string;
+  canStart: boolean;
+}
+
+export interface ResetPreviewDto {
+  repoId: string;
+  expectedHeadOid: string;
+  targetOid: string;
+  currentBranch: string;
+  mode: string;
+  commitsRemoved: number;
+  commitsAdded: number;
+  affectedPaths: string[];
+  omittedPathCount: number;
+  dirtyPaths: string[];
+  operationInProgress: string;
+  previewRevision: string;
+  canStart: boolean;
+}
+
+export interface DurableOperationDto {
+  operationId: string;
+  repoId: string;
+  commandLabel: string;
+  phase: string;
+  status: string;
+  waitReason: string;
+  version: number;
+  allowedActions: string[];
+  updatedAtMs: number;
+}
+
+export interface OperationActionResultDto {
+  submitted: boolean;
+  taskId: string;
+  status: string;
+}
+
+export interface PullPreflightDto {
+  repoId: string;
+  localBranch: string;
+  remoteName: string;
+  remoteBranch: string;
+  localOid: string;
+  trackingOid: string;
+  ahead: number;
+  behind: number;
+  isClean: boolean;
+  mergeRequiresPreservation: boolean;
+  dirtyPaths: string[];
+  hasConflicts: boolean;
+  operationInProgress: boolean;
+  canPullMerge: boolean;
+  canPullRebase: boolean;
+}
+
+export interface PushCommitDto {
+  oid: string;
+  subject: string;
+}
+
+export interface PushPreflightDto {
+  repoId: string;
+  localBranch: string;
+  remoteName: string;
+  remoteBranch: string;
+  localOid: string;
+  expectedRemoteOid: string;
+  setUpstream: boolean;
+  ahead: number;
+  behind: number;
+  commitsToPush: PushCommitDto[];
+  overwrittenCommitCount: number;
+  changedPaths: string[];
+  changedPathCount: number;
+}
+
+export interface RemoteItemDto {
+  name: string;
+  fetchUrl: string;
+  pushUrl: string;
+  isDefault: boolean;
+}
+
+export interface RemoteListDto {
+  repoId: string;
+  defaultRemote: string;
+  remotes: RemoteItemDto[];
+}
+
+export interface ShelfItemDto {
+  shelfId: string;
+  repoId: string;
+  name: string;
+  description: string;
+  paths: string[];
+  scope: string;
+  headOid: string;
+  createdAtMs: number;
+}
+
+export interface StashItemDto {
+  index: number;
+  oid: string;
+  baseOid: string;
+  branch: string;
+  message: string;
+  createdAtMs: number;
+}
+
+export interface StashImportDto {
+  repoId: string;
+  shelfId: string;
+  name: string;
+  pathCount: number;
+  dropped: boolean;
+}
+
+export interface PipelineTargetDto {
+  branch: string;
+  remote: string;
+}
+
+export interface PipelineCommandDto {
+  program: string;
+  args: string[];
+  timeoutSeconds: number;
+}
+
+export interface PipelineRuleDto {
+  ruleId: string;
+  name: string;
+  enabled: boolean;
+  triggerKind: "afterPush" | "afterCommit" | string;
+  branchPattern: string;
+  targets: PipelineTargetDto[];
+  commands: PipelineCommandDto[];
+  mergeMode: string;
+  commitMessageTemplate: string;
+  pushAfterMerge: boolean;
+  onConflict: string;
+  afterConflictResolved: string;
+  confirmation: string;
+}
+
+export interface PipelineStepDto {
+  position: number;
+  targetBranch: string;
+  remote: string;
+  state: string;
+  message: string;
+  workspaceFailed: boolean;
+}
+
+export interface PipelineRunDto {
+  runId: string;
+  repoId: string;
+  ruleId: string;
+  ruleName: string;
+  sourceBranch: string;
+  sourceOid: string;
+  executionMode: string;
+  status: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+  steps: PipelineStepDto[];
+  recovery: string;
+  shelfPending: boolean;
+}
+
+export interface IdentityDto {
+  name: string;
+  email: string;
+}
+
+export interface SigningDto {
+  enabled: boolean;
+  format: string;
+  signingKey: string;
+  program: string;
+  configured: boolean;
+}
+
+export interface SigningTestDto {
+  ok: boolean;
+  format: string;
+  message: string;
+  detail: string;
+}
+
+export interface AccountItemDto {
+  accountId: string;
+  provider: string;
+  host: string;
+  login: string;
+  displayName: string;
+  authKind: string;
+  state: string;
+  selected: boolean;
+}
+
+export interface CredentialStatusDto {
+  host: string;
+  username: string;
+  isConfigured: boolean;
+}
+
+export interface AiProviderDto {
+  id: string;
+  name: string;
+  apiFormat: string;
+  baseUrl: string;
+  model: string;
+  maxOutputTokens: number;
+  hasApiKey: boolean;
+  isLocal: boolean;
+}
+
+export interface AiSettingsDto {
+  activeProviderId: string;
+  providers: AiProviderDto[];
+  configPath: string;
 }
 
 export interface TaskDto {
@@ -133,6 +434,7 @@ export interface TaskDto {
   phase: string;
   progress: number;
   message: string;
+  logs: string[];
   updatedAtMs: number;
 }
 
@@ -482,6 +784,178 @@ export interface GitCrestNativeApi {
   copyToClipboard(text: string): boolean;
   revealInFolder(path: string): boolean;
   openExternalUrl(url: string): boolean;
+  openConflictWindow(repoId: string, taskId: string, path: string): boolean;
+  returnToTaskCenter(repoId: string, taskId: string): boolean;
+  setLogConsole(consoleId: string, title: string, lines: string[]): number;
+  adoptWorkflow(repoId: string): Promise<WorkflowAdoptionDto>;
+  readWorkflowRecoveryPreflight(
+    repoId: string,
+    taskId: string,
+    scoped: boolean,
+  ): Promise<WorkflowRecoveryDto>;
+  openConflictSessionScoped(
+    repoId: string,
+    taskId: string,
+    path: string,
+    scoped: boolean,
+  ): Promise<ConflictSessionMetaDto>;
+  conflictSessionAction(
+    sessionId: string,
+    action: "ours" | "theirs" | "both" | "smartMerge" | "undo" | "redo",
+    blockIndex: number,
+  ): ConflictActionStateDto;
+  applyConflictSessionText(sessionId: string, text: string): ConflictActionStateDto;
+  readConflictSessionText(sessionId: string): string;
+  saveConflictSession(
+    repoId: string,
+    taskId: string,
+    path: string,
+    sessionId: string,
+    expectedOperation: string,
+    expectedHeadOid: string,
+    expectedResultRevision: string,
+    scoped: boolean,
+  ): Promise<TaskDto>;
+  chooseConflictSide(
+    repoId: string,
+    taskId: string,
+    path: string,
+    expectedOperation: string,
+    expectedHeadOid: string,
+    expectedResultRevision: string,
+    side: "ours" | "theirs",
+    scoped: boolean,
+  ): Promise<TaskDto>;
+  markConflictResolved(
+    repoId: string,
+    taskId: string,
+    path: string,
+    expectedOperation: string,
+    expectedHeadOid: string,
+    expectedResultRevision: string,
+    scoped: boolean,
+  ): Promise<TaskDto>;
+  requestConflictSuggestion(
+    repoId: string,
+    taskId: string,
+    path: string,
+    sessionId: string,
+    expectedOperation: string,
+    expectedHeadOid: string,
+    expectedResultRevision: string,
+    scoped: boolean,
+  ): Promise<ConflictSuggestionDto>;
+  recoverWorkflow(
+    repoId: string,
+    taskId: string,
+    action: "continue" | "skip" | "abort",
+    expectedOperation: string,
+    expectedHeadOid: string,
+    expectedConflictedPaths: string[],
+    scoped: boolean,
+  ): Promise<TaskDto>;
+  preflightWorkflow(
+    repoId: string,
+    action: "merge" | "cherryPick" | "revert",
+    targetOid: string,
+  ): Promise<WorkflowPreflightDto>;
+  startCommitWorkflowWithOptions(
+    repoId: string,
+    action: "merge" | "cherryPick" | "revert",
+    targetOid: string,
+    noFastForward: boolean,
+    mainline: number,
+  ): Promise<TaskDto>;
+  preflightRebase(repoId: string, ontoOid: string): Promise<RebasePreviewDto>;
+  startInteractiveRebase(
+    repoId: string,
+    expectedHeadOid: string,
+    expectedOntoOid: string,
+    previewRevision: string,
+    todoJson: string,
+    confirmDrop: boolean,
+    confirmPublishedRewrite: boolean,
+  ): Promise<TaskDto>;
+  preflightReset(
+    repoId: string,
+    targetOid: string,
+    mode: "soft" | "mixed" | "hard",
+  ): Promise<ResetPreviewDto>;
+  listActiveOperations(repoId: string): Promise<DurableOperationDto[]>;
+  submitOperationAction(
+    repoId: string,
+    operationId: string,
+    expectedVersion: number,
+    actionKind: string,
+  ): Promise<OperationActionResultDto>;
+  preflightPull(repoId: string): Promise<PullPreflightDto>;
+  pullWithStrategy(repoId: string, strategy: "merge" | "rebase"): Promise<TaskDto>;
+  preflightPush(
+    repoId: string,
+    remoteName: string,
+    remoteBranch: string,
+  ): Promise<PushPreflightDto>;
+  pushWithOptions(
+    repoId: string,
+    remoteName: string,
+    remoteBranch: string,
+    forceWithLease: boolean,
+    tagsMode: "none" | "followTags" | "all",
+  ): Promise<TaskDto>;
+  listRemotes(repoId: string): Promise<RemoteListDto>;
+  addRemote(repoId: string, name: string, url: string): Promise<TaskDto>;
+  setRemoteUrl(repoId: string, name: string, url: string): Promise<TaskDto>;
+  deleteRemote(repoId: string, name: string): Promise<TaskDto>;
+  setDefaultRemote(repoId: string, name: string): Promise<TaskDto>;
+  cloneRepository(
+    remoteUrl: string,
+    parentPath: string,
+    directoryName: string,
+  ): Promise<TaskDto>;
+  listShelves(repoId: string): Promise<ShelfItemDto[]>;
+  applyShelf(repoId: string, shelfId: string): Promise<TaskDto>;
+  deleteShelf(repoId: string, shelfId: string): Promise<boolean>;
+  listStashes(repoId: string): Promise<StashItemDto[]>;
+  createStash(
+    repoId: string,
+    message: string,
+    includeUntracked: boolean,
+    paths: string[],
+  ): Promise<TaskDto>;
+  applyStash(repoId: string, oid: string, pop: boolean): Promise<TaskDto>;
+  dropStash(repoId: string, oid: string): Promise<boolean>;
+  importStashToShelf(
+    repoId: string,
+    oid: string,
+    name: string,
+    dropAfter: boolean,
+  ): Promise<StashImportDto>;
+  listPipelineRules(repoId: string): Promise<PipelineRuleDto[]>;
+  savePipelineRulesJson(repoId: string, rulesJson: string): Promise<PipelineRuleDto[]>;
+  listPipelineRuns(repoId: string, limit: number): Promise<PipelineRunDto[]>;
+  startPipelineRun(
+    repoId: string,
+    ruleId: string,
+    sourceBranch: string,
+    sourceOid: string,
+    executionMode: string,
+  ): Promise<PipelineRunDto>;
+  actPipelineRun(repoId: string, runId: string, action: string): Promise<PipelineRunDto>;
+  cancelTask(taskId: string): Promise<boolean>;
+  getIdentity(repoId: string): Promise<IdentityDto>;
+  setIdentity(repoId: string, name: string, email: string): Promise<IdentityDto>;
+  clearRepoIdentity(repoId: string): Promise<boolean>;
+  getSigningConfig(repoId: string): Promise<SigningDto>;
+  testSigning(repoId: string): Promise<SigningTestDto>;
+  listAccounts(): Promise<AccountItemDto[]>;
+  signInAccountToken(provider: string, host: string, token: string): Promise<AccountItemDto>;
+  selectAccount(accountId: string): Promise<AccountItemDto>;
+  signOutAccount(accountId: string): Promise<boolean>;
+  getCredentialStatus(host: string): Promise<CredentialStatusDto>;
+  setCredential(host: string, username: string, token: string): Promise<CredentialStatusDto>;
+  deleteCredential(host: string): Promise<boolean>;
+  getAiSettings(): Promise<AiSettingsDto>;
+  setAiSettingsJson(activeProviderId: string, providersJson: string): Promise<AiSettingsDto>;
   on(event: "change", listener: (state: DesktopState) => void): () => void;
   onRepoEvent(repoId: string, listener: (event: RepoEventDto) => void): () => void;
   onGlobalEvent(listener: (event: RepoEventDto) => void): () => void;
@@ -520,6 +994,14 @@ export const NativeConflictView = nativeComponent<
 >("gitcrest.conflictView", {
   props: ["sessionId", "revision"],
   events: ["dirtyChange"],
+});
+
+export const NativeLogConsole = nativeComponent<
+  { consoleId: string; revision: number; followTail?: boolean },
+  Record<string, never>
+>("gitcrest.logConsole", {
+  props: ["consoleId", "revision", "followTail"],
+  events: [],
 });
 
 const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg"]);

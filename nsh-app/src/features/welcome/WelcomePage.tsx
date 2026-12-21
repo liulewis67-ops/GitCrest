@@ -79,6 +79,12 @@ export function WelcomePage(props: WelcomePageProps) {
               disabled={() => catalogLoading()}
               onPress={props.onInitLocalFolder}
             />
+            <Button
+              label="Clone..."
+              variant="secondary"
+              disabled={() => catalogLoading()}
+              onPress={() => openDialog({ kind: "clone" })}
+            />
             <View class="flex-row items-center gap-1.5 flex-1 ml-2">
               <Input
                 class={() =>

@@ -240,7 +240,7 @@ async fn read_reviewed_conflict_for_suggestion(
     Ok(file)
 }
 
-pub(in crate::features::workflows) async fn request_workflow_conflict_suggestion(
+pub(crate) async fn request_workflow_conflict_suggestion(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
     request: Result<Json<WorkflowConflictSuggestionRequest>, JsonRejection>,
@@ -304,7 +304,7 @@ pub(in crate::features::workflows) async fn request_workflow_conflict_suggestion
     }))
 }
 
-pub(in crate::features::workflows) async fn save_workflow_conflict_file(
+pub(crate) async fn save_workflow_conflict_file(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
     request: Result<Json<WorkflowConflictSaveRequest>, JsonRejection>,
@@ -433,7 +433,7 @@ pub(in crate::features::workflows) async fn save_workflow_conflict_file(
     Ok((StatusCode::ACCEPTED, Json(task)))
 }
 
-pub(in crate::features::workflows) async fn choose_workflow_conflict_side(
+pub(crate) async fn choose_workflow_conflict_side(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
     request: Result<Json<WorkflowConflictChooseRequest>, JsonRejection>,
@@ -544,7 +544,7 @@ pub(in crate::features::workflows) async fn choose_workflow_conflict_side(
     Ok((StatusCode::ACCEPTED, Json(task)))
 }
 
-pub(in crate::features::workflows) async fn mark_workflow_conflict_resolved(
+pub(crate) async fn mark_workflow_conflict_resolved(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
     request: Result<Json<WorkflowConflictMutationRequest>, JsonRejection>,

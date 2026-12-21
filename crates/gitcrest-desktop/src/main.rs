@@ -155,9 +155,14 @@ fn main() {
             surface
         });
 
+        let manager_for_main_handle = Rc::clone(&window_manager);
         cx.spawn(async move |cx| {
-            let _ = opening.await;
-            cx.update(|cx| cx.activate(true));
+            if let Ok((handle, _)) = opening.await {
+                let _ = cx.update(|cx| {
+                    manager_for_main_handle.borrow_mut().set_main_handle(handle);
+                    cx.activate(true);
+                });
+            }
         })
         .detach();
     });

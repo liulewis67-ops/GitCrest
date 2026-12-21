@@ -257,37 +257,37 @@ pub(crate) enum RunAction {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PipelineStepDto {
-    position: u32,
-    target_branch: String,
-    remote: String,
-    state: &'static str,
-    lease_oid: Option<String>,
-    merge_oid: Option<String>,
-    repo_context: Option<String>,
-    message: Option<String>,
+    pub(crate) position: u32,
+    pub(crate) target_branch: String,
+    pub(crate) remote: String,
+    pub(crate) state: &'static str,
+    pub(crate) lease_oid: Option<String>,
+    pub(crate) merge_oid: Option<String>,
+    pub(crate) repo_context: Option<String>,
+    pub(crate) message: Option<String>,
     /// The temporary worktree could not be created or used; running in place is an option.
-    workspace_failed: bool,
+    pub(crate) workspace_failed: bool,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PipelineRunDto {
-    run_id: String,
-    repo_id: String,
-    rule_id: String,
-    rule_name: String,
-    source_branch: String,
-    source_oid: String,
-    execution_mode: &'static str,
-    status: &'static str,
-    shelf_id: Option<String>,
-    created_at_ms: i64,
-    updated_at_ms: i64,
-    steps: Vec<PipelineStepDto>,
+    pub(crate) run_id: String,
+    pub(crate) repo_id: String,
+    pub(crate) rule_id: String,
+    pub(crate) rule_name: String,
+    pub(crate) source_branch: String,
+    pub(crate) source_oid: String,
+    pub(crate) execution_mode: &'static str,
+    pub(crate) status: &'static str,
+    pub(crate) shelf_id: Option<String>,
+    pub(crate) created_at_ms: i64,
+    pub(crate) updated_at_ms: i64,
+    pub(crate) steps: Vec<PipelineStepDto>,
     /// What the user can choose for an interrupted run (resumePush, restartStep, returnToSource).
-    recovery: Option<&'static str>,
+    pub(crate) recovery: Option<&'static str>,
     /// The changes set aside for this run are still in the stash list; restore them with `git stash pop`.
-    shelf_pending: bool,
+    pub(crate) shelf_pending: bool,
 }
 
 impl From<&PipelineRun> for PipelineRunDto {

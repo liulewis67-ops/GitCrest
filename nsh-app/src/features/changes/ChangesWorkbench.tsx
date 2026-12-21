@@ -25,6 +25,7 @@ import {
 import { gitStatusTextColor, palette } from "../../theme/tokens";
 import { ImageDiffView } from "../diff/ImageDiffView";
 import { StructureOutline } from "../diff/StructureOutline";
+import { ShelfCenter, StashList } from "../shelves/ShelvesStashPanel";
 import { CommitWorkbench } from "./CommitWorkbench";
 
 function joinRepoPath(repoPath: string, relPath: string): string {
@@ -39,6 +40,7 @@ export interface ChangesWorkbenchProps {
 
 export function ChangesWorkbench(props: ChangesWorkbenchProps) {
   const contextRow = signal<VirtualStatusRow | null>(null);
+  const railFooterTab = signal<"commit" | "shelves" | "stash">("commit");
 
   function fileMenuItems(row: VirtualStatusRow): MenuActionItem[] {
     const repo = activeRepository();
@@ -419,8 +421,37 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
               );
             }}
 
-            {/* Commit Composer */}
-            <CommitWorkbench scope={props.scope} />
+            {/* Tabbed Left-Rail Footer: Commit | Shelves | Stash */}
+            <View
+              class={() =>
+                `flex-row items-center gap-1 px-2 py-1 border-t ${palette().border} ${palette().surfaceSoft}`
+              }
+            >
+              <Button
+                label="Commit"
+                size="xs"
+                active={() => railFooterTab() === "commit"}
+                onPress={() => railFooterTab.set("commit")}
+              />
+              <Button
+                label="Shelves"
+                size="xs"
+                active={() => railFooterTab() === "shelves"}
+                onPress={() => railFooterTab.set("shelves")}
+              />
+              <Button
+                label="Stash"
+                size="xs"
+                active={() => railFooterTab() === "stash"}
+                onPress={() => railFooterTab.set("stash")}
+              />
+            </View>
+            {() => {
+              const tab = railFooterTab();
+              if (tab === "shelves") return <ShelfCenter scope={props.scope} />;
+              if (tab === "stash") return <StashList scope={props.scope} />;
+              return <CommitWorkbench scope={props.scope} />;
+            }}
           </View>
         ) : null
       }

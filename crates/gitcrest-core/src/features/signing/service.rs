@@ -65,7 +65,7 @@ pub(super) fn normalize_format(value: Option<&str>) -> &'static str {
     }
 }
 
-pub(super) async fn read_config(
+pub(crate) async fn read_config(
     repository_path: &Path,
     repo_id: String,
 ) -> Result<SigningConfig, SigningError> {
@@ -93,7 +93,7 @@ pub(super) async fn read_config(
 /// Signs a throwaway commit of the empty tree with the configured key. Git makes the signature and
 /// no private key reaches this process; no branch or tag moves. The unreachable commit object it
 /// writes is removed by Git's normal clean-up.
-pub(super) async fn test_signing(repository_path: &Path) -> Result<(bool, String), SigningError> {
+pub(crate) async fn test_signing(repository_path: &Path) -> Result<(bool, String), SigningError> {
     let tree = tokio::time::timeout(
         CONFIG_TIMEOUT,
         Command::new("git")

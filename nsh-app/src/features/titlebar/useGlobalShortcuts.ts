@@ -67,7 +67,9 @@ export function registerGlobalShortcuts(handlers: GlobalShortcutHandlers) {
     bind(prefs.commandPalette, () => toggleCommandPalette(), "always");
     bind(prefs.openRepository, () => handlers.openLocalFolder());
     bind(prefs.initializeRepository, () => handlers.initLocalFolder());
-    bind(prefs.settings, () => openDialog({ kind: "shortcuts" }));
+    bind(prefs.settings, () =>
+      setActivePage(activePage() === "settings" ? "workspace" : "settings"),
+    );
     bind(prefs.viewChanges, () => {
       setActivePage("workspace");
       handlers.setActiveMode("changes");

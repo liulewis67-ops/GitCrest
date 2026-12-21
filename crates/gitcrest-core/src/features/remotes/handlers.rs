@@ -387,7 +387,7 @@ pub(crate) async fn push_repository(
     Ok((StatusCode::ACCEPTED, Json(task)))
 }
 
-pub(super) async fn repository_remotes(
+pub(crate) async fn repository_remotes(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
 ) -> Result<Json<remote_service::RemoteSnapshot>, ApiError> {
@@ -434,7 +434,7 @@ async fn submit_remote_command(
     Ok((StatusCode::ACCEPTED, Json(task)))
 }
 
-pub(super) async fn add_repository_remote(
+pub(crate) async fn add_repository_remote(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
     request: Result<Json<RemoteRequest>, JsonRejection>,
@@ -497,7 +497,7 @@ pub(super) async fn add_repository_remote(
     .await
 }
 
-pub(super) async fn set_repository_remote_url(
+pub(crate) async fn set_repository_remote_url(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
     request: Result<Json<RemoteRequest>, JsonRejection>,
@@ -560,7 +560,7 @@ pub(super) async fn set_repository_remote_url(
     .await
 }
 
-pub(super) async fn delete_repository_remote(
+pub(crate) async fn delete_repository_remote(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
     request: Result<Json<RemoteNameRequest>, JsonRejection>,
@@ -636,7 +636,7 @@ pub(super) async fn delete_repository_remote(
     .await
 }
 
-pub(super) async fn set_default_remote(
+pub(crate) async fn set_default_remote(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
     request: Result<Json<DefaultRemoteRequest>, JsonRejection>,

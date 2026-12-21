@@ -83,6 +83,11 @@ export function AppTitlebar(props: AppTitlebarProps) {
               separatorBefore: true,
               onSelect: props.onInitLocalFolder,
             },
+            {
+              id: "clone-remote",
+              label: "Clone Remote Repository...",
+              onSelect: () => openDialog({ kind: "clone" }),
+            },
           ]}
         />
       </View>
@@ -106,19 +111,29 @@ export function AppTitlebar(props: AppTitlebarProps) {
                 label="Pull"
                 variant="ghost"
                 size="xs"
-                onPress={() => void scope.pullRepo()}
+                onPress={() => openDialog({ kind: "pull", repoId: repo.repoId })}
               />
               <Button
                 label="Push"
                 variant="ghost"
                 size="xs"
-                onPress={() => void scope.pushRepo()}
+                onPress={() => openDialog({ kind: "push", repoId: repo.repoId })}
+              />
+              <Button
+                label="Remotes"
+                variant="ghost"
+                size="xs"
+                onPress={() => openDialog({ kind: "remotes", repoId: repo.repoId })}
               />
             </View>
           );
         }}
 
-        <WindowControls onOpenSettings={() => openDialog({ kind: "shortcuts" })} />
+        <WindowControls
+          onOpenSettings={() =>
+            setActivePage(activePage() === "settings" ? "workspace" : "settings")
+          }
+        />
       </View>
     </View>
   );

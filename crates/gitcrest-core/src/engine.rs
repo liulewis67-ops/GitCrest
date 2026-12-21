@@ -83,6 +83,11 @@ use crate::{
     state::AppState,
 };
 
+#[path = "engine_phase4.rs"]
+mod phase4;
+
+pub use phase4::*;
+
 /// Configuration for starting an in-process `CoreEngine` (used by the native NSH + GPUI host).
 #[derive(Clone, Debug)]
 pub struct CoreEngineConfig {
@@ -2139,6 +2144,136 @@ mod tests {
         assert!(matches!(
             conflict_win
                 .read_conflict_file(&first.repository.repo_id, "task-2", "README.md")
+                .await,
+            Err(EngineError::PermissionDenied(_))
+        ));
+
+        // Phase 4: Workflow/Reset/Rebase preflight, Remotes, Shelves, Stashes, Operations,
+        // Pipelines, Identity, Signing, AI settings, and strict ConflictSession capability isolation.
+        let wf_pre = main
+            .preflight_workflow(&first.repository.repo_id, "merge", &init_oid)
+            .await
+            .unwrap();
+        assert_eq!(wf_pre.target_oid, init_oid);
+        assert_eq!(wf_pre.merge_kind.as_deref(), Some("upToDate"));
+
+        let rst_pre = main
+            .preflight_reset(&first.repository.repo_id, &init_oid, "mixed")
+            .await
+            .unwrap();
+        assert_eq!(rst_pre.target_oid, init_oid);
+        assert_eq!(rst_pre.mode, "mixed");
+
+        let remotes = main.list_remotes(&first.repository.repo_id).await.unwrap();
+        assert!(remotes.remotes.is_empty());
+
+        let shelves = main.list_shelves(&first.repository.repo_id).await.unwrap();
+        assert!(shelves.is_empty());
+
+        let stashes = main.list_stashes(&first.repository.repo_id).await.unwrap();
+        assert!(stashes.is_empty());
+
+        let active_ops = main
+            .list_active_operations(&first.repository.repo_id)
+            .await
+            .unwrap();
+        assert!(active_ops.is_empty());
+
+        // Local repository identity round-trip + clear_repo_identity (never mutates global gitconfig).
+        let set_id = main
+            .set_identity(
+                Some(&first.repository.repo_id),
+                "Phase4 Tester",
+                "phase4@example.test",
+            )
+            .await
+            .unwrap();
+        assert_eq!(set_id.name.as_deref(), Some("Phase4 Tester"));
+        assert_eq!(set_id.email.as_deref(), Some("phase4@example.test"));
+        main.clear_repo_identity(&first.repository.repo_id)
+            .await
+            .unwrap();
+
+        let signing = main
+            .get_signing_config(&first.repository.repo_id)
+            .await
+            .unwrap();
+        assert!(!signing.format.is_empty());
+
+        // Pipeline rules persistence round-trip on repository scope.
+        let saved_rules = main
+            .save_pipeline_rules(
+                Some(&first.repository.repo_id),
+                vec![PipelineRuleSummary {
+                    rule_id: "rule-p4".to_owned(),
+                    name: "Auto merge feature".to_owned(),
+                    enabled: true,
+                    trigger_kind: "afterPush".to_owned(),
+                    branch_pattern: "feature/*".to_owned(),
+                    targets: vec![PipelineTargetSummary {
+                        branch: "develop".to_owned(),
+                        remote: "origin".to_owned(),
+                    }],
+                    commands: Vec::new(),
+                    merge_mode: "noFastForward".to_owned(),
+                    commit_message_template: "Merge branch '{source}' into {target}".to_owned(),
+                    push_after_merge: true,
+                    on_conflict: "openResolver".to_owned(),
+                    after_conflict_resolved: "ask".to_owned(),
+                    confirmation: "ask".to_owned(),
+                }],
+            )
+            .await
+            .unwrap();
+        assert_eq!(saved_rules.len(), 1);
+        let listed_rules = main
+            .list_pipeline_rules(Some(&first.repository.repo_id))
+            .await
+            .unwrap();
+        assert_eq!(listed_rules.len(), 1);
+        assert_eq!(listed_rules[0].rule_id, "rule-p4");
+
+        // ConflictSession capability must strictly block non-conflict writes & mismatched taskIds.
+        assert!(matches!(
+            conflict_win
+                .read_workflow_recovery_preflight(&first.repository.repo_id, "task-2")
+                .await,
+            Err(EngineError::PermissionDenied(_))
+        ));
+        assert!(matches!(
+            conflict_win
+                .save_conflict_file(
+                    &first.repository.repo_id,
+                    "task-2",
+                    "README.md",
+                    "merge",
+                    &init_oid,
+                    "0".repeat(64).as_str(),
+                    "content".to_owned(),
+                )
+                .await,
+            Err(EngineError::PermissionDenied(_))
+        ));
+        assert!(matches!(
+            conflict_win
+                .set_identity(Some(&first.repository.repo_id), "X", "x@y.z")
+                .await,
+            Err(EngineError::PermissionDenied(_))
+        ));
+        assert!(matches!(
+            conflict_win.list_accounts().await,
+            Err(EngineError::PermissionDenied(_))
+        ));
+        assert!(matches!(
+            diff_win
+                .recover_workflow(
+                    &first.repository.repo_id,
+                    "task-1",
+                    "continue",
+                    "merge",
+                    &init_oid,
+                    Vec::new(),
+                )
                 .await,
             Err(EngineError::PermissionDenied(_))
         ));

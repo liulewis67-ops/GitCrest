@@ -3,7 +3,7 @@ use serde::Serialize;
 /// The commit signing setup Git resolves for a repository.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct SigningConfig {
+pub struct SigningConfig {
     pub repo_id: String,
     /// `openpgp` (GPG), `ssh` or `x509`.
     pub format: String,
@@ -17,7 +17,7 @@ pub(super) struct SigningConfig {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct SigningTestResult {
+pub struct SigningTestResult {
     pub repo_id: String,
     /// A signature was made with the configured key.
     pub signed: bool,
