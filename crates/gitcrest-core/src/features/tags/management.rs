@@ -101,7 +101,7 @@ pub(super) async fn remote_exists(
 }
 
 /// Deletes a local tag, but only while it still resolves to the reviewed commit.
-pub(super) async fn delete_local(
+pub(crate) async fn delete_local(
     repository_path: &Path,
     name: &str,
     expected_target_oid: &str,

@@ -65,7 +65,7 @@ pub struct CommitFileStat {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct BlameDocument {
+pub struct BlameDocument {
     pub repo_id: String,
     pub path: String,
     pub revision: Option<String>,
@@ -73,7 +73,7 @@ pub(crate) struct BlameDocument {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct BlameLine {
+pub struct BlameLine {
     pub line_number: u32,
     pub original_line_number: u32,
     pub commit_oid: String,

@@ -71,7 +71,7 @@ async fn apply_activity(
     });
 }
 
-pub(super) async fn repository_worktrees(
+pub(crate) async fn repository_worktrees(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
 ) -> Result<Json<WorktreeSnapshot>, ApiError> {
@@ -329,7 +329,7 @@ async fn worktree_directory_permit(
 }
 
 /// Checks an existing local branch out into a new linked worktree.
-pub(super) async fn add_repository_worktree(
+pub(crate) async fn add_repository_worktree(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
     request: Result<Json<AddWorktreeRequest>, JsonRejection>,
@@ -534,7 +534,7 @@ pub(super) async fn prune_repository_worktrees(
     Ok((StatusCode::ACCEPTED, Json(task)))
 }
 
-pub(super) async fn remove_repository_worktree(
+pub(crate) async fn remove_repository_worktree(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
     request: Result<Json<RemoveWorktreeRequest>, JsonRejection>,
@@ -804,7 +804,7 @@ async fn finish_worktree_removal(
     }
 }
 
-pub(super) async fn set_branch_favorite(
+pub(crate) async fn set_branch_favorite(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
     request: Result<Json<BranchFavoriteRequest>, JsonRejection>,
@@ -844,7 +844,7 @@ pub(super) async fn set_branch_favorite(
     Ok(Json(snapshot))
 }
 
-pub(super) async fn create_repository_branch(
+pub(crate) async fn create_repository_branch(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
     request: Result<Json<CreateBranchRequest>, JsonRejection>,
@@ -1133,7 +1133,7 @@ pub(super) async fn preview_repository_branch_delete(
     }))
 }
 
-pub(super) async fn delete_repository_branch(
+pub(crate) async fn delete_repository_branch(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
     request: Result<Json<DeleteBranchRequest>, JsonRejection>,
@@ -1410,7 +1410,7 @@ pub(super) async fn preflight_branch_switch(
     }))
 }
 
-pub(super) async fn switch_repository_branch(
+pub(crate) async fn switch_repository_branch(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
     request: Result<Json<SwitchBranchRequest>, JsonRejection>,

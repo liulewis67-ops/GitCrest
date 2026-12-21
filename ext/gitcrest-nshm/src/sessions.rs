@@ -21,6 +21,7 @@ use ropey::Rope;
 pub struct DiffRenderRow {
     pub index: usize,
     pub hunk_index: usize,
+    pub hunk_row_index: Option<usize>,
     pub is_hunk_header: bool,
     pub is_change: bool,
     pub old_line: Option<u32>,
@@ -171,6 +172,7 @@ pub fn build_diff_session_from_document(
         rows.push(DiffRenderRow {
             index: rows.len(),
             hunk_index: hunk_idx,
+            hunk_row_index: None,
             is_hunk_header: true,
             is_change: false,
             old_line: None,
@@ -188,7 +190,7 @@ pub fn build_diff_session_from_document(
         old_offsets.push((0, 0));
         new_offsets.push((0, 0));
 
-        for row in &hunk.rows {
+        for (hunk_row_idx, row) in hunk.rows.iter().enumerate() {
             let is_change = row.kind == DiffRowKind::Change;
             let old_text = row.old_text.clone().unwrap_or_default();
             let new_text = row.new_text.clone().unwrap_or_default();
@@ -225,6 +227,7 @@ pub fn build_diff_session_from_document(
             rows.push(DiffRenderRow {
                 index: rows.len(),
                 hunk_index: hunk_idx,
+                hunk_row_index: Some(hunk_row_idx),
                 is_hunk_header: false,
                 is_change,
                 old_line: row.old_line,
@@ -278,6 +281,7 @@ pub fn build_benchmark_diff(
     rows.push(DiffRenderRow {
         index: 0,
         hunk_index: 0,
+        hunk_row_index: None,
         is_hunk_header: true,
         is_change: false,
         old_line: None,
@@ -333,6 +337,7 @@ pub fn build_benchmark_diff(
         rows.push(DiffRenderRow {
             index: rows.len(),
             hunk_index: 0,
+            hunk_row_index: Some(i - 1),
             is_hunk_header: false,
             is_change,
             old_line: Some(i as u32),

@@ -3,18 +3,24 @@
     windows_subsystem = "windows"
 )]
 
+mod windows;
+
 use std::{
+    cell::RefCell,
     path::{Path, PathBuf},
+    rc::Rc,
     time::Instant,
 };
 
 use gitcrest_core::{CoreEngine, CoreEngineConfig};
 use gpui_kit::{
+    component::{Theme, ThemeMode},
     assets::Assets,
-    component::{ActiveTheme, Theme, ThemeMode},
     *,
 };
-use nsh_platform_gpui::{App as NshApp, AppOptions, AppView, Appearance, AssetBase, Bundle};
+use serde_json::{json, Map};
+
+use crate::windows::{handle_host_command, open_nsh_surface, WindowManager};
 
 fn default_database_path() -> PathBuf {
     if let Some(explicit) = std::env::var_os("GITCREST_DATABASE_PATH") {
@@ -38,36 +44,6 @@ fn default_database_path() -> PathBuf {
 fn bundle_path() -> PathBuf {
     let path = Path::new(env!("OUT_DIR")).join("app");
     path.join("bundle.nshc")
-}
-
-fn appearance_for_mode(mode: ThemeMode) -> Appearance {
-    if mode.is_dark() {
-        Appearance::Dark
-    } else {
-        Appearance::Light
-    }
-}
-
-fn open_nsh_surface(path: &Path, window: &mut Window, cx: &mut App) -> Entity<AppView> {
-    // SAFETY: bundle is produced by our own `build.rs` from `nsh-app/src/App.tsx`.
-    let bundle = unsafe { Bundle::read_trusted(path) }.expect("failed to load compiled NSH bundle");
-    let options = AppOptions {
-        inline_root: true,
-        asset_base: path
-            .parent()
-            .map(|dir| AssetBase::Directory(dir.join("assets"))),
-        ..AppOptions::default()
-    };
-    let view = cx.new(|cx| AppView::new(options, window, cx));
-    gitcrest_nshm::register_native_components(view.read(cx));
-
-    let appearance = appearance_for_mode(cx.theme().mode);
-    view.update(cx, |view, cx| {
-        view.set_appearance(appearance, cx);
-        view.on_error(|message| log::error!("GitCrest NSH surface error: {message}"));
-        view.load(NshApp::Js(bundle));
-    });
-    view
 }
 
 fn main() {
@@ -101,6 +77,7 @@ fn main() {
         .block_on(CoreEngine::start(CoreEngineConfig::new(db_path)))
         .expect("failed to start in-process CoreEngine");
 
+    let mut host_rx = gitcrest_nshm::init_host_commands();
     gitcrest_nshm::init_host_runtime(engine.clone(), tokio_rt.handle().clone(), started_at);
     nsh_platform_gpui::set_ui_sets(vec![nsh_base::registry(), gitcrest_nshm::registry()]);
 
@@ -122,7 +99,26 @@ fn main() {
         gpui_kit::init(cx);
         Theme::change(ThemeMode::Dark, None, cx);
 
+        let window_manager = Rc::new(RefCell::new(WindowManager::default()));
+
+        // Pump host commands (DiffWindow open/reuse, native folder/save dialogs, theme sync,
+        // clipboard, reveal-in-folder) on GPUI's foreground executor with zero polling.
+        let manager_for_cmds = Rc::clone(&window_manager);
+        let bundle_for_cmds = bundle.clone();
+        cx.spawn(async move |cx| {
+            while let Some(cmd) = host_rx.recv().await {
+                let mgr = Rc::clone(&manager_for_cmds);
+                let b = bundle_for_cmds.clone();
+                let _ = cx.update(move |cx| {
+                    handle_host_command(cmd, mgr, b, cx);
+                });
+            }
+        })
+        .detach();
+
+        let manager_for_close = Rc::clone(&window_manager);
         cx.on_window_closed(move |cx, _| {
+            manager_for_close.borrow_mut().prune_closed(cx);
             if cx.windows().is_empty() {
                 let engine = engine_for_shutdown.clone();
                 shutdown_handle.block_on(async move {
@@ -144,8 +140,14 @@ fn main() {
             ..Default::default()
         };
 
+        let mut main_params = Map::new();
+        main_params.insert("role".into(), json!("main"));
+        let manager_for_main = Rc::clone(&window_manager);
+        let bundle_for_main = bundle.clone();
+
         let opening = gpui_kit::open_window(window_options, cx, move |window, cx| {
-            let surface = open_nsh_surface(&bundle, window, cx);
+            let surface = open_nsh_surface(&bundle_for_main, main_params, window, cx);
+            manager_for_main.borrow_mut().set_main_view(surface.clone());
             window.focus(&surface.focus_handle(cx), cx);
             let elapsed_ms = started_at.elapsed().as_secs_f64() * 1000.0;
             gitcrest_nshm::record_first_frame_ms(elapsed_ms);

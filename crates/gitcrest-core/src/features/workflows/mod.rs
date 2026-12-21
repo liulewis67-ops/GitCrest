@@ -3,8 +3,8 @@ mod service;
 
 #[path = "conflicts.rs"]
 pub(crate) mod conflicts;
-mod dto;
-mod handlers;
+pub(crate) mod dto;
+pub(crate) mod handlers;
 #[path = "rebase.rs"]
 pub(crate) mod rebase;
 pub(crate) mod recovery;

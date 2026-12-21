@@ -92,22 +92,22 @@ pub(super) struct BranchUpstreamRequest {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct FetchRequest {
-    pub(super) prune: bool,
+pub(crate) struct FetchRequest {
+    pub(crate) prune: bool,
     #[serde(default)]
-    pub(super) all: bool,
+    pub(crate) all: bool,
     /// A scheduled fetch the user did not ask for: it is refused while another task of the
     /// repository is queued or running, so it never delays work the user started.
     #[serde(default)]
-    pub(super) background: bool,
+    pub(crate) background: bool,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct PullRequest {
-    pub(super) expected_local_oid: String,
-    pub(super) expected_tracking_oid: String,
-    pub(super) strategy: crate::features::remotes::pull::PullStrategy,
+pub(crate) struct PullRequest {
+    pub(crate) expected_local_oid: String,
+    pub(crate) expected_tracking_oid: String,
+    pub(crate) strategy: crate::features::remotes::pull::PullStrategy,
 }
 
 #[derive(Deserialize)]
@@ -121,13 +121,13 @@ pub(super) struct PushTargetQuery {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct PushRequest {
-    pub(super) expected_local_oid: String,
-    pub(super) expected_remote_oid: String,
-    pub(super) force_with_lease: bool,
-    pub(super) remote_name: String,
-    pub(super) remote_branch: String,
+pub(crate) struct PushRequest {
+    pub(crate) expected_local_oid: String,
+    pub(crate) expected_remote_oid: String,
+    pub(crate) force_with_lease: bool,
+    pub(crate) remote_name: String,
+    pub(crate) remote_branch: String,
     /// Tags to push along with the branch; none unless chosen.
     #[serde(default)]
-    pub(super) tags: PushTags,
+    pub(crate) tags: PushTags,
 }

@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct CompareQuery {
+pub(crate) struct CompareQuery {
     /// The starting point: a branch, tag, commit or other revision.
     pub base: String,
     /// The other end. Leaving it out compares `base` with the working tree.
@@ -17,7 +17,7 @@ pub(super) struct CompareQuery {
 /// How the changed files are worked out. The commit lists are the same either way.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-pub(crate) enum CompareMode {
+pub enum CompareMode {
     /// What `head` changed since it left `base`: `git diff base...head`.
     #[default]
     ThreeDot,
@@ -27,7 +27,7 @@ pub(crate) enum CompareMode {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct CompareCommit {
+pub struct CompareCommit {
     pub oid: String,
     pub short_oid: String,
     pub subject: String,
@@ -37,7 +37,7 @@ pub(super) struct CompareCommit {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct CompareFile {
+pub struct CompareFile {
     pub path: String,
     pub original_path: Option<String>,
     /// `added`, `deleted`, `modified`, `renamed`, `copied` or `typeChanged`.
@@ -46,14 +46,14 @@ pub(super) struct CompareFile {
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct CompareList<T> {
+pub struct CompareList<T> {
     pub items: Vec<T>,
     pub has_more: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct CompareResult {
+pub struct CompareResult {
     pub repo_id: String,
     pub base: String,
     pub head: Option<String>,

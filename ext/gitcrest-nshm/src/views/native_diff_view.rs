@@ -3,8 +3,8 @@ use std::{ops::Range, sync::Arc};
 use gitcrest_syntax::HighlightTokenKind;
 use gpui_kit::{
     AnyElement, App, FocusHandle, HighlightStyle, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, SharedString, Styled, StyledText,
-    UniformListScrollHandle, Window, component::ActiveTheme, div, px, rgb, rgba, uniform_list,
+    ParentElement, ScrollStrategy, SharedString, Styled, StyledText, UniformListScrollHandle,
+    Window, component::ActiveTheme, div, px, rgb, rgba, uniform_list,
 };
 use nsh_platform_gpui::{ComponentContext, NativeComponent};
 use serde_json::{Value, json};
@@ -18,6 +18,7 @@ pub struct NativeDiffView {
     session_id: String,
     split_layout: bool,
     interactive_staging: bool,
+    scroll_to_line: u32,
     scroll_handle: UniformListScrollHandle,
     focus: Option<FocusHandle>,
 }
@@ -29,6 +30,7 @@ impl NativeDiffView {
             session_id: String::new(),
             split_layout: true,
             interactive_staging: true,
+            scroll_to_line: 0,
             scroll_handle: UniformListScrollHandle::new(),
             focus: None,
         })
@@ -50,6 +52,23 @@ impl NativeComponent for NativeDiffView {
             }
             "interactiveStaging" => {
                 self.interactive_staging = value.and_then(Value::as_bool).unwrap_or(true);
+            }
+            "scrollToLine" => {
+                let next_line = value.and_then(Value::as_u64).unwrap_or(0) as u32;
+                if next_line > 0 && next_line != self.scroll_to_line {
+                    self.scroll_to_line = next_line;
+                    if let Some(session_arc) = SESSIONS.get_diff(&self.session_id) {
+                        let guard = session_arc.read().unwrap();
+                        if let Some(target_idx) = guard.rows.iter().position(|r| {
+                            r.new_line == Some(next_line) || r.old_line == Some(next_line)
+                        }) {
+                            self.scroll_handle
+                                .scroll_to_item(target_idx, ScrollStrategy::Center);
+                        }
+                    }
+                } else if next_line == 0 {
+                    self.scroll_to_line = 0;
+                }
             }
             _ => {}
         }

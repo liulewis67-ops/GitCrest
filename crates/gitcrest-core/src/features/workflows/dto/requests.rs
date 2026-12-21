@@ -9,7 +9,7 @@ use super::super::reset;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
-pub(in crate::features::workflows) enum WorkflowHeadIdentityDto {
+pub(crate) enum WorkflowHeadIdentityDto {
     Branch {
         #[serde(rename = "fullRef")]
         full_ref: String,
@@ -47,19 +47,19 @@ pub(in crate::features::workflows) struct WorkflowPreflightQuery {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(in crate::features::workflows) struct WorkflowRequest {
-    pub(in crate::features::workflows) action: WorkflowActionDto,
-    pub(in crate::features::workflows) target_oid: String,
-    pub(in crate::features::workflows) expected_head_oid: String,
+pub(crate) struct WorkflowRequest {
+    pub(crate) action: WorkflowActionDto,
+    pub(crate) target_oid: String,
+    pub(crate) expected_head_oid: String,
     /// Expected symbolic branch ref or detached state captured at preflight to guard against same-OID branch switches.
     #[serde(default)]
-    pub(in crate::features::workflows) expected_head_identity: Option<WorkflowHeadIdentityDto>,
+    pub(crate) expected_head_identity: Option<WorkflowHeadIdentityDto>,
     /// Merge only: always create a merge commit, even when a fast-forward is possible.
     #[serde(default)]
-    pub(in crate::features::workflows) no_fast_forward: bool,
+    pub(crate) no_fast_forward: bool,
     /// Cherry-pick / revert of a merge commit only: 1-based mainline parent index.
     #[serde(default)]
-    pub(in crate::features::workflows) mainline: Option<u32>,
+    pub(crate) mainline: Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -173,12 +173,12 @@ pub(in crate::features::workflows) struct ResetPreviewQuery {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(in crate::features::workflows) struct ResetRequest {
-    pub(in crate::features::workflows) expected_head_oid: String,
-    pub(in crate::features::workflows) target_oid: String,
-    pub(in crate::features::workflows) mode: reset::ResetMode,
-    pub(in crate::features::workflows) preview_revision: String,
-    pub(in crate::features::workflows) confirm_reset: bool,
+pub(crate) struct ResetRequest {
+    pub(crate) expected_head_oid: String,
+    pub(crate) target_oid: String,
+    pub(crate) mode: reset::ResetMode,
+    pub(crate) preview_revision: String,
+    pub(crate) confirm_reset: bool,
 }
 
 #[derive(Deserialize)]

@@ -9,7 +9,7 @@ const GIT_TIMEOUT: Duration = Duration::from_secs(20);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) enum ImageScope {
+pub(crate) enum ImageScope {
     WorkingTree,
     Index,
     Commit,
@@ -17,14 +17,14 @@ pub(super) enum ImageScope {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) enum ImageSide {
+pub(crate) enum ImageSide {
     Old,
     New,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct ImageQuery {
+pub(crate) struct ImageQuery {
     pub path: String,
     pub scope: ImageScope,
     pub side: ImageSide,
@@ -35,7 +35,7 @@ pub(super) struct ImageQuery {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum ImageError {
+pub(crate) enum ImageError {
     InvalidRequest,
     NotFound,
     TooLarge,
@@ -53,7 +53,7 @@ const IMAGE_TYPES: [(&str, &str); 6] = [
     ("svg", "image/svg+xml"),
 ];
 
-pub(super) fn media_type(path: &str) -> Option<&'static str> {
+pub(crate) fn media_type(path: &str) -> Option<&'static str> {
     let extension = path.rsplit_once('.')?.1.to_ascii_lowercase();
     IMAGE_TYPES
         .iter()
@@ -149,7 +149,7 @@ async fn read_working_file(repository_path: &Path, path: &str) -> Result<Vec<u8>
     tokio::fs::read(&file).await.map_err(|_| ImageError::Failed)
 }
 
-pub(super) async fn read_image(
+pub(crate) async fn read_image(
     repository_path: &Path,
     query: &ImageQuery,
 ) -> Result<(Vec<u8>, &'static str), ImageError> {

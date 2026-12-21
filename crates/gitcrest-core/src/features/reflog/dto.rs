@@ -13,7 +13,7 @@ pub(super) struct ReflogQuery {
 /// One step of a reference's history, newest first.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ReflogEntry {
+pub struct ReflogEntry {
     /// Position in the reflog; `<ref>@{index}`.
     pub index: usize,
     pub oid: String,
@@ -26,7 +26,7 @@ pub(super) struct ReflogEntry {
 /// A safety ref GitCrest made before a rebase or reset, so the earlier state can be found again.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct BackupRef {
+pub struct BackupRef {
     pub reference: String,
     pub oid: String,
     /// `rebase` or `reset`.
@@ -37,7 +37,7 @@ pub(super) struct BackupRef {
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ReflogPage {
+pub struct ReflogPage {
     pub repo_id: String,
     pub r#ref: String,
     pub offset: usize,

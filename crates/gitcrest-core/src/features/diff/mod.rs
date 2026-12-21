@@ -1,6 +1,6 @@
-mod dto;
-mod handlers;
-mod images;
+pub(crate) mod dto;
+pub(crate) mod handlers;
+pub(crate) mod images;
 pub(crate) mod routes;
 mod service;
 

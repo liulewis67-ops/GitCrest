@@ -2,6 +2,7 @@ pub mod conflict_handle;
 pub mod diff_handle;
 pub mod events_bridge;
 pub mod history_handle;
+pub mod phase3_dtos;
 pub mod status_handle;
 
 #[cfg(test)]

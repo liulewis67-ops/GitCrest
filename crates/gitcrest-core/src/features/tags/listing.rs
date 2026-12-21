@@ -88,7 +88,7 @@ async fn run_for_each_ref(
 
 /// Tags newest version first. Matching and paging use names and targets only; the tagger, date and
 /// message are read for the annotated tags of the returned page.
-pub(super) async fn list(
+pub(crate) async fn list(
     repo_id: String,
     repository_path: &Path,
     offset: usize,

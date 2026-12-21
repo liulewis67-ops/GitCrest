@@ -7,11 +7,11 @@ use std::{
 
 use gitcrest_core::{
     BranchKind, ChangeCategory, CommitRequest, CoreEngine, DiffContext, DiffScope, HistoryFilters,
-    Repository, ScopedCoreHandle, StagingAction, StagingRequest, TaskSnapshot, TaskStatus,
-    WindowCapability,
+    IgnoreMode, IgnoreTarget, Repository, ScopedCoreHandle, StagingAction, StagingRequest,
+    TaskSnapshot, TaskStatus, WindowCapability,
 };
 use nsh_core::prelude::*;
-use tokio::sync::watch;
+use tokio::sync::{oneshot, watch};
 
 use crate::{
     handles::{
@@ -19,8 +19,17 @@ use crate::{
         diff_handle::{read_diff_structure_outline, StructureOutlineItemDto},
         events_bridge::{spawn_event_bus_bridge, RepoEventDto, EVENT_BRIDGE},
         history_handle::{load_real_history_page, read_commit_slice, CommitRowDto, HistoryPageMetaDto},
+        phase3_dtos::{
+            blame_to_dtos, commit_detail_to_dto, commit_patch_to_dto, compare_result_to_dto,
+            created_tag_to_dto, ignore_rule_to_dto, image_diff_to_dto, reflog_page_to_dto,
+            submodule_to_dto, suggestion_to_dto, tag_page_to_dtos, worktree_to_dto, BlameLineDto,
+            CommitDetailDto, CommitPatchDto, CommitSuggestionDto, CompareResultDto,
+            DiffOpenResultDto, IgnoreRuleDto, ImageDiffDto, ReflogPageDto, SubmoduleDto, TagDto,
+            WorktreeDto,
+        },
         status_handle::{StatusSummaryDto, VirtualStatusRow, STATUS_HANDLE},
     },
+    host_commands::{send_host_command, DiffWindowOpenRequest, HostCommand},
     sessions::{
         apply_conflict_action, build_benchmark_diff, build_benchmark_graph,
         build_diff_session_from_document, build_sample_conflict, describe_eol, SESSIONS,
@@ -863,6 +872,952 @@ impl GitCrest {
         Ok(Stop::new(move || {
             listener.borrow_mut().take();
         }))
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 3: Native Host Windowing, File Dialogs, Clipboard, Reveal & Theme
+    // -------------------------------------------------------------------------
+
+    /// Open or reuse a standalone read-only GPUI `DiffWindow` scoped to `repo_id`.
+    pub fn open_diff_window(
+        repo_id: String,
+        path: String,
+        scope: String,
+        commit_oid: String,
+        from_oid: String,
+        to_oid: String,
+    ) -> Result<bool, String> {
+        send_host_command(HostCommand::OpenDiffWindow(DiffWindowOpenRequest {
+            repo_id,
+            path,
+            scope,
+            commit_oid,
+            from_oid,
+            to_oid,
+        }))?;
+        Ok(true)
+    }
+
+    /// Synchronize native GPUI theme (`ThemeMode::Dark` / `Light`) across all open windows.
+    pub fn set_native_theme(dark: bool) -> Result<bool, String> {
+        send_host_command(HostCommand::SetThemeDark(dark))?;
+        Ok(true)
+    }
+
+    /// Open a native OS directory picker dialog (returns chosen path or empty string if cancelled).
+    pub async fn choose_folder(title: String) -> Result<String, String> {
+        let (tx, rx) = oneshot::channel();
+        send_host_command(HostCommand::ChooseFolder { title, reply: tx })?;
+        Ok(rx.await.ok().flatten().unwrap_or_default())
+    }
+
+    /// Open a native OS save dialog and write text content (e.g., exported `.patch` file).
+    pub async fn save_text_file(
+        suggested_name: String,
+        content: String,
+    ) -> Result<String, String> {
+        let (tx, rx) = oneshot::channel();
+        send_host_command(HostCommand::SaveTextFile {
+            suggested_name,
+            content,
+            reply: tx,
+        })?;
+        match rx.await {
+            Ok(Ok(Some(path))) => Ok(path),
+            Ok(Ok(None)) => Ok(String::new()),
+            Ok(Err(err)) => Err(err),
+            Err(_) => Err("Save dialog did not respond".to_owned()),
+        }
+    }
+
+    pub fn copy_to_clipboard(text: String) -> Result<bool, String> {
+        send_host_command(HostCommand::CopyToClipboard(text))?;
+        Ok(true)
+    }
+
+    pub fn reveal_in_folder(path: String) -> Result<bool, String> {
+        send_host_command(HostCommand::RevealInFolder(path))?;
+        Ok(true)
+    }
+
+    pub fn open_external_url(url: String) -> Result<bool, String> {
+        send_host_command(HostCommand::OpenExternalUrl(url))?;
+        Ok(true)
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 3: Scoped Diff (WorkingTree / Index / Commit / Range), ImageDiff & Blame
+    // -------------------------------------------------------------------------
+
+    /// Open a working-tree or index file diff with optional `DiffReadOnly` capability isolation.
+    pub async fn open_scoped_file_diff(
+        repo_id: String,
+        path: String,
+        scope: String,
+        full_file: bool,
+        read_only: bool,
+    ) -> Result<DiffOpenResultDto, String> {
+        let runtime = require_runtime()?;
+        let handle = if read_only {
+            runtime.engine.scoped(WindowCapability::DiffReadOnly {
+                repo_id: repo_id.clone(),
+            })
+        } else {
+            runtime.main_handle.clone()
+        };
+        let diff_scope = match scope.as_str() {
+            "index" => DiffScope::Index,
+            "commit" => DiffScope::Commit,
+            _ => DiffScope::WorkingTree,
+        };
+        let context = if full_file {
+            DiffContext::FullFile
+        } else {
+            DiffContext::Hunks
+        };
+        let repo_id_clone = repo_id.clone();
+        let path_clone = path.clone();
+        let doc = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .read_file_diff(&repo_id_clone, &path_clone, diff_scope, context)
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Diff worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        let session_id = format!(
+            "diff:{}:{}:{}:{}",
+            repo_id,
+            scope,
+            if full_file { "full" } else { "hunks" },
+            path
+        );
+        let session = build_diff_session_from_document(session_id.clone(), &doc, &SESSIONS.syntax);
+        let rows = session.rows.len() as u32;
+        let added_count = session.added_count as u32;
+        let removed_count = session.removed_count as u32;
+        let build_ms = session.build_ms;
+        SESSIONS.put_diff(session);
+        if !read_only {
+            STATE.send_modify(|s| {
+                s.revision += 1;
+                s.active_diff_session = session_id.clone();
+                s.active_diff_path = path.clone();
+                s.active_diff_rows = rows;
+                s.active_diff_build_ms = build_ms;
+            });
+        }
+        Ok(DiffOpenResultDto {
+            session_id,
+            path,
+            scope,
+            rows,
+            added_count,
+            removed_count,
+            build_ms,
+        })
+    }
+
+    /// Open a commit file diff in Rust memory (used by History CommitInspector and DiffWindow).
+    pub async fn open_commit_file_diff(
+        repo_id: String,
+        oid: String,
+        path: String,
+        full_file: bool,
+        read_only: bool,
+    ) -> Result<DiffOpenResultDto, String> {
+        let runtime = require_runtime()?;
+        let handle = if read_only {
+            runtime.engine.scoped(WindowCapability::DiffReadOnly {
+                repo_id: repo_id.clone(),
+            })
+        } else {
+            runtime.main_handle.clone()
+        };
+        let context = if full_file {
+            DiffContext::FullFile
+        } else {
+            DiffContext::Hunks
+        };
+        let repo_id_clone = repo_id.clone();
+        let oid_clone = oid.clone();
+        let path_clone = path.clone();
+        let doc = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .read_commit_file_diff(&repo_id_clone, &oid_clone, &path_clone, context)
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Commit diff worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        let session_id = format!(
+            "commit-diff:{}:{}:{}:{}",
+            repo_id,
+            oid,
+            if full_file { "full" } else { "hunks" },
+            path
+        );
+        let session = build_diff_session_from_document(session_id.clone(), &doc, &SESSIONS.syntax);
+        let rows = session.rows.len() as u32;
+        let added_count = session.added_count as u32;
+        let removed_count = session.removed_count as u32;
+        let build_ms = session.build_ms;
+        SESSIONS.put_diff(session);
+        Ok(DiffOpenResultDto {
+            session_id,
+            path,
+            scope: "commit".to_owned(),
+            rows,
+            added_count,
+            removed_count,
+            build_ms,
+        })
+    }
+
+    /// Open a range file diff (`from_oid..to_oid` or `from_oid..WORKTREE`) in Rust memory.
+    pub async fn open_range_file_diff(
+        repo_id: String,
+        from_oid: String,
+        to_oid: String,
+        path: String,
+        full_file: bool,
+        read_only: bool,
+    ) -> Result<DiffOpenResultDto, String> {
+        let runtime = require_runtime()?;
+        let handle = if read_only {
+            runtime.engine.scoped(WindowCapability::DiffReadOnly {
+                repo_id: repo_id.clone(),
+            })
+        } else {
+            runtime.main_handle.clone()
+        };
+        let context = if full_file {
+            DiffContext::FullFile
+        } else {
+            DiffContext::Hunks
+        };
+        let repo_id_clone = repo_id.clone();
+        let from_clone = from_oid.clone();
+        let to_clone = if to_oid.is_empty() {
+            None
+        } else {
+            Some(to_oid.clone())
+        };
+        let path_clone = path.clone();
+        let doc = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .read_range_file_diff(
+                        &repo_id_clone,
+                        &from_clone,
+                        to_clone.as_deref(),
+                        &path_clone,
+                        context,
+                    )
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Range diff worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        let session_id = format!(
+            "range-diff:{}:{}:{}:{}:{}",
+            repo_id,
+            from_oid,
+            to_oid,
+            if full_file { "full" } else { "hunks" },
+            path
+        );
+        let session = build_diff_session_from_document(session_id.clone(), &doc, &SESSIONS.syntax);
+        let rows = session.rows.len() as u32;
+        let added_count = session.added_count as u32;
+        let removed_count = session.removed_count as u32;
+        let build_ms = session.build_ms;
+        SESSIONS.put_diff(session);
+        Ok(DiffOpenResultDto {
+            session_id,
+            path,
+            scope: "range".to_owned(),
+            rows,
+            added_count,
+            removed_count,
+            build_ms,
+        })
+    }
+
+    /// Load old and new image versions as base64 data URIs for GPUI `<Image>` comparison.
+    pub async fn read_image_diff(
+        repo_id: String,
+        path: String,
+        scope: String,
+        commit_oid: String,
+        read_only: bool,
+    ) -> Result<ImageDiffDto, String> {
+        let runtime = require_runtime()?;
+        let handle = if read_only {
+            runtime.engine.scoped(WindowCapability::DiffReadOnly {
+                repo_id: repo_id.clone(),
+            })
+        } else {
+            runtime.main_handle.clone()
+        };
+        let diff_scope = match scope.as_str() {
+            "index" => DiffScope::Index,
+            "commit" => DiffScope::Commit,
+            _ => DiffScope::WorkingTree,
+        };
+        let oid_opt = if commit_oid.is_empty() {
+            None
+        } else {
+            Some(commit_oid)
+        };
+        let pair = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .read_image_diff(&repo_id, &path, diff_scope, oid_opt.as_deref(), None)
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Image diff worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(image_diff_to_dto(pair))
+    }
+
+    /// Read Git blame annotations for a file (capability-checked for Main & DiffReadOnly).
+    pub async fn read_file_blame(
+        repo_id: String,
+        path: String,
+        revision: String,
+        read_only: bool,
+    ) -> Result<Vec<BlameLineDto>, String> {
+        let runtime = require_runtime()?;
+        let handle = if read_only {
+            runtime.engine.scoped(WindowCapability::DiffReadOnly {
+                repo_id: repo_id.clone(),
+            })
+        } else {
+            runtime.main_handle.clone()
+        };
+        let rev_opt = if revision.is_empty() {
+            None
+        } else {
+            Some(revision)
+        };
+        let doc = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .read_file_blame(&repo_id, &path, rev_opt.as_deref())
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Blame worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(blame_to_dtos(doc))
+    }
+
+    /// Read sibling status file paths for a repository (safe for `DiffReadOnly` DiffWindow tab loading).
+    pub async fn list_diff_window_status_paths(repo_id: String) -> Result<Vec<String>, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.engine.scoped(WindowCapability::DiffReadOnly {
+            repo_id: repo_id.clone(),
+        });
+        let snapshot = runtime
+            .tokio_handle
+            .spawn(async move { handle.status_snapshot_fast(&repo_id, false).await })
+            .await
+            .map_err(|e| format!("Status worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(snapshot.files.into_iter().map(|f| f.path).collect())
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 3: Interactive Line Staging, Discard, Undo, Ignore, Shelve, AI Assistant
+    // -------------------------------------------------------------------------
+
+    /// Stage or unstage the rows currently selected inside `<NativeDiffView />`.
+    pub async fn stage_selected_diff_lines(
+        repo_id: String,
+        session_id: String,
+        scope: String,
+        unstage: bool,
+    ) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let (path, hunk_rows) = {
+            let Some(arc) = SESSIONS.get_diff(&session_id) else {
+                return Err("Diff session not found".to_owned());
+            };
+            let guard = arc.read().unwrap();
+            let mut pairs: Vec<(usize, Option<usize>)> = guard
+                .selected_rows
+                .iter()
+                .filter_map(|&idx| guard.rows.get(idx))
+                .filter(|r| !r.is_hunk_header && r.is_change)
+                .map(|r| (r.hunk_index, r.hunk_row_index))
+                .collect();
+            pairs.sort();
+            pairs.dedup();
+            (guard.path.clone(), pairs)
+        };
+        if hunk_rows.is_empty() {
+            return Err("Click changed lines in the diff viewer to select them first.".to_owned());
+        }
+        let diff_scope = if scope == "index" {
+            DiffScope::Index
+        } else {
+            DiffScope::WorkingTree
+        };
+        let handle = runtime.main_handle.clone();
+        let task = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .stage_diff_patch(&repo_id, &path, diff_scope, hunk_rows, unstage)
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Partial staging worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        if let Some(arc) = SESSIONS.get_diff(&session_id) {
+            arc.write().unwrap().selected_rows.clear();
+        }
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn discard_file_changes(repo_id: String, path: String) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let task = runtime
+            .tokio_handle
+            .spawn(async move { handle.discard_file_changes(&repo_id, &path).await })
+            .await
+            .map_err(|e| format!("Discard worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn undo_recent_operation(repo_id: String) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let task = runtime
+            .tokio_handle
+            .spawn(async move { handle.undo_recent_operation(&repo_id).await })
+            .await
+            .map_err(|e| format!("Undo worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn preview_ignore_rule(
+        repo_id: String,
+        path: String,
+        mode: String,
+        target: String,
+    ) -> Result<IgnoreRuleDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let ignore_mode = match mode.as_str() {
+            "extension" => IgnoreMode::Extension,
+            "folder" => IgnoreMode::Folder,
+            _ => IgnoreMode::File,
+        };
+        let ignore_target = if target == "exclude" {
+            IgnoreTarget::Exclude
+        } else {
+            IgnoreTarget::Gitignore
+        };
+        let rule = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .preview_ignore_rule(&repo_id, &path, ignore_mode, ignore_target)
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Ignore preview worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(ignore_rule_to_dto(rule))
+    }
+
+    pub async fn add_ignore_rule(
+        repo_id: String,
+        path: String,
+        mode: String,
+        target: String,
+    ) -> Result<IgnoreRuleDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let ignore_mode = match mode.as_str() {
+            "extension" => IgnoreMode::Extension,
+            "folder" => IgnoreMode::Folder,
+            _ => IgnoreMode::File,
+        };
+        let ignore_target = if target == "exclude" {
+            IgnoreTarget::Exclude
+        } else {
+            IgnoreTarget::Gitignore
+        };
+        let rule = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .add_ignore_rule(&repo_id, &path, ignore_mode, ignore_target)
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Ignore write worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(ignore_rule_to_dto(rule))
+    }
+
+    pub async fn quick_shelve(
+        repo_id: String,
+        name: String,
+        paths: Vec<String>,
+    ) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let effective_paths = if paths.is_empty() {
+            STATUS_HANDLE.selected_paths(&repo_id)
+        } else {
+            paths
+        };
+        let task = runtime
+            .tokio_handle
+            .spawn(async move { handle.quick_shelve_paths(&repo_id, &name, effective_paths).await })
+            .await
+            .map_err(|e| format!("Shelve worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn generate_commit_message(
+        repo_id: String,
+        summary_mode: bool,
+    ) -> Result<CommitSuggestionDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let selected = STATUS_HANDLE.selected_paths(&repo_id);
+        let suggestion = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .generate_commit_message(&repo_id, selected, summary_mode)
+                    .await
+            })
+            .await
+            .map_err(|e| format!("AI assistant worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(suggestion_to_dto(suggestion))
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 3: Remotes (Fetch / Push / Pull)
+    // -------------------------------------------------------------------------
+
+    pub async fn fetch_repo(repo_id: String, prune: bool, all: bool) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let task = runtime
+            .tokio_handle
+            .spawn(async move { handle.fetch_repository(&repo_id, prune, all).await })
+            .await
+            .map_err(|e| format!("Fetch worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn push_repo(repo_id: String) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let task = runtime
+            .tokio_handle
+            .spawn(async move { handle.push_current_branch(&repo_id).await })
+            .await
+            .map_err(|e| format!("Push worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn pull_repo(repo_id: String) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let task = runtime
+            .tokio_handle
+            .spawn(async move { handle.pull_current_branch(&repo_id).await })
+            .await
+            .map_err(|e| format!("Pull worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 3: History Search (FTS), Commit Inspector, Patch, Branches, Worktrees,
+    // Tags, Reflog, Submodules, Compare & Commit Actions
+    // -------------------------------------------------------------------------
+
+    pub async fn load_history_filtered(
+        repo_id: String,
+        offset: u32,
+        limit: u32,
+        branch_filter: String,
+        message_query: String,
+        author_query: String,
+        path_query: String,
+    ) -> Result<HistoryPageMetaDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let id_clone = repo_id.clone();
+        let filters = HistoryFilters {
+            branch: (!branch_filter.trim().is_empty()).then(|| branch_filter.trim().to_owned()),
+            message: (!message_query.trim().is_empty()).then(|| message_query.trim().to_owned()),
+            author: (!author_query.trim().is_empty()).then(|| author_query.trim().to_owned()),
+            path: (!path_query.trim().is_empty()).then(|| path_query.trim().to_owned()),
+            ..Default::default()
+        };
+        let (page, refs) = runtime
+            .tokio_handle
+            .spawn(async move {
+                let page_fut =
+                    handle.list_commit_history(&id_clone, offset as usize, limit as usize, &filters);
+                let refs_fut = handle.read_refs(&id_clone);
+                tokio::join!(page_fut, refs_fut)
+            })
+            .await
+            .map_err(|e| format!("History worker failed: {e}"))?;
+        let page = page.map_err(|e| e.to_string())?;
+        let refs = refs.ok();
+        let meta = load_real_history_page(&repo_id, &page, refs.as_ref());
+        STATE.send_modify(|s| {
+            s.revision += 1;
+            s.active_graph_id = meta.graph_id.clone();
+            s.active_graph_commits = meta.total_loaded;
+            s.active_graph_layout_ms = meta.layout_ms;
+        });
+        Ok(meta)
+    }
+
+    pub async fn read_commit_detail(
+        repo_id: String,
+        oid: String,
+        read_only: bool,
+    ) -> Result<CommitDetailDto, String> {
+        let runtime = require_runtime()?;
+        let handle = if read_only {
+            runtime.engine.scoped(WindowCapability::DiffReadOnly {
+                repo_id: repo_id.clone(),
+            })
+        } else {
+            runtime.main_handle.clone()
+        };
+        let detail = runtime
+            .tokio_handle
+            .spawn(async move { handle.read_commit_detail(&repo_id, &oid).await })
+            .await
+            .map_err(|e| format!("Commit detail worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(commit_detail_to_dto(detail))
+    }
+
+    pub async fn read_commit_patch(repo_id: String, oid: String) -> Result<CommitPatchDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let patch = runtime
+            .tokio_handle
+            .spawn(async move { handle.read_commit_patch(&repo_id, &oid, None).await })
+            .await
+            .map_err(|e| format!("Commit patch worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(commit_patch_to_dto(patch))
+    }
+
+    pub async fn switch_branch(
+        repo_id: String,
+        name: String,
+        remote: bool,
+        commit: bool,
+    ) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let task = runtime
+            .tokio_handle
+            .spawn(async move { handle.switch_branch(&repo_id, &name, remote, commit).await })
+            .await
+            .map_err(|e| format!("Branch switch worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn create_branch(
+        repo_id: String,
+        name: String,
+        checkout: bool,
+        start_point: String,
+    ) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let sp = (!start_point.trim().is_empty()).then(|| start_point.trim().to_owned());
+        let task = runtime
+            .tokio_handle
+            .spawn(async move { handle.create_branch(&repo_id, &name, checkout, sp).await })
+            .await
+            .map_err(|e| format!("Create branch worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn delete_branch(
+        repo_id: String,
+        name: String,
+        allow_unmerged: bool,
+    ) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let task = runtime
+            .tokio_handle
+            .spawn(async move { handle.delete_branch(&repo_id, &name, allow_unmerged).await })
+            .await
+            .map_err(|e| format!("Delete branch worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn set_branch_favorite(
+        repo_id: String,
+        full_name: String,
+        favorite: bool,
+    ) -> Result<bool, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .set_branch_favorite(&repo_id, &full_name, favorite)
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Branch favorite worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+
+    pub async fn list_worktrees(repo_id: String) -> Result<Vec<WorktreeDto>, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let list = runtime
+            .tokio_handle
+            .spawn(async move { handle.list_worktrees(&repo_id).await })
+            .await
+            .map_err(|e| format!("Worktree worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(list.into_iter().map(worktree_to_dto).collect())
+    }
+
+    pub async fn add_worktree(
+        repo_id: String,
+        branch: String,
+        path: String,
+        from_remote: bool,
+    ) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let task = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .add_worktree(&repo_id, &branch, &path, from_remote)
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Add worktree worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn remove_worktree(
+        repo_id: String,
+        path: String,
+        force: bool,
+    ) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let task = runtime
+            .tokio_handle
+            .spawn(async move { handle.remove_worktree(&repo_id, &path, force).await })
+            .await
+            .map_err(|e| format!("Remove worktree worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn list_tags(repo_id: String, filter: String) -> Result<Vec<TagDto>, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let page = runtime
+            .tokio_handle
+            .spawn(async move {
+                let f = (!filter.trim().is_empty()).then_some(filter.trim());
+                handle.list_tags(&repo_id, f, 0, 200).await
+            })
+            .await
+            .map_err(|e| format!("Tag list worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(tag_page_to_dtos(page))
+    }
+
+    pub async fn create_tag(
+        repo_id: String,
+        oid: String,
+        name: String,
+        message: String,
+    ) -> Result<TagDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let created = runtime
+            .tokio_handle
+            .spawn(async move { handle.create_tag(&repo_id, &oid, &name, &message).await })
+            .await
+            .map_err(|e| format!("Create tag worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(created_tag_to_dto(created))
+    }
+
+    pub async fn delete_tag(
+        repo_id: String,
+        name: String,
+        expected_target_oid: String,
+    ) -> Result<bool, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        runtime
+            .tokio_handle
+            .spawn(async move { handle.delete_tag(&repo_id, &name, &expected_target_oid).await })
+            .await
+            .map_err(|e| format!("Delete tag worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+
+    pub async fn read_reflog(
+        repo_id: String,
+        reference: String,
+        offset: u32,
+        limit: u32,
+    ) -> Result<ReflogPageDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let page = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .read_reflog(&repo_id, &reference, offset as usize, limit as usize)
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Reflog worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(reflog_page_to_dto(page))
+    }
+
+    pub async fn list_submodules(repo_id: String) -> Result<Vec<SubmoduleDto>, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let items = runtime
+            .tokio_handle
+            .spawn(async move { handle.list_submodules(&repo_id).await })
+            .await
+            .map_err(|e| format!("Submodule worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(items.into_iter().map(submodule_to_dto).collect())
+    }
+
+    pub async fn update_submodules(
+        repo_id: String,
+        paths: Vec<String>,
+        init: bool,
+    ) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let task = runtime
+            .tokio_handle
+            .spawn(async move { handle.update_submodules(&repo_id, paths, init).await })
+            .await
+            .map_err(|e| format!("Submodule update worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn compare_revisions(
+        repo_id: String,
+        base: String,
+        head: String,
+        two_dot: bool,
+        read_only: bool,
+    ) -> Result<CompareResultDto, String> {
+        let runtime = require_runtime()?;
+        let handle = if read_only {
+            runtime.engine.scoped(WindowCapability::DiffReadOnly {
+                repo_id: repo_id.clone(),
+            })
+        } else {
+            runtime.main_handle.clone()
+        };
+        let head_opt = (!head.trim().is_empty()).then(|| head.trim().to_owned());
+        let res = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .compare_revisions(&repo_id, &base, head_opt, two_dot, 0, 200)
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Compare worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(compare_result_to_dto(res))
+    }
+
+    pub async fn start_commit_workflow(
+        repo_id: String,
+        action: String,
+        target_oid: String,
+        mainline: u32,
+    ) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let ml = if mainline > 0 { Some(mainline) } else { None };
+        let task = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .start_commit_workflow(&repo_id, &action, &target_oid, ml)
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Workflow worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn start_reset(
+        repo_id: String,
+        target_oid: String,
+        mode: String,
+    ) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let task = runtime
+            .tokio_handle
+            .spawn(async move { handle.start_reset(&repo_id, &target_oid, &mode).await })
+            .await
+            .map_err(|e| format!("Reset worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
     }
 }
 

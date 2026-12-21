@@ -10,24 +10,74 @@ use tokio::task::JoinHandle;
 
 use crate::{
     api::error::ApiError,
+    api::workflow::WorkflowActionDto,
     bootstrap::{assemble_app_state, BootstrapOptions},
     domain::{
         diff::{DiffContext, DiffDocument, DiffScope},
         error::{ConflictError, DiffError, RepositoryError},
-        status::StatusSnapshot,
+        remote::PushTags,
+        status::{ChangeCategory, StatusSnapshot},
         task::{TaskSnapshot, TaskStatus},
     },
     events::envelope::EventEnvelope,
     features::{
-        branches::{self, BranchError, BranchSnapshot},
+        branches::{
+            self,
+            dto::{
+                AddWorktreeRequest, BranchFavoriteRequest, CreateBranchRequest,
+                DeleteBranchRequest, RemoveWorktreeRequest, SwitchBranchRequest, WorktreeInfo,
+            },
+            BranchError, BranchSnapshot,
+        },
         commits::CommitRequest,
-        diff,
+        compare::{
+            self,
+            dto::{CompareMode, CompareQuery, CompareResult},
+        },
+        diff::{
+            self,
+            images::{self, ImageQuery, ImageScope, ImageSide},
+        },
         history::{
-            self, CommitDetail, CommitPage, HistoryError, HistoryFilters, RefSnapshot,
+            self, BlameDocument, CommitDetail, CommitPage, CommitPatch, HistoryError,
+            HistoryFilters, RefSnapshot,
+        },
+        ignore::{
+            self,
+            dto::{IgnoreMode, IgnoreRule, IgnoreTarget},
+        },
+        reflog::{self, dto::ReflogPage},
+        remotes::{
+            self,
+            dto::{FetchRequest, PullRequest, PushRequest},
+            pull::PullStrategy,
+            push,
         },
         repositories::Repository,
-        staging::StagingRequest,
-        workflows::conflicts::{self, ConflictFile, ReadConflictCommand},
+        settings,
+        shelves::{
+            self,
+            dto::{ShelfCreateRequest, ShelfDiffScope, ShelfSelectionRequest},
+        },
+        staging::{
+            self, DiscardPatchRequest, StagingDiffScope, StagingDiffSelection, StagingPatchAction,
+            StagingPatchRequest, StagingRequest,
+        },
+        submodules::{
+            self,
+            dto::{SubmoduleEntry, SubmoduleUpdateRequest},
+        },
+        tags::{
+            dto::{CreatedTag, TagPage},
+            listing as tag_listing, management as tag_management,
+            service::{self as tag_service, CreateTagRequest},
+        },
+        workflows::{
+            self,
+            conflicts::{self, ConflictFile, ReadConflictCommand},
+            dto::{ResetRequest, WorkflowRequest},
+            reset::{self as workflow_reset, ResetMode},
+        },
     },
     refresh,
     state::AppState,
@@ -139,6 +189,24 @@ pub struct FirstRepoSnapshot {
     pub repository: Repository,
     pub status: StatusSnapshot,
     pub branches: BranchSnapshot,
+}
+
+/// Old and new image bytes for visual image diff comparison.
+#[derive(Clone, Debug)]
+pub struct ImageDiffPair {
+    pub path: String,
+    pub media_type: String,
+    pub old_bytes: Option<Vec<u8>>,
+    pub new_bytes: Option<Vec<u8>>,
+}
+
+/// Result of in-process AI (or smart local heuristic) commit message generation.
+#[derive(Clone, Debug)]
+pub struct CommitMessageSuggestion {
+    pub text: String,
+    pub source: String,
+    pub model: String,
+    pub file_count: usize,
 }
 
 /// In-process GitCrest core runtime with zero HTTP/Axum/TCP loopback overhead.
@@ -697,6 +765,1165 @@ impl ScopedCoreHandle {
             )),
         }
     }
+
+    // -------------------------------------------------------------------------
+    // Phase 3: Diff / Image / Blame / Patch (allowed for MainReadWrite & DiffReadOnly)
+    // -------------------------------------------------------------------------
+
+    /// Read a commit file diff directly in-process (allowed for Main and DiffReadOnly windows).
+    pub async fn read_commit_file_diff(
+        &self,
+        repo_id: &str,
+        oid: &str,
+        relative_path: &str,
+        context: DiffContext,
+    ) -> Result<DiffDocument, EngineError> {
+        self.require_repo_read(repo_id)?;
+        let target = self
+            .engine
+            .state
+            .repository_targets
+            .task_target(repo_id)
+            .await?;
+        let commit = history::read_commit(repo_id.to_owned(), &target.repository_path, oid).await?;
+        Ok(diff::read_commit_file(
+            &self.engine.state.git_commands,
+            repo_id.to_owned(),
+            &target.repository_path,
+            oid,
+            commit.parents.first().map(String::as_str),
+            relative_path,
+            context,
+        )
+        .await?)
+    }
+
+    /// Read a range file diff (`from_oid..to_oid` or `from_oid..WORKTREE`) in-process.
+    pub async fn read_range_file_diff(
+        &self,
+        repo_id: &str,
+        from_oid: &str,
+        to_oid: Option<&str>,
+        relative_path: &str,
+        context: DiffContext,
+    ) -> Result<DiffDocument, EngineError> {
+        self.require_repo_read(repo_id)?;
+        let target = self
+            .engine
+            .state
+            .repository_targets
+            .task_target(repo_id)
+            .await?;
+        Ok(diff::read_range_file(
+            &self.engine.state.git_commands,
+            repo_id.to_owned(),
+            &target.repository_path,
+            from_oid,
+            to_oid,
+            relative_path,
+            context,
+        )
+        .await?)
+    }
+
+    /// Read old & new image bytes for side-by-side / swipe / onion-skin image diffing.
+    pub async fn read_image_diff(
+        &self,
+        repo_id: &str,
+        relative_path: &str,
+        scope: DiffScope,
+        commit_oid: Option<&str>,
+        original_path: Option<&str>,
+    ) -> Result<ImageDiffPair, EngineError> {
+        self.require_repo_read(repo_id)?;
+        let media = images::media_type(relative_path)
+            .ok_or(EngineError::Diff(DiffError::InvalidPath))?
+            .to_owned();
+        let target = self
+            .engine
+            .state
+            .repository_targets
+            .task_target(repo_id)
+            .await?;
+        let image_scope = match scope {
+            DiffScope::WorkingTree => ImageScope::WorkingTree,
+            DiffScope::Index => ImageScope::Index,
+            DiffScope::Commit => ImageScope::Commit,
+        };
+        let old_query = ImageQuery {
+            path: relative_path.to_owned(),
+            scope: image_scope,
+            side: ImageSide::Old,
+            commit_oid: commit_oid.map(str::to_owned),
+            original_path: original_path.map(str::to_owned),
+        };
+        let new_query = ImageQuery {
+            path: relative_path.to_owned(),
+            scope: image_scope,
+            side: ImageSide::New,
+            commit_oid: commit_oid.map(str::to_owned),
+            original_path: original_path.map(str::to_owned),
+        };
+        let (old_res, new_res) = tokio::join!(
+            images::read_image(&target.repository_path, &old_query),
+            images::read_image(&target.repository_path, &new_query),
+        );
+        Ok(ImageDiffPair {
+            path: relative_path.to_owned(),
+            media_type: media,
+            old_bytes: old_res.ok().map(|(bytes, _)| bytes),
+            new_bytes: new_res.ok().map(|(bytes, _)| bytes),
+        })
+    }
+
+    /// Read line-by-line Git blame annotations for a file (allowed for Main and DiffReadOnly).
+    pub async fn read_file_blame(
+        &self,
+        repo_id: &str,
+        relative_path: &str,
+        revision: Option<&str>,
+    ) -> Result<BlameDocument, EngineError> {
+        self.require_repo_read(repo_id)?;
+        let target = self
+            .engine
+            .state
+            .repository_targets
+            .task_target(repo_id)
+            .await?;
+        Ok(history::read_blame(
+            repo_id.to_owned(),
+            &target.repository_path,
+            relative_path,
+            revision,
+        )
+        .await?)
+    }
+
+    /// Generate a Git format-patch / unified patch for a commit.
+    pub async fn read_commit_patch(
+        &self,
+        repo_id: &str,
+        oid: &str,
+        parent: Option<u32>,
+    ) -> Result<CommitPatch, EngineError> {
+        self.require_repo_read(repo_id)?;
+        let target = self
+            .engine
+            .state
+            .repository_targets
+            .task_target(repo_id)
+            .await?;
+        Ok(history::read_commit_patch(
+            repo_id.to_owned(),
+            &target.repository_path,
+            oid,
+            parent,
+        )
+        .await?)
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 3: Changes, Discard, Partial Staging, Ignore, Shelve, AI Assistant
+    // -------------------------------------------------------------------------
+
+    /// Stage or unstage specific hunk/row selections for interactive line staging.
+    pub async fn stage_diff_patch(
+        &self,
+        repo_id: &str,
+        path: &str,
+        scope: DiffScope,
+        hunk_rows: Vec<(usize, Option<usize>)>,
+        unstage: bool,
+    ) -> Result<TaskSnapshot, EngineError> {
+        self.require_main_write()?;
+        let target = self
+            .engine
+            .state
+            .repository_targets
+            .task_target(repo_id)
+            .await?;
+        let snapshot = self
+            .engine
+            .state
+            .status
+            .snapshot_paths_cached(repo_id, &[path.to_owned()])
+            .await?;
+        let file = snapshot
+            .files
+            .iter()
+            .find(|f| f.path == path)
+            .ok_or(EngineError::Diff(DiffError::PathNotFound))?;
+        let current = diff::read_with_patch(
+            &self.engine.state.git_commands,
+            self.engine.state.diff_worktree.as_ref(),
+            repo_id.to_owned(),
+            &target.repository_path,
+            file,
+            scope,
+        )
+        .await?;
+        let selections = hunk_rows
+            .into_iter()
+            .map(|(hunk_index, row_index)| StagingDiffSelection {
+                hunk_index,
+                row_index,
+                side: None,
+            })
+            .collect();
+        let req = StagingPatchRequest {
+            action: if unstage {
+                StagingPatchAction::Unstage
+            } else {
+                StagingPatchAction::Stage
+            },
+            path: path.to_owned(),
+            scope: match scope {
+                DiffScope::Index => StagingDiffScope::Index,
+                DiffScope::WorkingTree | DiffScope::Commit => StagingDiffScope::WorkingTree,
+            },
+            revision: current.document.revision,
+            selections,
+        };
+        let (_, axum::Json(task)) = staging::handlers::stage_repository_patch(
+            axum::extract::State(self.engine.state.clone()),
+            axum::extract::Path(repo_id.to_owned()),
+            Ok(axum::Json(req)),
+        )
+        .await?;
+        Ok(task)
+    }
+
+    /// Discard working-tree changes for a tracked file (all hunks) or remove an untracked file inside the repo.
+    pub async fn discard_file_changes(
+        &self,
+        repo_id: &str,
+        path: &str,
+    ) -> Result<TaskSnapshot, EngineError> {
+        self.require_main_write()?;
+        let target = self
+            .engine
+            .state
+            .repository_targets
+            .task_target(repo_id)
+            .await?;
+        let snapshot = self
+            .engine
+            .state
+            .status
+            .snapshot_paths_cached(repo_id, &[path.to_owned()])
+            .await?;
+        let file = snapshot
+            .files
+            .iter()
+            .find(|f| f.path == path)
+            .ok_or(EngineError::Diff(DiffError::PathNotFound))?;
+
+        if file.categories.contains(&ChangeCategory::Untracked)
+            && !file.categories.contains(&ChangeCategory::Staged)
+            && !file.categories.contains(&ChangeCategory::Unstaged)
+        {
+            // Safely delete untracked file inside repository root (verified no path traversal).
+            let rel = std::path::Path::new(path);
+            if rel.is_absolute()
+                || rel
+                    .components()
+                    .any(|c| !matches!(c, std::path::Component::Normal(_)))
+            {
+                return Err(EngineError::Diff(DiffError::InvalidPath));
+            }
+            let full_path = target.repository_path.join(rel);
+            let status_service = self.engine.state.status.clone();
+            let task_repo_id = repo_id.to_owned();
+            let task = self
+                .engine
+                .state
+                .tasks
+                .submit(
+                    Some(repo_id.to_owned()),
+                    None,
+                    target.resource_key,
+                    "discardUntracked",
+                    move |_| async move {
+                        if let Ok(meta) = tokio::fs::symlink_metadata(&full_path).await {
+                            if meta.is_dir() {
+                                tokio::fs::remove_dir_all(&full_path).await.map_err(|e| {
+                                    crate::execution::TaskFailure::Failed(format!(
+                                        "Failed to remove untracked folder: {e}"
+                                    ))
+                                })?;
+                            } else {
+                                tokio::fs::remove_file(&full_path).await.map_err(|e| {
+                                    crate::execution::TaskFailure::Failed(format!(
+                                        "Failed to remove untracked file: {e}"
+                                    ))
+                                })?;
+                            }
+                        }
+                        status_service.invalidate(&task_repo_id);
+                        Ok(None)
+                    },
+                )
+                .await
+                .map_err(ApiError::task_submit)?;
+            return Ok(task);
+        }
+
+        let current = diff::read_with_patch(
+            &self.engine.state.git_commands,
+            self.engine.state.diff_worktree.as_ref(),
+            repo_id.to_owned(),
+            &target.repository_path,
+            file,
+            DiffScope::WorkingTree,
+        )
+        .await?;
+        let selections: Vec<StagingDiffSelection> = (0..current.document.hunks.len())
+            .map(|hunk_index| StagingDiffSelection {
+                hunk_index,
+                row_index: None,
+                side: None,
+            })
+            .collect();
+        if selections.is_empty() {
+            return Err(EngineError::Api {
+                status: 400,
+                message: "No working-tree hunks available to discard for this file.".to_owned(),
+            });
+        }
+        let req = DiscardPatchRequest {
+            path: path.to_owned(),
+            revision: current.document.revision,
+            selections,
+            confirm_discard: true,
+        };
+        let (_, axum::Json(task)) = staging::handlers::discard_repository_patch(
+            axum::extract::State(self.engine.state.clone()),
+            axum::extract::Path(repo_id.to_owned()),
+            Ok(axum::Json(req)),
+        )
+        .await?;
+        Ok(task)
+    }
+
+    /// Undo the most recent staging, discard, or shelf operation.
+    pub async fn undo_recent_operation(&self, repo_id: &str) -> Result<TaskSnapshot, EngineError> {
+        self.require_main_write()?;
+        let (_, axum::Json(task)) = staging::handlers::undo_recent_operation(
+            axum::extract::State(self.engine.state.clone()),
+            axum::extract::Path(repo_id.to_owned()),
+        )
+        .await?;
+        Ok(task)
+    }
+
+    /// Preview an ignore rule line for `.gitignore` or `.git/info/exclude`.
+    pub async fn preview_ignore_rule(
+        &self,
+        repo_id: &str,
+        path: &str,
+        mode: IgnoreMode,
+        target: IgnoreTarget,
+    ) -> Result<IgnoreRule, EngineError> {
+        self.require_repo_read(repo_id)?;
+        let line = ignore::service::build_line(path, mode).map_err(|e| EngineError::Api {
+            status: 400,
+            message: format!("Invalid ignore rule: {e:?}"),
+        })?;
+        let repo_target = self
+            .engine
+            .state
+            .repository_targets
+            .task_target(repo_id)
+            .await?;
+        let (file, name) = ignore::service::target_file(&repo_target.repository_path, target)
+            .await
+            .map_err(|e| EngineError::Api {
+                status: 500,
+                message: format!("Could not resolve ignore target: {e:?}"),
+            })?;
+        let already_present = ignore::service::is_present(&file, &line)
+            .await
+            .unwrap_or(false);
+        Ok(IgnoreRule {
+            repo_id: repo_id.to_owned(),
+            line,
+            file: name.to_owned(),
+            already_present,
+        })
+    }
+
+    /// Append an ignore rule to `.gitignore` or `.git/info/exclude` and invalidate status cache.
+    pub async fn add_ignore_rule(
+        &self,
+        repo_id: &str,
+        path: &str,
+        mode: IgnoreMode,
+        target: IgnoreTarget,
+    ) -> Result<IgnoreRule, EngineError> {
+        self.require_main_write()?;
+        let rule = self.preview_ignore_rule(repo_id, path, mode, target).await?;
+        let repo_target = self
+            .engine
+            .state
+            .repository_targets
+            .task_target(repo_id)
+            .await?;
+        let (file, _) = ignore::service::target_file(&repo_target.repository_path, target)
+            .await
+            .map_err(|e| EngineError::Api {
+                status: 500,
+                message: format!("Could not resolve ignore target: {e:?}"),
+            })?;
+        ignore::service::append_line(&file, &rule.line)
+            .await
+            .map_err(|e| EngineError::Api {
+                status: 500,
+                message: format!("Could not write ignore rule: {e:?}"),
+            })?;
+        self.engine.state.status.invalidate(repo_id);
+        Ok(rule)
+    }
+
+    /// Quickly shelve one or more working-tree changed files into GitCrest's shelf store.
+    pub async fn quick_shelve_paths(
+        &self,
+        repo_id: &str,
+        name: &str,
+        paths: Vec<String>,
+    ) -> Result<TaskSnapshot, EngineError> {
+        self.require_main_write()?;
+        let target = self
+            .engine
+            .state
+            .repository_targets
+            .task_target(repo_id)
+            .await?;
+        let repo = self
+            .engine
+            .state
+            .repositories
+            .refresh_metadata(repo_id)
+            .await?;
+        let snapshot = self.engine.state.status.snapshot_fast_cached(repo_id).await?;
+        let mut items = Vec::new();
+        for rel in paths {
+            let Some(file) = snapshot.files.iter().find(|f| f.path == rel) else {
+                continue;
+            };
+            let scope = if file.categories.contains(&ChangeCategory::Unstaged) {
+                DiffScope::WorkingTree
+            } else if file.categories.contains(&ChangeCategory::Staged) {
+                DiffScope::Index
+            } else {
+                continue;
+            };
+            if let Ok(read) = diff::read_with_patch(
+                &self.engine.state.git_commands,
+                self.engine.state.diff_worktree.as_ref(),
+                repo_id.to_owned(),
+                &target.repository_path,
+                file,
+                scope,
+            )
+            .await
+            {
+                items.push(ShelfSelectionRequest {
+                    path: rel,
+                    scope: match scope {
+                        DiffScope::Index => ShelfDiffScope::Index,
+                        DiffScope::WorkingTree | DiffScope::Commit => ShelfDiffScope::WorkingTree,
+                    },
+                    revision: read.document.revision,
+                    selections: Vec::new(),
+                });
+            }
+        }
+        if items.is_empty() {
+            return Err(EngineError::Api {
+                status: 400,
+                message: "No tracked diff changes available to shelve.".to_owned(),
+            });
+        }
+        let req = ShelfCreateRequest {
+            name: if name.trim().is_empty() {
+                "Quick Shelf".to_owned()
+            } else {
+                name.trim().to_owned()
+            },
+            description: String::new(),
+            expected_head_oid: repo.head,
+            items,
+        };
+        let (_, axum::Json(task)) = shelves::handlers::create_repository_shelf(
+            axum::extract::State(self.engine.state.clone()),
+            axum::extract::Path(repo_id.to_owned()),
+            Ok(axum::Json(req)),
+        )
+        .await?;
+        Ok(task)
+    }
+
+    /// Generate a commit message or change summary using the configured AI provider (or local diff heuristic fallback).
+    pub async fn generate_commit_message(
+        &self,
+        repo_id: &str,
+        paths: Vec<String>,
+        summary_mode: bool,
+    ) -> Result<CommitMessageSuggestion, EngineError> {
+        self.require_repo_read(repo_id)?;
+        let snapshot = self.engine.state.status.snapshot_fast_cached(repo_id).await?;
+        let target_paths: Vec<String> = if !paths.is_empty() {
+            paths
+        } else {
+            snapshot
+                .files
+                .iter()
+                .filter(|f| !f.categories.contains(&ChangeCategory::Conflicted))
+                .take(20)
+                .map(|f| f.path.clone())
+                .collect()
+        };
+        if target_paths.is_empty() {
+            return Err(EngineError::Api {
+                status: 400,
+                message: "Select or stage at least one file before generating a commit message."
+                    .to_owned(),
+            });
+        }
+
+        // Build compact diff summary for AI or local fallback.
+        let target = self
+            .engine
+            .state
+            .repository_targets
+            .task_target(repo_id)
+            .await?;
+        let mut diff_excerpt = String::new();
+        let mut added = 0usize;
+        let mut removed = 0usize;
+        for rel in target_paths.iter().take(12) {
+            if let Some(file) = snapshot.files.iter().find(|f| &f.path == rel) {
+                let scope = if file.categories.contains(&ChangeCategory::Staged) {
+                    DiffScope::Index
+                } else {
+                    DiffScope::WorkingTree
+                };
+                if let Ok(doc) = diff::read_with_context(
+                    &self.engine.state.git_commands,
+                    self.engine.state.diff_worktree.as_ref(),
+                    repo_id.to_owned(),
+                    &target.repository_path,
+                    file,
+                    scope,
+                    DiffContext::Hunks,
+                )
+                .await
+                {
+                    diff_excerpt.push_str(&format!("File: {rel}\n"));
+                    for hunk in doc.hunks.iter().take(4) {
+                        for row in hunk.rows.iter().take(24) {
+                            if row.kind == crate::domain::diff::DiffRowKind::Change {
+                                if let Some(ref old) = row.old_text {
+                                    removed += 1;
+                                    if diff_excerpt.len() < 6000 {
+                                        diff_excerpt.push_str(&format!("-{old}\n"));
+                                    }
+                                }
+                                if let Some(ref new) = row.new_text {
+                                    added += 1;
+                                    if diff_excerpt.len() < 6000 {
+                                        diff_excerpt.push_str(&format!("+{new}\n"));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Try configured AI provider first if available.
+        if let Ok(provider) = settings::load_ai_provider(&self.engine.state).await {
+            let prompt = if summary_mode {
+                format!(
+                    "Summarize these Git changes in 3 concise bullet points (plain text):\n\n{diff_excerpt}"
+                )
+            } else {
+                format!(
+                    "Write a concise Conventional Commit message (subject + optional short body, no markdown fences) for:\n\n{diff_excerpt}"
+                )
+            };
+            if let Ok(reply) = settings::request_provider(&provider, &prompt).await {
+                let trimmed = reply.trim().to_owned();
+                if !trimmed.is_empty() {
+                    return Ok(CommitMessageSuggestion {
+                        text: trimmed,
+                        source: "ai".to_owned(),
+                        model: provider.model,
+                        file_count: target_paths.len(),
+                    });
+                }
+            }
+        }
+
+        // Fast zero-network local smart heuristic fallback when no AI provider is configured.
+        let scope_hint = target_paths
+            .first()
+            .and_then(|p| p.split('/').find(|seg| *seg != "src" && *seg != "crates"))
+            .unwrap_or("workspace");
+        let all_docs = target_paths
+            .iter()
+            .all(|p| p.ends_with(".md") || p.starts_with("doc/"));
+        let all_tests = target_paths
+            .iter()
+            .all(|p| p.contains("test") || p.contains("spec"));
+        let prefix = if all_docs {
+            "docs"
+        } else if all_tests {
+            "test"
+        } else if added > removed * 2 {
+            "feat"
+        } else {
+            "refactor"
+        };
+        let file_preview = target_paths
+            .iter()
+            .take(3)
+            .map(|p| p.rsplit('/').next().unwrap_or(p))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let suffix = if target_paths.len() > 3 {
+            format!(" (+{} more)", target_paths.len() - 3)
+        } else {
+            String::new()
+        };
+        let text = if summary_mode {
+            format!(
+                "- Updated {} file(s): {}{}\n- Diff delta: +{} / -{} lines\n- Primary area: {}",
+                target_paths.len(),
+                file_preview,
+                suffix,
+                added,
+                removed,
+                scope_hint
+            )
+        } else {
+            format!(
+                "{prefix}({scope_hint}): update {file_preview}{suffix}\n\nChanged {} file(s) (+{added}/-{removed}).",
+                target_paths.len()
+            )
+        };
+        Ok(CommitMessageSuggestion {
+            text,
+            source: "local".to_owned(),
+            model: "local-diff-analyzer".to_owned(),
+            file_count: target_paths.len(),
+        })
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 3: Remotes (Fetch / Push / Pull)
+    // -------------------------------------------------------------------------
+
+    pub async fn fetch_repository(
+        &self,
+        repo_id: &str,
+        prune: bool,
+        all: bool,
+    ) -> Result<TaskSnapshot, EngineError> {
+        self.require_main_write()?;
+        let (_, axum::Json(task)) = remotes::handlers::fetch_repository(
+            axum::extract::State(self.engine.state.clone()),
+            axum::extract::Path(repo_id.to_owned()),
+            Ok(axum::Json(FetchRequest {
+                prune,
+                all,
+                background: false,
+            })),
+        )
+        .await?;
+        Ok(task)
+    }
+
+    pub async fn push_current_branch(&self, repo_id: &str) -> Result<TaskSnapshot, EngineError> {
+        self.require_main_write()?;
+        let target = self
+            .engine
+            .state
+            .repository_targets
+            .task_target(repo_id)
+            .await?;
+        let metadata = self
+            .engine
+            .state
+            .repositories
+            .refresh_metadata(repo_id)
+            .await?;
+        let preflight = push::read_push_preflight_for_target(
+            repo_id.to_owned(),
+            &target.repository_path,
+            metadata.branch.as_deref(),
+            metadata.detached,
+            None,
+            self.engine.state.branch_git.as_ref(),
+            self.engine.state.remote_git.as_ref(),
+        )
+        .await
+        .map_err(ApiError::from_push_error)?;
+        let req = PushRequest {
+            expected_local_oid: preflight.local_oid,
+            expected_remote_oid: preflight.expected_remote_oid,
+            force_with_lease: false,
+            remote_name: preflight.remote_name,
+            remote_branch: preflight.remote_branch,
+            tags: PushTags::None,
+        };
+        let (_, axum::Json(task)) = remotes::handlers::push_repository(
+            axum::extract::State(self.engine.state.clone()),
+            axum::extract::Path(repo_id.to_owned()),
+            Ok(axum::Json(req)),
+        )
+        .await?;
+        Ok(task)
+    }
+
+    pub async fn pull_current_branch(&self, repo_id: &str) -> Result<TaskSnapshot, EngineError> {
+        self.require_main_write()?;
+        let preview =
+            remotes::handlers::read_pull_preview(&self.engine.state, repo_id.to_owned()).await?;
+        let req = PullRequest {
+            expected_local_oid: preview.local_oid,
+            expected_tracking_oid: preview.tracking_oid,
+            strategy: PullStrategy::Merge,
+        };
+        let (_, axum::Json(task)) = remotes::handlers::pull_repository(
+            axum::extract::State(self.engine.state.clone()),
+            axum::extract::Path(repo_id.to_owned()),
+            Ok(axum::Json(req)),
+        )
+        .await?;
+        Ok(task)
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 3: Branches, Worktrees, Tags, Reflog, Submodules, Compare & Commit Workflows
+    // -------------------------------------------------------------------------
+
+    pub async fn switch_branch(
+        &self,
+        repo_id: &str,
+        name: &str,
+        remote: bool,
+        commit: bool,
+    ) -> Result<TaskSnapshot, EngineError> {
+        self.require_main_write()?;
+        let (_, axum::Json(task)) = branches::handlers::switch_repository_branch(
+            axum::extract::State(self.engine.state.clone()),
+            axum::extract::Path(repo_id.to_owned()),
+            Ok(axum::Json(SwitchBranchRequest {
+                name: name.to_owned(),
+                remote,
+                commit,
+            })),
+        )
+        .await?;
+        Ok(task)
+    }
+
+    pub async fn create_branch(
+        &self,
+        repo_id: &str,
+        name: &str,
+        checkout: bool,
+        start_point: Option<String>,
+    ) -> Result<TaskSnapshot, EngineError> {
+        self.require_main_write()?;
+        let (_, axum::Json(task)) = branches::handlers::create_repository_branch(
+            axum::extract::State(self.engine.state.clone()),
+            axum::extract::Path(repo_id.to_owned()),
+            Ok(axum::Json(CreateBranchRequest {
+                name: name.to_owned(),
+                checkout,
+                worktree_path: None,
+                start_point,
+                copy_files: Vec::new(),
+            })),
+        )
+        .await?;
+        Ok(task)
+    }
+
+    pub async fn delete_branch(
+        &self,
+        repo_id: &str,
+        name: &str,
+        allow_unmerged: bool,
+    ) -> Result<TaskSnapshot, EngineError> {
+        self.require_main_write()?;
+        let (_, axum::Json(task)) = branches::handlers::delete_repository_branch(
+            axum::extract::State(self.engine.state.clone()),
+            axum::extract::Path(repo_id.to_owned()),
+            Ok(axum::Json(DeleteBranchRequest {
+                name: name.to_owned(),
+                allow_unmerged,
+            })),
+        )
+        .await?;
+        Ok(task)
+    }
+
+    pub async fn set_branch_favorite(
+        &self,
+        repo_id: &str,
+        full_name: &str,
+        favorite: bool,
+    ) -> Result<(), EngineError> {
+        self.require_main_write()?;
+        let _ = branches::handlers::set_branch_favorite(
+            axum::extract::State(self.engine.state.clone()),
+            axum::extract::Path(repo_id.to_owned()),
+            Ok(axum::Json(BranchFavoriteRequest {
+                full_name: full_name.to_owned(),
+                favorite,
+            })),
+        )
+        .await?;
+        Ok(())
+    }
+
+    pub async fn list_worktrees(&self, repo_id: &str) -> Result<Vec<WorktreeInfo>, EngineError> {
+        self.require_repo_read(repo_id)?;
+        let axum::Json(snapshot) = branches::handlers::repository_worktrees(
+            axum::extract::State(self.engine.state.clone()),
+            axum::extract::Path(repo_id.to_owned()),
+        )
+        .await?;
+        Ok(snapshot.worktrees)
+    }
+
+    pub async fn add_worktree(
+        &self,
+        repo_id: &str,
+        branch: &str,
+        path: &str,
+        from_remote: bool,
+    ) -> Result<TaskSnapshot, EngineError> {
+        self.require_main_write()?;
+        let (_, axum::Json(task)) = branches::handlers::add_repository_worktree(
+            axum::extract::State(self.engine.state.clone()),
+            axum::extract::Path(repo_id.to_owned()),
+            Ok(axum::Json(AddWorktreeRequest {
+                branch: branch.to_owned(),
+                path: path.to_owned(),
+                from_remote,
+                copy_files: Vec::new(),
+            })),
+        )
+        .await?;
+        Ok(task)
+    }
+
+    pub async fn remove_worktree(
+        &self,
+        repo_id: &str,
+        path: &str,
+        force: bool,
+    ) -> Result<TaskSnapshot, EngineError> {
+        self.require_main_write()?;
+        let (_, axum::Json(task)) = branches::handlers::remove_repository_worktree(
+            axum::extract::State(self.engine.state.clone()),
+            axum::extract::Path(repo_id.to_owned()),
+            Ok(axum::Json(RemoveWorktreeRequest {
+                path: path.to_owned(),
+                force,
+                delete_branch: false,
+                allow_unmerged: false,
+            })),
+        )
+        .await?;
+        Ok(task)
+    }
+
+    pub async fn list_tags(
+        &self,
+        repo_id: &str,
+        filter: Option<&str>,
+        offset: usize,
+        limit: usize,
+    ) -> Result<TagPage, EngineError> {
+        self.require_repo_read(repo_id)?;
+        let target = self
+            .engine
+            .state
+            .repository_targets
+            .task_target(repo_id)
+            .await?;
+        Ok(tag_listing::list(
+            repo_id.to_owned(),
+            &target.repository_path,
+            offset,
+            limit.clamp(1, 500),
+            filter,
+            None,
+        )
+        .await
+        .map_err(ApiError::from_tag_error)?)
+    }
+
+    pub async fn create_tag(
+        &self,
+        repo_id: &str,
+        oid: &str,
+        name: &str,
+        message: &str,
+    ) -> Result<CreatedTag, EngineError> {
+        self.require_main_write()?;
+        let target = self
+            .engine
+            .state
+            .repository_targets
+            .task_target(repo_id)
+            .await?;
+        Ok(tag_service::create(
+            repo_id.to_owned(),
+            &target.repository_path,
+            CreateTagRequest {
+                name: name.to_owned(),
+                oid: oid.to_owned(),
+                message: message.to_owned(),
+            },
+            self.engine.state.tag_git.as_ref(),
+        )
+        .await
+        .map_err(ApiError::from_tag_error)?)
+    }
+
+    pub async fn delete_tag(
+        &self,
+        repo_id: &str,
+        name: &str,
+        expected_target_oid: &str,
+    ) -> Result<(), EngineError> {
+        self.require_main_write()?;
+        let target = self
+            .engine
+            .state
+            .repository_targets
+            .task_target(repo_id)
+            .await?;
+        tag_management::delete_local(&target.repository_path, name, expected_target_oid)
+            .await
+            .map_err(ApiError::from_tag_error)?;
+        Ok(())
+    }
+
+    pub async fn read_reflog(
+        &self,
+        repo_id: &str,
+        reference: &str,
+        offset: usize,
+        limit: usize,
+    ) -> Result<ReflogPage, EngineError> {
+        self.require_repo_read(repo_id)?;
+        let target = self
+            .engine
+            .state
+            .repository_targets
+            .task_target(repo_id)
+            .await?;
+        let capped = limit.clamp(1, 500);
+        let ref_name = if reference.trim().is_empty() {
+            "HEAD".to_owned()
+        } else {
+            reference.trim().to_owned()
+        };
+        let (entries, more) =
+            reflog::service::read_page(&target.repository_path, &ref_name, offset, capped)
+                .await
+                .map_err(|e| EngineError::Api {
+                    status: 400,
+                    message: format!("Could not read reflog: {e:?}"),
+                })?;
+        let backups = if offset == 0 {
+            reflog::service::read_backups(&target.repository_path)
+                .await
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        Ok(ReflogPage {
+            repo_id: repo_id.to_owned(),
+            r#ref: ref_name,
+            offset,
+            limit: capped,
+            entries,
+            next_offset: more.then_some(offset + capped),
+            backups,
+        })
+    }
+
+    pub async fn list_submodules(&self, repo_id: &str) -> Result<Vec<SubmoduleEntry>, EngineError> {
+        self.require_repo_read(repo_id)?;
+        let axum::Json(list) = submodules::handlers::list_repository_submodules(
+            axum::extract::State(self.engine.state.clone()),
+            axum::extract::Path(repo_id.to_owned()),
+        )
+        .await?;
+        Ok(list.items)
+    }
+
+    pub async fn update_submodules(
+        &self,
+        repo_id: &str,
+        paths: Vec<String>,
+        init: bool,
+    ) -> Result<TaskSnapshot, EngineError> {
+        self.require_main_write()?;
+        let (_, axum::Json(task)) = submodules::handlers::update_repository_submodules(
+            axum::extract::State(self.engine.state.clone()),
+            axum::extract::Path(repo_id.to_owned()),
+            Ok(axum::Json(SubmoduleUpdateRequest { paths, init })),
+        )
+        .await?;
+        Ok(task)
+    }
+
+    pub async fn compare_revisions(
+        &self,
+        repo_id: &str,
+        base: &str,
+        head: Option<String>,
+        two_dot: bool,
+        offset: usize,
+        limit: usize,
+    ) -> Result<CompareResult, EngineError> {
+        self.require_repo_read(repo_id)?;
+        let target = self
+            .engine
+            .state
+            .repository_targets
+            .task_target(repo_id)
+            .await?;
+        let query = CompareQuery {
+            base: base.to_owned(),
+            head,
+            mode: if two_dot {
+                CompareMode::TwoDot
+            } else {
+                CompareMode::ThreeDot
+            },
+            offset,
+            limit: Some(limit.clamp(1, 500)),
+        };
+        compare::service::compare(
+            repo_id.to_owned(),
+            &target.repository_path,
+            query,
+            limit.clamp(1, 500),
+        )
+        .await
+        .map_err(|e| EngineError::Api {
+            status: 400,
+            message: format!("Compare failed: {e:?}"),
+        })
+    }
+
+    /// Start a merge, cherry-pick, or revert workflow on a commit OID.
+    pub async fn start_commit_workflow(
+        &self,
+        repo_id: &str,
+        action: &str,
+        target_oid: &str,
+        mainline: Option<u32>,
+    ) -> Result<TaskSnapshot, EngineError> {
+        self.require_main_write()?;
+        let action_dto = match action {
+            "merge" => WorkflowActionDto::Merge,
+            "cherryPick" => WorkflowActionDto::CherryPick,
+            "revert" => WorkflowActionDto::Revert,
+            other => {
+                return Err(EngineError::Api {
+                    status: 400,
+                    message: format!("Unsupported workflow action: {other}"),
+                })
+            }
+        };
+        let repo = self
+            .engine
+            .state
+            .repositories
+            .refresh_metadata(repo_id)
+            .await?;
+        let head_oid = repo.head.ok_or_else(|| EngineError::Api {
+            status: 409,
+            message: "HEAD is unborn; cannot run commit workflow.".to_owned(),
+        })?;
+        let req = WorkflowRequest {
+            action: action_dto,
+            target_oid: target_oid.to_owned(),
+            expected_head_oid: head_oid,
+            expected_head_identity: None,
+            no_fast_forward: false,
+            mainline,
+        };
+        let (_, axum::Json(task)) = workflows::handlers::start_repository_workflow(
+            axum::extract::State(self.engine.state.clone()),
+            axum::extract::Path(repo_id.to_owned()),
+            Ok(axum::Json(req)),
+        )
+        .await?;
+        Ok(task)
+    }
+
+    /// Perform a Git reset (`soft | mixed | hard`) to `target_oid` with automatic backup preflight.
+    pub async fn start_reset(
+        &self,
+        repo_id: &str,
+        target_oid: &str,
+        mode: &str,
+    ) -> Result<TaskSnapshot, EngineError> {
+        self.require_main_write()?;
+        let reset_mode = match mode {
+            "soft" => ResetMode::Soft,
+            "mixed" => ResetMode::Mixed,
+            "hard" => ResetMode::Hard,
+            other => {
+                return Err(EngineError::Api {
+                    status: 400,
+                    message: format!("Unsupported reset mode: {other}"),
+                })
+            }
+        };
+        let target = self
+            .engine
+            .state
+            .repository_targets
+            .task_target(repo_id)
+            .await?;
+        let preview = workflow_reset::read_preview(
+            &self.engine.state.git_commands,
+            repo_id.to_owned(),
+            &target.repository_path,
+            target_oid,
+            reset_mode,
+        )
+        .await
+        .map_err(ApiError::from_workflow_error)?;
+        let req = ResetRequest {
+            expected_head_oid: preview.expected_head_oid,
+            target_oid: preview.target_oid,
+            mode: reset_mode,
+            preview_revision: preview.preview_revision,
+            confirm_reset: true,
+        };
+        let (_, axum::Json(task)) = workflows::handlers::start_repository_reset(
+            axum::extract::State(self.engine.state.clone()),
+            axum::extract::Path(repo_id.to_owned()),
+            Ok(axum::Json(req)),
+        )
+        .await?;
+        Ok(task)
+    }
 }
 
 #[cfg(test)]
@@ -803,6 +2030,97 @@ mod tests {
             .unwrap()
             .expect("repository should exist");
         assert!(fav.is_favorite);
+
+        // Phase 3 in-process operations & DiffReadOnly capability enforcement.
+        let init_oid = history.commits[0].oid.clone();
+        let commit_diff = diff_win
+            .read_commit_file_diff(
+                &first.repository.repo_id,
+                &init_oid,
+                "README.md",
+                DiffContext::Hunks,
+            )
+            .await
+            .unwrap();
+        assert_eq!(commit_diff.path, "README.md");
+
+        let patch = diff_win
+            .read_commit_patch(&first.repository.repo_id, &init_oid, None)
+            .await
+            .unwrap();
+        assert!(patch.content.contains("README.md"));
+        assert!(patch.suggested_filename.ends_with(".patch"));
+
+        let blame = diff_win
+            .read_file_blame(&first.repository.repo_id, "README.md", None)
+            .await
+            .unwrap();
+        assert_eq!(blame.lines.len(), 1);
+
+        let suggestion = main
+            .generate_commit_message(&first.repository.repo_id, vec!["README.md".into()], false)
+            .await
+            .unwrap();
+        assert!(!suggestion.text.is_empty());
+
+        let tag = main
+            .create_tag(&first.repository.repo_id, &init_oid, "v0.1.0-test", "")
+            .await
+            .unwrap();
+        assert_eq!(tag.name, "v0.1.0-test");
+        let tags = diff_win
+            .list_tags(&first.repository.repo_id, None, 0, 20)
+            .await
+            .unwrap();
+        assert!(tags.tags.iter().any(|t| t.name == "v0.1.0-test"));
+
+        let reflog = diff_win
+            .read_reflog(&first.repository.repo_id, "HEAD", 0, 20)
+            .await
+            .unwrap();
+        assert!(!reflog.entries.is_empty());
+
+        let cmp = diff_win
+            .compare_revisions(&first.repository.repo_id, &init_oid, None, false, 0, 50)
+            .await
+            .unwrap();
+        assert!(cmp.files.items.iter().any(|f| f.path == "README.md"));
+
+        let preview = main
+            .preview_ignore_rule(
+                &first.repository.repo_id,
+                "secret.log",
+                IgnoreMode::Extension,
+                IgnoreTarget::Exclude,
+            )
+            .await
+            .unwrap();
+        assert_eq!(preview.line, "*.log");
+
+        // DiffReadOnly must strictly reject write operations.
+        assert!(matches!(
+            diff_win
+                .add_ignore_rule(
+                    &first.repository.repo_id,
+                    "secret.log",
+                    IgnoreMode::File,
+                    IgnoreTarget::Exclude,
+                )
+                .await,
+            Err(EngineError::PermissionDenied(_))
+        ));
+        assert!(matches!(
+            diff_win
+                .discard_file_changes(&first.repository.repo_id, "README.md")
+                .await,
+            Err(EngineError::PermissionDenied(_))
+        ));
+        assert!(matches!(
+            diff_win
+                .create_tag(&first.repository.repo_id, &init_oid, "v-denied", "")
+                .await,
+            Err(EngineError::PermissionDenied(_))
+        ));
 
         // ConflictSession capability isolation: blocks other repos, other tasks, and main writes.
         let conflict_win = engine.scoped(WindowCapability::ConflictSession {

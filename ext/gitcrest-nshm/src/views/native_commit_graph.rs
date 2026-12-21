@@ -193,6 +193,9 @@ impl NativeComponent for NativeCommitGraph {
                     let oid_click = node.oid.clone();
                     let subject_click = node.subject.clone();
                     let ctx_click = context.clone();
+                    let oid_ctx = node.oid.clone();
+                    let subject_ctx = node.subject.clone();
+                    let ctx_right = context.clone();
 
                     let mut row_div = div()
                         .id(("graph-row", row))
@@ -209,6 +212,12 @@ impl NativeComponent for NativeCommitGraph {
                             ctx_click.emit(
                                 "selectCommit",
                                 json!({ "oid": oid_click, "row": row, "subject": subject_click }),
+                            );
+                        })
+                        .on_mouse_down(MouseButton::Right, move |_, _, _| {
+                            ctx_right.emit(
+                                "contextCommit",
+                                json!({ "oid": oid_ctx, "row": row, "subject": subject_ctx }),
                             );
                         })
                         .child(lane_canvas);

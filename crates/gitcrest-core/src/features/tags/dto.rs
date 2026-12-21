@@ -72,7 +72,7 @@ pub(super) struct DeleteRemoteTagBody {
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct TagEntry {
+pub struct TagEntry {
     pub name: String,
     /// The commit the tag points at.
     pub target_oid: String,
@@ -84,7 +84,7 @@ pub(super) struct TagEntry {
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct TagPage {
+pub struct TagPage {
     pub repo_id: String,
     pub offset: usize,
     pub limit: usize,
@@ -94,7 +94,7 @@ pub(super) struct TagPage {
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct CreatedTag {
+pub struct CreatedTag {
     pub repo_id: String,
     pub name: String,
     pub full_name: String,

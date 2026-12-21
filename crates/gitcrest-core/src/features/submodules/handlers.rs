@@ -35,7 +35,7 @@ fn api_error(error: SubmoduleError) -> ApiError {
     }
 }
 
-pub(super) async fn list_repository_submodules(
+pub(crate) async fn list_repository_submodules(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
 ) -> Result<Json<SubmoduleList>, ApiError> {
@@ -50,7 +50,7 @@ pub(super) async fn list_repository_submodules(
     Ok(Json(SubmoduleList { repo_id, items }))
 }
 
-pub(super) async fn update_repository_submodules(
+pub(crate) async fn update_repository_submodules(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
     request: Result<Json<SubmoduleUpdateRequest>, JsonRejection>,

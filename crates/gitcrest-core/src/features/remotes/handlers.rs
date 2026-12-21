@@ -22,7 +22,7 @@ use super::dto::{
 };
 use super::{pull, push};
 
-pub(super) async fn fetch_repository(
+pub(crate) async fn fetch_repository(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
     request: Result<Json<FetchRequest>, JsonRejection>,
@@ -81,7 +81,7 @@ pub(super) async fn preflight_repository_pull(
     read_pull_preview(&state, repo_id).await.map(Json)
 }
 
-async fn read_pull_preview(
+pub(crate) async fn read_pull_preview(
     state: &AppState,
     repo_id: String,
 ) -> Result<pull::PullPreflight, ApiError> {
@@ -112,7 +112,7 @@ async fn read_pull_preview(
     Ok(preview.preflight)
 }
 
-pub(super) async fn pull_repository(
+pub(crate) async fn pull_repository(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
     request: Result<Json<PullRequest>, JsonRejection>,
@@ -253,7 +253,7 @@ pub(super) async fn preflight_repository_push(
     .map_err(ApiError::from_push_error)
 }
 
-pub(super) async fn push_repository(
+pub(crate) async fn push_repository(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
     request: Result<Json<PushRequest>, JsonRejection>,

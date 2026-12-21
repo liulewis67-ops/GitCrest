@@ -44,7 +44,7 @@ pub(in crate::features::workflows) async fn preflight_repository_reset(
     .map_err(ApiError::from_workflow_error)
 }
 
-pub(in crate::features::workflows) async fn start_repository_reset(
+pub(crate) async fn start_repository_reset(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
     request: Result<Json<ResetRequest>, JsonRejection>,

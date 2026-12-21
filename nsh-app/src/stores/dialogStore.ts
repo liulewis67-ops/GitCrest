@@ -16,6 +16,15 @@ export type ActiveDialog =
   | { kind: "initRepo" }
   | { kind: "confirmRemoveRepo"; repoId: string; repoName: string }
   | { kind: "confirmSensitiveCommit"; repoId: string; paths: string[] }
+  | { kind: "ignoreRule"; repoId: string; path: string }
+  | { kind: "discardFile"; repoId: string; path: string }
+  | { kind: "quickShelve"; repoId: string; paths: string[] }
+  | { kind: "createBranch"; repoId: string; startPoint?: string }
+  | { kind: "createTag"; repoId: string; oid: string }
+  | { kind: "addWorktree"; repoId: string; branch?: string; fromRemote?: boolean }
+  | { kind: "reflog"; repoId: string }
+  | { kind: "compare"; repoId: string; base?: string; head?: string }
+  | { kind: "submodules"; repoId: string }
   | { kind: "shortcuts" }
   | null;
 

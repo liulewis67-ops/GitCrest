@@ -28,22 +28,27 @@ pub use domain::{
     workflow::WorkflowOperation,
 };
 pub use engine::{
-    CoreEngine, CoreEngineConfig, EngineError, FirstRepoSnapshot, ScopedCoreHandle,
-    WindowCapability,
+    CommitMessageSuggestion, CoreEngine, CoreEngineConfig, EngineError, FirstRepoSnapshot,
+    ImageDiffPair, ScopedCoreHandle, WindowCapability,
 };
 pub use events::envelope::EventEnvelope;
 pub use features::{
-    branches::{BranchError, BranchKind, BranchRef, BranchSnapshot},
+    branches::{dto::WorktreeInfo, BranchError, BranchKind, BranchRef, BranchSnapshot},
     commits::{
         CommitDiffSelection, CommitError, CommitFileIntent, CommitFileSource, CommitRequest,
         CommitSelection, CommitSelectionMode, SelectionCommitIntent,
     },
+    compare::dto::{CompareCommit, CompareFile, CompareList, CompareMode, CompareResult},
     history::{
-        CommitDetail, CommitFileStat, CommitPage, CommitPatch, CommitStats, CommitSummary,
-        HistoryError, HistoryFilters, RefSnapshot, RepositoryRef,
+        BlameDocument, BlameLine, CommitDetail, CommitFileStat, CommitPage, CommitPatch,
+        CommitStats, CommitSummary, HistoryError, HistoryFilters, RefSnapshot, RepositoryRef,
     },
+    ignore::dto::{IgnoreMode, IgnoreRule, IgnoreTarget},
+    reflog::dto::{BackupRef, ReflogEntry, ReflogPage},
     repositories::Repository,
     staging::{StagingAction, StagingRequest},
+    submodules::dto::{SubmoduleEntry, SubmoduleList, SubmoduleState},
+    tags::dto::{CreatedTag, TagEntry, TagPage},
     workflows::conflicts::ConflictFile,
 };
 

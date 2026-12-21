@@ -64,7 +64,7 @@ fn clean_path(path: &str) -> Result<(Vec<&str>, bool), IgnoreError> {
 }
 
 /// The gitignore line for a path.
-pub(super) fn build_line(path: &str, mode: IgnoreMode) -> Result<String, IgnoreError> {
+pub(crate) fn build_line(path: &str, mode: IgnoreMode) -> Result<String, IgnoreError> {
     let (parts, is_directory) = clean_path(path)?;
     match mode {
         IgnoreMode::File => {
@@ -136,7 +136,7 @@ async fn git_path(repository_path: &Path, relative: &str) -> Result<PathBuf, Ign
 }
 
 /// The file a rule goes into, and its display name.
-pub(super) async fn target_file(
+pub(crate) async fn target_file(
     repository_path: &Path,
     target: IgnoreTarget,
 ) -> Result<(PathBuf, &'static str), IgnoreError> {
@@ -161,7 +161,7 @@ async fn read_lines(file: &Path) -> Result<Option<String>, IgnoreError> {
     }
 }
 
-pub(super) async fn is_present(file: &Path, line: &str) -> Result<bool, IgnoreError> {
+pub(crate) async fn is_present(file: &Path, line: &str) -> Result<bool, IgnoreError> {
     Ok(read_lines(file).await?.is_some_and(|content| {
         content
             .lines()
@@ -170,7 +170,7 @@ pub(super) async fn is_present(file: &Path, line: &str) -> Result<bool, IgnoreEr
 }
 
 /// Appends the line on its own line; an existing identical line is left alone.
-pub(super) async fn append_line(file: &Path, line: &str) -> Result<(), IgnoreError> {
+pub(crate) async fn append_line(file: &Path, line: &str) -> Result<(), IgnoreError> {
     let existing = read_lines(file).await?;
     if existing.as_deref().is_some_and(|content| {
         content

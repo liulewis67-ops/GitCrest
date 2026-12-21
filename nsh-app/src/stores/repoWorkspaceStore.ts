@@ -5,10 +5,17 @@
 import { computed, signal, type Computed, type Signal } from "nsh";
 import {
   GitCrest,
+  isComparableImagePath,
+  type BlameLineDto,
   type BranchDto,
+  type CommitDetailDto,
+  type ImageDiffDto,
   type StatusSummaryDto,
   type StructureOutlineItemDto,
+  type SubmoduleDto,
+  type TagDto,
   type VirtualStatusRow,
+  type WorktreeDto,
 } from "../api/native";
 import { composeCommitMessage } from "../domain/commit-message";
 import { formatCoreError } from "../domain/i18n";
@@ -17,8 +24,9 @@ import { fullFileDiffMode } from "./settingsStore";
 import { hasBlockingWriteTask, upsertTask } from "./taskCenterStore";
 
 export type WorkspaceMode = "changes" | "history" | "conflicts";
+export type ActiveDiffScope = "workingTree" | "index";
 
-const VIEWPORT_SLICE_SIZE = 80;
+const VIEWPORT_SLICE_SIZE = 100;
 
 function emptyStatusSummary(repoId: string): StatusSummaryDto {
   return {
@@ -36,6 +44,13 @@ function emptyStatusSummary(repoId: string): StatusSummaryDto {
   };
 }
 
+export interface DiffStats {
+  rows: number;
+  added: number;
+  removed: number;
+  buildMs: number;
+}
+
 export interface RepoWorkspaceScope {
   readonly repoId: string;
   readonly mode: Signal<WorkspaceMode>;
@@ -43,16 +58,33 @@ export interface RepoWorkspaceScope {
   readonly visibleStatusRows: Signal<VirtualStatusRow[]>;
   readonly viewportOffset: Signal<number>;
   readonly selectedFilePath: Signal<string>;
+  readonly diffScope: Signal<ActiveDiffScope>;
   readonly diffSessionId: Signal<string>;
+  readonly diffStats: Signal<DiffStats>;
   readonly diffOutline: Signal<StructureOutlineItemDto[]>;
+  readonly diffScrollLine: Signal<number>;
+  readonly imageDiff: Signal<ImageDiffDto | null>;
+  readonly blameEnabled: Signal<boolean>;
+  readonly blameLines: Signal<BlameLineDto[]>;
   readonly selectedDiffLineCount: Signal<number>;
   readonly branches: Signal<BranchDto[]>;
+  readonly worktrees: Signal<WorktreeDto[]>;
+  readonly tags: Signal<TagDto[]>;
+  readonly submodules: Signal<SubmoduleDto[]>;
   readonly graphId: Signal<string>;
   readonly graphTotalCommits: Signal<number>;
+  readonly historyNextOffset: Signal<number>;
+  readonly historySearchPending: Signal<boolean>;
   readonly selectedCommitOid: Signal<string>;
   readonly selectedCommitSubject: Signal<string>;
+  readonly selectedCommitDetail: Signal<CommitDetailDto | null>;
+  readonly selectedCommitFilePath: Signal<string>;
+  readonly commitDiffSessionId: Signal<string>;
+  readonly commitImageDiff: Signal<ImageDiffDto | null>;
   readonly historyBranchFilter: Signal<string>;
   readonly historySearchQuery: Signal<string>;
+  readonly historyAuthorFilter: Signal<string>;
+  readonly historyPathFilter: Signal<string>;
   readonly commitSummary: Signal<string>;
   readonly commitDescription: Signal<string>;
   readonly amend: Signal<boolean>;
@@ -70,10 +102,32 @@ export interface RepoWorkspaceScope {
   selectAllForCommit(selected: boolean): void;
   toggleRowExpanded(rowId: string): void;
   setFilter(query: string, treeMode?: boolean): void;
-  openFileDiff(path: string): Promise<void>;
+  openFileDiff(path: string, scope?: ActiveDiffScope): Promise<void>;
+  jumpToDiffLine(line: number): void;
+  toggleBlame(): Promise<void>;
+  stageSelectedLines(unstage?: boolean): Promise<void>;
+  stagePaths(paths: string[]): Promise<void>;
+  unstagePaths(paths: string[]): Promise<void>;
+  discardFile(path: string): Promise<void>;
+  undoRecent(): Promise<void>;
   refreshBranches(): Promise<void>;
+  refreshWorktrees(): Promise<void>;
+  refreshTags(filter?: string): Promise<void>;
+  refreshSubmodules(): Promise<void>;
+  switchBranch(name: string, remote?: boolean, commit?: boolean): Promise<void>;
+  toggleBranchFavorite(fullName: string, favorite: boolean): Promise<void>;
+  deleteBranch(name: string, allowUnmerged?: boolean): Promise<void>;
   loadHistory(offset?: number, limit?: number): Promise<void>;
+  inspectCommit(oid: string): Promise<void>;
+  openCommitFileDiff(oid: string, path: string): Promise<void>;
+  exportCommitPatch(oid: string): Promise<void>;
+  runCommitWorkflow(action: "merge" | "cherryPick" | "revert", oid: string): Promise<void>;
+  runReset(oid: string, mode: "soft" | "mixed" | "hard"): Promise<void>;
+  fetchRepo(prune?: boolean): Promise<void>;
+  pullRepo(): Promise<void>;
+  pushRepo(): Promise<void>;
   submitCommit(expectedHead?: string): Promise<boolean>;
+  submitCommitAndPush(expectedHead?: string): Promise<boolean>;
   stageAll(): Promise<void>;
   unstageAll(): Promise<void>;
   dispose(): void;
@@ -94,16 +148,33 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
   );
   const viewportOffset = signal(0);
   const selectedFilePath = signal("");
+  const diffScope = signal<ActiveDiffScope>("workingTree");
   const diffSessionId = signal("");
+  const diffStats = signal<DiffStats>({ rows: 0, added: 0, removed: 0, buildMs: 0 });
   const diffOutline = signal<StructureOutlineItemDto[]>([]);
+  const diffScrollLine = signal(0);
+  const imageDiff = signal<ImageDiffDto | null>(null);
+  const blameEnabled = signal(false);
+  const blameLines = signal<BlameLineDto[]>([]);
   const selectedDiffLineCount = signal(0);
   const branches = signal<BranchDto[]>([]);
+  const worktrees = signal<WorktreeDto[]>([]);
+  const tags = signal<TagDto[]>([]);
+  const submodules = signal<SubmoduleDto[]>([]);
   const graphId = signal("");
   const graphTotalCommits = signal(0);
+  const historyNextOffset = signal(-1);
+  const historySearchPending = signal(false);
   const selectedCommitOid = signal("");
   const selectedCommitSubject = signal("");
+  const selectedCommitDetail = signal<CommitDetailDto | null>(null);
+  const selectedCommitFilePath = signal("");
+  const commitDiffSessionId = signal("");
+  const commitImageDiff = signal<ImageDiffDto | null>(null);
   const historyBranchFilter = signal("");
   const historySearchQuery = signal("");
+  const historyAuthorFilter = signal("");
+  const historyPathFilter = signal("");
   const commitSummary = signal("");
   const commitDescription = signal("");
   const amend = signal(false);
@@ -131,7 +202,8 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
   }
 
   function setViewportOffset(offset: number) {
-    const clamped = Math.max(0, Math.floor(offset));
+    const maxOffset = Math.max(0, statusSummary().visibleRows - 1);
+    const clamped = Math.min(maxOffset, Math.max(0, Math.floor(offset)));
     if (clamped === viewportOffset()) return;
     viewportOffset.set(clamped);
     syncViewport();
@@ -180,14 +252,146 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     syncViewport();
   }
 
-  async function openFileDiff(path: string) {
-    if (!repoId || !path) return;
-    selectedFilePath.set(path);
+  async function loadBlameForCurrentFile() {
+    const path = selectedFilePath();
+    if (!repoId || !path || !blameEnabled()) {
+      blameLines.set([]);
+      return;
+    }
     try {
-      const nextState = await GitCrest.openRepoFileDiff(repoId, path, fullFileDiffMode());
-      diffSessionId.set(nextState.activeDiffSession);
-      diffOutline.set(GitCrest.readDiffOutline(nextState.activeDiffSession));
+      blameLines.set(await GitCrest.readFileBlame(repoId, path, "", false));
+    } catch {
+      blameLines.set([]);
+    }
+  }
+
+  async function openFileDiff(path: string, scopeOverride?: ActiveDiffScope) {
+    if (!repoId || !path) return;
+    const targetScope = scopeOverride ?? diffScope();
+    diffScope.set(targetScope);
+    selectedFilePath.set(path);
+    diffScrollLine.set(0);
+    selectedDiffLineCount.set(0);
+
+    if (isComparableImagePath(path)) {
+      try {
+        const img = await GitCrest.readImageDiff(repoId, path, targetScope, "", false);
+        imageDiff.set(img);
+        diffSessionId.set("");
+        diffOutline.set([]);
+        diffStats.set({ rows: 0, added: 0, removed: 0, buildMs: 0 });
+      } catch (err) {
+        imageDiff.set(null);
+        pushNotice("error", formatCoreError(err));
+      }
+      return;
+    }
+
+    imageDiff.set(null);
+    try {
+      const res = await GitCrest.openScopedFileDiff(
+        repoId,
+        path,
+        targetScope,
+        fullFileDiffMode(),
+        false,
+      );
+      diffSessionId.set(res.sessionId);
+      diffStats.set({
+        rows: res.rows,
+        added: res.addedCount,
+        removed: res.removedCount,
+        buildMs: res.buildMs,
+      });
+      diffOutline.set(GitCrest.readDiffOutline(res.sessionId));
+      if (blameEnabled()) {
+        void loadBlameForCurrentFile();
+      }
+    } catch (err) {
+      pushNotice("error", formatCoreError(err));
+    }
+  }
+
+  function jumpToDiffLine(line: number) {
+    // Reset to 0 first if jumping to the same line twice so NativeDiffView re-centers.
+    if (diffScrollLine() === line) {
+      diffScrollLine.set(0);
+    }
+    diffScrollLine.set(line);
+  }
+
+  async function toggleBlame() {
+    const next = !blameEnabled();
+    blameEnabled.set(next);
+    if (next) {
+      await loadBlameForCurrentFile();
+    } else {
+      blameLines.set([]);
+    }
+  }
+
+  async function stageSelectedLines(unstage = false) {
+    const sid = diffSessionId();
+    if (!repoId || !sid) return;
+    try {
+      const task = await GitCrest.stageSelectedDiffLines(repoId, sid, diffScope(), unstage);
+      upsertTask(task);
       selectedDiffLineCount.set(0);
+      pushNotice("success", unstage ? "Unstaged selected lines" : "Staged selected lines");
+      await refreshStatus(true);
+      if (selectedFilePath()) {
+        await openFileDiff(selectedFilePath(), diffScope());
+      }
+    } catch (err) {
+      pushNotice("error", formatCoreError(err));
+    }
+  }
+
+  async function stagePaths(paths: string[]) {
+    if (!repoId || paths.length === 0) return;
+    try {
+      const task = await GitCrest.runStaging(
+        repoId,
+        paths.length === 1 ? "stageFile" : "stagePaths",
+        paths,
+      );
+      upsertTask(task);
+    } catch (err) {
+      pushNotice("error", formatCoreError(err));
+    }
+  }
+
+  async function unstagePaths(paths: string[]) {
+    if (!repoId || paths.length === 0) return;
+    try {
+      const task = await GitCrest.runStaging(
+        repoId,
+        paths.length === 1 ? "unstageFile" : "unstagePaths",
+        paths,
+      );
+      upsertTask(task);
+    } catch (err) {
+      pushNotice("error", formatCoreError(err));
+    }
+  }
+
+  async function discardFile(path: string) {
+    if (!repoId || !path) return;
+    try {
+      const task = await GitCrest.discardFileChanges(repoId, path);
+      upsertTask(task);
+      pushNotice("info", `Discarded changes in ${path}`);
+    } catch (err) {
+      pushNotice("error", formatCoreError(err));
+    }
+  }
+
+  async function undoRecent() {
+    if (!repoId) return;
+    try {
+      const task = await GitCrest.undoRecentOperation(repoId);
+      upsertTask(task);
+      pushNotice("info", "Undid recent staging/discard operation");
     } catch (err) {
       pushNotice("error", formatCoreError(err));
     }
@@ -202,18 +406,190 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     }
   }
 
-  async function loadHistory(offset = 0, limit = 200) {
+  async function refreshWorktrees() {
     if (!repoId) return;
     try {
-      const meta = await GitCrest.loadHistory(
+      worktrees.set(await GitCrest.listWorktrees(repoId));
+    } catch {
+      // Non-fatal if git worktree listing unavailable
+    }
+  }
+
+  async function refreshTags(filter = "") {
+    if (!repoId) return;
+    try {
+      tags.set(await GitCrest.listTags(repoId, filter));
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  async function refreshSubmodules() {
+    if (!repoId) return;
+    try {
+      submodules.set(await GitCrest.listSubmodules(repoId));
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  async function switchBranch(name: string, remote = false, commit = false) {
+    if (!repoId || !name) return;
+    try {
+      const task = await GitCrest.switchBranch(repoId, name, remote, commit);
+      upsertTask(task);
+      pushNotice("info", `Switching to ${name}...`);
+    } catch (err) {
+      pushNotice("error", formatCoreError(err));
+    }
+  }
+
+  async function toggleBranchFavorite(fullName: string, favorite: boolean) {
+    if (!repoId) return;
+    try {
+      await GitCrest.setBranchFavorite(repoId, fullName, favorite);
+      await refreshBranches();
+    } catch (err) {
+      pushNotice("error", formatCoreError(err));
+    }
+  }
+
+  async function deleteBranch(name: string, allowUnmerged = false) {
+    if (!repoId || !name) return;
+    try {
+      const task = await GitCrest.deleteBranch(repoId, name, allowUnmerged);
+      upsertTask(task);
+      pushNotice("info", `Deleting branch ${name}...`);
+    } catch (err) {
+      pushNotice("error", formatCoreError(err));
+    }
+  }
+
+  async function loadHistory(offset = 0, limit = 250) {
+    if (!repoId) return;
+    try {
+      const meta = await GitCrest.loadHistoryFiltered(
         repoId,
         offset,
         limit,
         historyBranchFilter(),
         historySearchQuery(),
+        historyAuthorFilter(),
+        historyPathFilter(),
       );
       graphId.set(meta.graphId);
       graphTotalCommits.set(meta.totalLoaded);
+      historyNextOffset.set(meta.nextOffset);
+      historySearchPending.set(meta.searchPending);
+    } catch (err) {
+      pushNotice("error", formatCoreError(err));
+    }
+  }
+
+  async function inspectCommit(oid: string) {
+    if (!repoId || !oid) return;
+    selectedCommitOid.set(oid);
+    selectedCommitFilePath.set("");
+    commitDiffSessionId.set("");
+    commitImageDiff.set(null);
+    try {
+      const detail = await GitCrest.readCommitDetail(repoId, oid, false);
+      selectedCommitDetail.set(detail);
+      selectedCommitSubject.set(detail.message.split("\n")[0] ?? "");
+      if (detail.files.length > 0) {
+        await openCommitFileDiff(oid, detail.files[0].path);
+      }
+    } catch (err) {
+      pushNotice("error", formatCoreError(err));
+    }
+  }
+
+  async function openCommitFileDiff(oid: string, path: string) {
+    if (!repoId || !oid || !path) return;
+    selectedCommitFilePath.set(path);
+    if (isComparableImagePath(path)) {
+      try {
+        const img = await GitCrest.readImageDiff(repoId, path, "commit", oid, false);
+        commitImageDiff.set(img);
+        commitDiffSessionId.set("");
+      } catch (err) {
+        commitImageDiff.set(null);
+        pushNotice("error", formatCoreError(err));
+      }
+      return;
+    }
+    commitImageDiff.set(null);
+    try {
+      const res = await GitCrest.openCommitFileDiff(repoId, oid, path, fullFileDiffMode(), false);
+      commitDiffSessionId.set(res.sessionId);
+    } catch (err) {
+      pushNotice("error", formatCoreError(err));
+    }
+  }
+
+  async function exportCommitPatch(oid: string) {
+    if (!repoId || !oid) return;
+    try {
+      const patch = await GitCrest.readCommitPatch(repoId, oid);
+      const savedPath = await GitCrest.saveTextFile(patch.suggestedFilename, patch.content);
+      if (savedPath) {
+        pushNotice("success", `Patch saved`, savedPath);
+      }
+    } catch (err) {
+      pushNotice("error", formatCoreError(err));
+    }
+  }
+
+  async function runCommitWorkflow(action: "merge" | "cherryPick" | "revert", oid: string) {
+    if (!repoId || !oid) return;
+    try {
+      const task = await GitCrest.startCommitWorkflow(repoId, action, oid, 0);
+      upsertTask(task);
+      pushNotice("info", `Started ${action} on ${oid.slice(0, 7)}`);
+    } catch (err) {
+      pushNotice("error", formatCoreError(err));
+    }
+  }
+
+  async function runReset(oid: string, resetMode: "soft" | "mixed" | "hard") {
+    if (!repoId || !oid) return;
+    try {
+      const task = await GitCrest.startReset(repoId, oid, resetMode);
+      upsertTask(task);
+      pushNotice("warning", `Reset (${resetMode}) to ${oid.slice(0, 7)} queued`);
+    } catch (err) {
+      pushNotice("error", formatCoreError(err));
+    }
+  }
+
+  async function fetchRepo(prune = false) {
+    if (!repoId) return;
+    try {
+      const task = await GitCrest.fetchRepo(repoId, prune, true);
+      upsertTask(task);
+      pushNotice("info", "Fetching remotes...");
+    } catch (err) {
+      pushNotice("error", formatCoreError(err));
+    }
+  }
+
+  async function pullRepo() {
+    if (!repoId) return;
+    try {
+      const task = await GitCrest.pullRepo(repoId);
+      upsertTask(task);
+      pushNotice("info", "Pulling current branch...");
+    } catch (err) {
+      pushNotice("error", formatCoreError(err));
+    }
+  }
+
+  async function pushRepo() {
+    if (!repoId) return;
+    try {
+      const task = await GitCrest.pushRepo(repoId);
+      upsertTask(task);
+      pushNotice("info", "Pushing current branch...");
     } catch (err) {
       pushNotice("error", formatCoreError(err));
     }
@@ -248,6 +624,13 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     }
   }
 
+  async function submitCommitAndPush(expectedHead = ""): Promise<boolean> {
+    const ok = await submitCommit(expectedHead);
+    if (!ok) return false;
+    await pushRepo();
+    return true;
+  }
+
   async function stageAll() {
     if (!repoId) return;
     try {
@@ -278,7 +661,9 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
         if (ev.eventType === "log.refsChanged" || ev.eventType === "repository.updated") {
           void refreshBranches();
           if (mode() === "history") {
-            void loadHistory(0, 200);
+            void loadHistory(0, 250);
+            void refreshTags();
+            void refreshWorktrees();
           }
         }
       })
@@ -291,16 +676,33 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     visibleStatusRows,
     viewportOffset,
     selectedFilePath,
+    diffScope,
     diffSessionId,
+    diffStats,
     diffOutline,
+    diffScrollLine,
+    imageDiff,
+    blameEnabled,
+    blameLines,
     selectedDiffLineCount,
     branches,
+    worktrees,
+    tags,
+    submodules,
     graphId,
     graphTotalCommits,
+    historyNextOffset,
+    historySearchPending,
     selectedCommitOid,
     selectedCommitSubject,
+    selectedCommitDetail,
+    selectedCommitFilePath,
+    commitDiffSessionId,
+    commitImageDiff,
     historyBranchFilter,
     historySearchQuery,
+    historyAuthorFilter,
+    historyPathFilter,
     commitSummary,
     commitDescription,
     amend,
@@ -318,9 +720,31 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     toggleRowExpanded,
     setFilter,
     openFileDiff,
+    jumpToDiffLine,
+    toggleBlame,
+    stageSelectedLines,
+    stagePaths,
+    unstagePaths,
+    discardFile,
+    undoRecent,
     refreshBranches,
+    refreshWorktrees,
+    refreshTags,
+    refreshSubmodules,
+    switchBranch,
+    toggleBranchFavorite,
+    deleteBranch,
     loadHistory,
+    inspectCommit,
+    openCommitFileDiff,
+    exportCommitPatch,
+    runCommitWorkflow,
+    runReset,
+    fetchRepo,
+    pullRepo,
+    pushRepo,
     submitCommit,
+    submitCommitAndPush,
     stageAll,
     unstageAll,
     dispose() {

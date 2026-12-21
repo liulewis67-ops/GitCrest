@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 /// Where a submodule stands compared with the commit the superproject records for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) enum SubmoduleState {
+pub enum SubmoduleState {
     /// Never initialized or cloned here: there is no checkout to open.
     Uninitialized,
     /// Checked out at the recorded commit.
@@ -16,7 +16,7 @@ pub(super) enum SubmoduleState {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct SubmoduleEntry {
+pub struct SubmoduleEntry {
     pub name: String,
     /// Repository-relative path of the checkout.
     pub path: String,
@@ -32,14 +32,14 @@ pub(super) struct SubmoduleEntry {
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct SubmoduleList {
+pub struct SubmoduleList {
     pub repo_id: String,
     pub items: Vec<SubmoduleEntry>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct SubmoduleUpdateRequest {
+pub(crate) struct SubmoduleUpdateRequest {
     /// Submodule paths from the list; empty updates all of them.
     #[serde(default)]
     pub paths: Vec<String>,

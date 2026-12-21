@@ -85,7 +85,7 @@ pub(super) fn parse_entry(index: usize, line: &str) -> Option<ReflogEntry> {
 }
 
 /// One page of a reference's reflog, plus whether more follows.
-pub(super) async fn read_page(
+pub(crate) async fn read_page(
     repository_path: &Path,
     reference: &str,
     offset: usize,
@@ -145,7 +145,7 @@ fn parse_backup(line: &str) -> Option<BackupRef> {
 }
 
 /// The refs GitCrest saved before rebases and resets, newest first.
-pub(super) async fn read_backups(repository_path: &Path) -> Result<Vec<BackupRef>, ReflogError> {
+pub(crate) async fn read_backups(repository_path: &Path) -> Result<Vec<BackupRef>, ReflogError> {
     let arguments = vec![
         "for-each-ref".to_owned(),
         "--sort=-creatordate".to_owned(),

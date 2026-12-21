@@ -1,6 +1,7 @@
 // 6. Settings Store — theme, locale, diff viewer preferences, and customizable shortcuts.
 
 import { signal } from "nsh";
+import { GitCrest } from "../api/native";
 import {
   defaultShortcutPreferences,
   shortcutConflict,
@@ -20,10 +21,15 @@ export const shortcutPreferences = signal<ShortcutPreferences>({ ...defaultShort
 
 export function setThemeMode(mode: ThemeMode) {
   themeMode.set(mode);
+  try {
+    GitCrest.setNativeTheme(mode === "dark");
+  } catch {
+    // Ignore if called before host command channel is ready
+  }
 }
 
 export function cycleThemeMode() {
-  themeMode.set(themeMode() === "dark" ? "light" : "dark");
+  setThemeMode(themeMode() === "dark" ? "light" : "dark");
 }
 
 export function toggleDiffLayout() {

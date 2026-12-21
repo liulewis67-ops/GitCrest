@@ -189,7 +189,7 @@ async fn changed_files(
     })
 }
 
-pub(super) async fn compare(
+pub(crate) async fn compare(
     repo_id: String,
     repository_path: &Path,
     query: CompareQuery,

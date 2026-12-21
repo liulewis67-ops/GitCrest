@@ -11,8 +11,8 @@ pub(crate) mod restoration;
 pub(crate) mod saving;
 mod service;
 
-mod dto;
-mod handlers;
+pub(crate) mod dto;
+pub(crate) mod handlers;
 pub(crate) mod routes;
 
 pub(crate) use service::*;

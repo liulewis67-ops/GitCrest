@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 /// Which pattern to write for a path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) enum IgnoreMode {
+pub enum IgnoreMode {
     /// Exactly this file or folder.
     File,
     /// Every file with this extension, anywhere.
@@ -15,7 +15,7 @@ pub(crate) enum IgnoreMode {
 /// Where the rule is written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) enum IgnoreTarget {
+pub enum IgnoreTarget {
     /// The `.gitignore` at the repository root, shared with the team.
     Gitignore,
     /// `.git/info/exclude`, private to this clone.
@@ -40,7 +40,7 @@ pub(super) struct IgnorePreviewQuery {
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct IgnoreRule {
+pub struct IgnoreRule {
     pub repo_id: String,
     /// The line that is, or would be, added.
     pub line: String,

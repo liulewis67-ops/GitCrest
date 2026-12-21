@@ -492,7 +492,7 @@ async fn shelf_apply_revision<R: RepositoryPathPort, G: StatusReadPort>(
     Ok(format!("sha256:{:x}", digest.finalize()))
 }
 
-pub(super) async fn create_repository_shelf(
+pub(crate) async fn create_repository_shelf(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
     request: Result<Json<ShelfCreateRequest>, JsonRejection>,

@@ -1,9 +1,9 @@
-mod dto;
+pub(crate) mod dto;
 mod handlers;
-mod listing;
-mod management;
+pub(crate) mod listing;
+pub(crate) mod management;
 mod remote_handlers;
 pub(crate) mod routes;
-mod service;
+pub(crate) mod service;
 
 pub(crate) use service::TagError;

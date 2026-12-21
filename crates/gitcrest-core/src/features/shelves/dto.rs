@@ -4,7 +4,7 @@ use crate::domain::shelf::ShelfSnapshot;
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) enum ShelfDiffScope {
+pub(crate) enum ShelfDiffScope {
     WorkingTree,
     Index,
     Commit,
@@ -60,22 +60,22 @@ impl From<ShelfSnapshot> for ShelfSnapshotDto {
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct ShelfSelectionRequest {
-    pub(super) path: String,
-    pub(super) scope: ShelfDiffScope,
-    pub(super) revision: String,
+pub(crate) struct ShelfSelectionRequest {
+    pub(crate) path: String,
+    pub(crate) scope: ShelfDiffScope,
+    pub(crate) revision: String,
     #[serde(default)]
-    pub(super) selections: Vec<ShelfDiffSelection>,
+    pub(crate) selections: Vec<ShelfDiffSelection>,
 }
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct ShelfDiffSelection {
-    pub(super) hunk_index: usize,
+pub(crate) struct ShelfDiffSelection {
+    pub(crate) hunk_index: usize,
     #[serde(default)]
-    pub(super) row_index: Option<usize>,
+    pub(crate) row_index: Option<usize>,
     #[serde(default)]
-    pub(super) side: Option<crate::domain::diff::DiffRowSide>,
+    pub(crate) side: Option<crate::domain::diff::DiffRowSide>,
 }
 
 impl From<ShelfDiffSelection> for crate::domain::diff::DiffSelection {
@@ -90,11 +90,11 @@ impl From<ShelfDiffSelection> for crate::domain::diff::DiffSelection {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct ShelfCreateRequest {
-    pub(super) name: String,
-    pub(super) description: String,
-    pub(super) expected_head_oid: Option<String>,
-    pub(super) items: Vec<ShelfSelectionRequest>,
+pub(crate) struct ShelfCreateRequest {
+    pub(crate) name: String,
+    pub(crate) description: String,
+    pub(crate) expected_head_oid: Option<String>,
+    pub(crate) items: Vec<ShelfSelectionRequest>,
 }
 
 #[derive(Serialize)]
