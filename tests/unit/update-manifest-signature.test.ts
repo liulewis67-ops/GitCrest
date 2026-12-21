@@ -1,24 +1,22 @@
 // @vitest-environment node
 import { generateKeyPairSync, sign, type KeyObject } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dump, load } from "js-yaml";
 import { expect, it } from "vitest";
 import {
   canonicalizeLinuxUpdateInfo,
-  requireLinuxUpdateInfoSignature,
+  exportLinuxUpdatePublicKey,
   verifyLinuxUpdateInfoSignature,
-} from "../../electron/main/update-manifest-signature";
-import { isUpdateFeedConfigured } from "../../electron/main/update-config-policy.mjs";
-import injectLinuxUpdatePublicKey from "../../scripts/inject-linux-update-public-key.mjs";
+} from "../../scripts/update-manifest-signature-policy.mjs";
 
 function createSignedUpdateInfo(privateKey: KeyObject) {
   const unsigned = {
     version: "0.2.0",
-    files: [{ url: "GitCrest-0.2.0.AppImage", sha512: "a".repeat(128), size: 1234 }],
-    releaseDate: "2026-10-09T00:00:00.000Z",
+    files: [{ url: "GitCrest-0.2.0-x86_64.AppImage", sha512: "a".repeat(128), size: 1234 }],
+    releaseDate: "2026-12-21T00:00:00.000Z",
     gitcrestSignatureVersion: 1,
   };
   const payload = canonicalizeLinuxUpdateInfo(unsigned);
@@ -30,6 +28,7 @@ it("verifies an Ed25519 signature over canonical update metadata", () => {
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
   const signed = createSignedUpdateInfo(privateKey);
   const publicKeyBase64 = publicKey.export({ type: "spki", format: "der" }).toString("base64");
+  expect(exportLinuxUpdatePublicKey(privateKey)).toBe(publicKeyBase64);
   expect(verifyLinuxUpdateInfoSignature(signed, publicKeyBase64)).toBe(true);
   expect(verifyLinuxUpdateInfoSignature({
     gitcrestSignature: signed.gitcrestSignature,
@@ -50,20 +49,7 @@ it("rejects missing, malformed, or modified update signatures", () => {
   expect(verifyLinuxUpdateInfoSignature(signed, "bad-key")).toBe(false);
 });
 
-it("rejects an unsigned manifest before the updater's default support check", async () => {
-  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
-  const signed = createSignedUpdateInfo(privateKey);
-  const publicKeyBase64 = publicKey.export({ type: "spki", format: "der" }).toString("base64");
-  let defaultChecks = 0;
-  const updater = { isUpdateSupported: (_updateInfo: unknown) => { defaultChecks += 1; return true; } };
-  requireLinuxUpdateInfoSignature(updater, publicKeyBase64);
-
-  await expect(updater.isUpdateSupported(signed)).resolves.toBe(true);
-  await expect(updater.isUpdateSupported({ version: "0.3.0" })).rejects.toThrow("signature verification failed");
-  expect(defaultChecks).toBe(1);
-});
-
-it("signs Linux release YAML with the same policy used by the runtime verifier", async () => {
+it("signs Linux release YAML with the same policy used by the Rust and Node verifiers", async () => {
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
   const directory = await mkdtemp(join(tmpdir(), "gitcrest signed update "));
   const manifestPath = join(directory, "latest-linux.yml");
@@ -72,8 +58,8 @@ it("signs Linux release YAML with the same policy used by the runtime verifier",
   try {
     const metadata = {
       version: "0.2.0",
-      files: [{ url: "GitCrest-0.2.0.AppImage", sha512: "a".repeat(128), size: 1234 }],
-      releaseDate: "2026-10-09T00:00:00.000Z",
+      files: [{ url: "GitCrest-0.2.0-x86_64.AppImage", sha512: "a".repeat(128), size: 1234 }],
+      releaseDate: "2026-12-21T00:00:00.000Z",
     };
     await writeFile(manifestPath, dump(metadata), "utf8");
     await writeFile(privateKeyPath, privateKey.export({ type: "pkcs8", format: "pem" }));
@@ -92,39 +78,5 @@ it("signs Linux release YAML with the same policy used by the runtime verifier",
     expect(verifyLinuxUpdateInfoSignature({ ...signed, files: [{ ...signed.files[0], sha512: "b".repeat(128) }] }, publicKeyBase64)).toBe(false);
   } finally {
     await rm(directory, { recursive: true, force: true });
-  }
-});
-
-it("embeds the Ed25519 release public key separately from the generated Linux updater metadata", async () => {
-  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
-  const directory = await mkdtemp(join(tmpdir(), "gitcrest linux updater package "));
-  const resourcesPath = join(directory, "resources");
-  const originalSigningKey = process.env.LINUX_UPDATE_SIGNING_KEY;
-  try {
-    await mkdir(resourcesPath);
-    await writeFile(join(resourcesPath, "app-update.yml"), "provider: github\nowner: example\nrepo: gitcrest\n", "utf8");
-    process.env.LINUX_UPDATE_SIGNING_KEY = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
-
-    await injectLinuxUpdatePublicKey({ electronPlatformName: "linux", appOutDir: directory });
-
-    const config = await readFile(join(resourcesPath, "app-update.yml"), "utf8");
-    const embeddedPublicKey = await readFile(join(resourcesPath, "gitcrest-update-public-key"), "utf8");
-    expect(embeddedPublicKey.trim()).toBe(publicKey.export({ type: "spki", format: "der" }).toString("base64"));
-    expect(isUpdateFeedConfigured(true, "linux", config, embeddedPublicKey)).toBe(true);
-  } finally {
-    if (originalSigningKey === undefined) delete process.env.LINUX_UPDATE_SIGNING_KEY;
-    else process.env.LINUX_UPDATE_SIGNING_KEY = originalSigningKey;
-    await rm(directory, { recursive: true, force: true });
-  }
-});
-
-it("fails closed when a Linux release package has no Ed25519 signing key", async () => {
-  const originalSigningKey = process.env.LINUX_UPDATE_SIGNING_KEY;
-  delete process.env.LINUX_UPDATE_SIGNING_KEY;
-  try {
-    await expect(injectLinuxUpdatePublicKey({ electronPlatformName: "linux", appOutDir: "unused" }))
-      .rejects.toThrow("LINUX_UPDATE_SIGNING_KEY is required");
-  } finally {
-    if (originalSigningKey !== undefined) process.env.LINUX_UPDATE_SIGNING_KEY = originalSigningKey;
   }
 });

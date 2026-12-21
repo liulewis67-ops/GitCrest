@@ -465,8 +465,8 @@ pub fn analyze_code_review(input: CodeReviewInput<'_>) -> CodeReviewResult {
             .collect();
         members.sort_unstable();
 
-        let reliable = entry.old.as_ref().map_or(true, |d| d.reliable)
-            && entry.new.as_ref().map_or(true, |d| d.reliable);
+        let reliable = entry.old.as_ref().is_none_or(|d| d.reliable)
+            && entry.new.as_ref().is_none_or(|d| d.reliable);
         if !reliable && !own.is_empty() {
             partial = true;
         }
@@ -631,9 +631,10 @@ pub fn analyze_code_review(input: CodeReviewInput<'_>) -> CodeReviewResult {
     }
 
     CodeReviewResult::Ready(CodeReviewAnalysis {
-        revision: input
-            .hunks_document
-            .map_or_else(|| input.full_document.revision.clone(), |d| d.revision.clone()),
+        revision: input.hunks_document.map_or_else(
+            || input.full_document.revision.clone(),
+            |d| d.revision.clone(),
+        ),
         structures,
         atoms,
         row_atoms,
@@ -667,7 +668,8 @@ pub fn structure_selection(
             }
         }
     }
-    let owned = |owners: &[String]| !owners.is_empty() && owners.iter().all(|o| ids.contains(o.as_str()));
+    let owned =
+        |owners: &[String]| !owners.is_empty() && owners.iter().all(|o| ids.contains(o.as_str()));
     let shares = |owners: &[String]| owners.iter().any(|o| ids.contains(o.as_str()));
 
     let mut rows = Vec::new();
@@ -681,7 +683,8 @@ pub fn structure_selection(
         }
         let takes_old = atom.old_line.is_some() && owned(&atom.old_owners);
         let takes_new = atom.new_line.is_some() && owned(&atom.new_owners);
-        let whole_row = (atom.old_line.is_none() || takes_old) && (atom.new_line.is_none() || takes_new);
+        let whole_row =
+            (atom.old_line.is_none() || takes_old) && (atom.new_line.is_none() || takes_new);
         let side = if whole_row {
             None
         } else if takes_old {
@@ -749,7 +752,7 @@ fn span(range: LineRange) -> u32 {
 fn paint_owners(declarations: &[SourceDeclaration]) -> HashMap<u32, Vec<String>> {
     let mut owners: HashMap<u32, (u32, Vec<String>)> = HashMap::new();
     let mut ordered: Vec<&SourceDeclaration> = declarations.iter().collect();
-    ordered.sort_by(|a, b| span(b.range).cmp(&span(a.range)));
+    ordered.sort_by_key(|a| std::cmp::Reverse(span(a.range)));
     for decl in ordered {
         let size = span(decl.range);
         let default_ranges = [decl.range];
@@ -765,17 +768,18 @@ fn paint_owners(declarations: &[SourceDeclaration]) -> HashMap<u32, Vec<String>>
                         keys.clear();
                         keys.push(decl.key.clone());
                     }
-                    Some((cur_span, keys)) if *cur_span == size => {
-                        if !keys.contains(&decl.key) {
-                            keys.push(decl.key.clone());
-                        }
+                    Some((cur_span, keys)) if *cur_span == size && !keys.contains(&decl.key) => {
+                        keys.push(decl.key.clone());
                     }
                     _ => {}
                 }
             }
         }
     }
-    owners.into_iter().map(|(line, (_, keys))| (line, keys)).collect()
+    owners
+        .into_iter()
+        .map(|(line, (_, keys))| (line, keys))
+        .collect()
 }
 
 fn is_blank_pair(text: &str) -> bool {
@@ -1040,8 +1044,9 @@ fn describe(
     }
 
     let is_function = before.parameters.is_some() || after.parameters.is_some();
-    let has_body =
-        !is_container_kind(entry.kind) && is_function && (before.body_start.is_some() || after.body_start.is_some());
+    let has_body = !is_container_kind(entry.kind)
+        && is_function
+        && (before.body_start.is_some() || after.body_start.is_some());
     let in_body = |atom: &ReviewAtom| {
         atom.old_line
             .zip(before.body_start)
@@ -1062,7 +1067,8 @@ fn describe(
         && after.body_start.is_some_and(|b| {
             after.range.end == b && after.parameters_range.is_some_and(|r| r.start == b)
         });
-    let is_body = |atom: &ReviewAtom| has_body && in_body(atom) && (one_line || !in_signature(atom));
+    let is_body =
+        |atom: &ReviewAtom| has_body && in_body(atom) && (one_line || !in_signature(atom));
 
     let own_atoms: Vec<&ReviewAtom> = own.iter().filter_map(|&idx| atoms.get(idx)).collect();
     let body_atom = own_atoms.iter().copied().find(|atom| is_body(atom));
@@ -1157,7 +1163,10 @@ fn noise_of(
         return Some(NoiseKind::Formatting);
     }
     if let Some(syn) = syntax {
-        if same_tokens(&strip_comments(&before, Some(syn)), &strip_comments(&after, Some(syn))) {
+        if same_tokens(
+            &strip_comments(&before, Some(syn)),
+            &strip_comments(&after, Some(syn)),
+        ) {
             return Some(NoiseKind::Comments);
         }
     }
@@ -1198,7 +1207,8 @@ fn header_changes(
     if before == after {
         return Vec::new();
     }
-    let has_comments = syntax.is_some_and(|s| !s.line_comments.is_empty() || !s.block_comments.is_empty());
+    let has_comments =
+        syntax.is_some_and(|s| !s.line_comments.is_empty() || !s.block_comments.is_empty());
     let mut code = token_difference(&before, &after, if has_comments { syntax } else { None });
     for (token, count) in explained {
         let next = code.get(token).copied().unwrap_or(0) - *count;
@@ -1220,7 +1230,9 @@ fn header_changes(
     if !code.is_empty() {
         if code.keys().all(|token| is_modifier_word(token)) {
             kinds.push(ChangeFactKind::Modifiers);
-        } else if !changed_lines.is_empty() && changed_lines.iter().all(|line| is_annotation_line(line)) {
+        } else if !changed_lines.is_empty()
+            && changed_lines.iter().all(|line| is_annotation_line(line))
+        {
             kinds.push(ChangeFactKind::Annotations);
         } else {
             kinds.push(ChangeFactKind::Declaration);
@@ -1262,7 +1274,11 @@ fn atom_line(atom: &ReviewAtom) -> SideLine {
     }
 }
 
-fn anchor_of(entry: Option<&MergedDeclaration>, indexes: &[usize], atoms: &[ReviewAtom]) -> SideLine {
+fn anchor_of(
+    entry: Option<&MergedDeclaration>,
+    indexes: &[usize],
+    atoms: &[ReviewAtom],
+) -> SideLine {
     if let Some(&first) = indexes.first() {
         if let Some(atom) = atoms.get(first) {
             return atom_line(atom);

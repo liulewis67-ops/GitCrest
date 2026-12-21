@@ -96,7 +96,10 @@ pub(crate) async fn assemble_app_state(
         .map_err(|error| {
             format!("Could not initialize the repository database at {display_path}: {error}")
         })?;
-    if shutdown.as_deref().is_some_and(shutdown::Shutdown::is_requested) {
+    if shutdown
+        .as_deref()
+        .is_some_and(shutdown::Shutdown::is_requested)
+    {
         return Ok(None);
     }
     let ephemeral_contexts =
@@ -164,7 +167,10 @@ pub(crate) async fn assemble_app_state(
         shutdown_handle.watch_tasks(tasks.clone());
     }
     tasks.start_retention_cleanup();
-    if shutdown.as_deref().is_some_and(shutdown::Shutdown::is_requested) {
+    if shutdown
+        .as_deref()
+        .is_some_and(shutdown::Shutdown::is_requested)
+    {
         tasks.begin_shutdown().await;
         tasks.drain_workers(Duration::from_secs(5)).await;
         return Ok(None);
@@ -259,7 +265,10 @@ pub(crate) async fn assemble_app_state(
     };
     // Unfinished pipeline runs are looked at before triggers can start new ones.
     state.pipelines.recover_on_startup().await;
-    if shutdown.as_deref().is_some_and(shutdown::Shutdown::is_requested) {
+    if shutdown
+        .as_deref()
+        .is_some_and(shutdown::Shutdown::is_requested)
+    {
         tasks.begin_shutdown().await;
         tasks.drain_workers(Duration::from_secs(5)).await;
         return Ok(None);

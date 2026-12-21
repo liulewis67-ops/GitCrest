@@ -3102,6 +3102,31 @@ impl GitCrest {
             .map_err(|e| e.to_string())?;
         Ok(ai_settings_to_dto(res))
     }
+
+    // === Phase 5: App Version & Cross-Platform Updater ===
+
+    pub fn get_app_version() -> String {
+        crate::updater::CURRENT_VERSION.to_owned()
+    }
+
+    pub fn get_update_status() -> crate::updater::UpdateStatusDto {
+        crate::updater::get_cached_update_status()
+    }
+
+    pub async fn check_for_updates(
+        repository: String,
+    ) -> Result<crate::updater::UpdateStatusDto, String> {
+        let runtime = require_runtime()?;
+        let status = runtime
+            .tokio_handle
+            .spawn(async move {
+                let repo = (!repository.trim().is_empty()).then_some(repository);
+                crate::updater::check_for_updates(repo.as_deref()).await
+            })
+            .await
+            .map_err(|e| format!("Update check worker failed: {e}"))?;
+        Ok(status)
+    }
 }
 
 /// Build the NSH UI module registry (`gitcrest/core`) registered via `set_ui_sets`.

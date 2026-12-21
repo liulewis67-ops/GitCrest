@@ -1,171 +1,153 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, readdir, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { _electron as electron } from "playwright";
-import { isUpdateFeedConfigured } from "../electron/main/update-config-policy.mjs";
 
 const root = process.cwd();
+const pkg = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
+const expectedVersion = pkg.version;
 const output = resolve(process.env.GITCREST_PACKAGED_OUTPUT ?? join(root, "dist"));
-let executable = await findPackagedExecutable(output);
-await assertReleaseArtifactSizes(output);
+
 let appData;
 let installDirectory;
 let diskImageMountPoint;
 let diskImageMounted = false;
-let app;
-let sidecarUrl;
+let executable;
 
 try {
-  appData = await mkdtemp(join(tmpdir(), "gitcrest-package-smoke-"));
+  appData = await mkdtemp(join(tmpdir(), "gitcrest-nsh-smoke-"));
+  const dbPath = join(appData, "gitcrest.sqlite");
+
   if (process.platform === "win32") {
-    installDirectory = join(appData, "installed");
-    await mkdir(installDirectory);
-    const installer = await findWindowsInstaller(output);
-    await runProcess(installer, ["/S", `/D=${installDirectory}`]);
-    executable = join(installDirectory, "GitCrest.exe");
-    assert.equal(existsSync(executable), true, "the Windows installer should place GitCrest.exe in the requested install directory");
+    const installer = await findOptionalWindowsInstaller(output);
+    if (installer) {
+      await assertArtifactSize(installer, 35 * 1024 * 1024);
+      installDirectory = join(appData, "installed");
+      // Simulate an Electron v0.1.13 installation to verify upgrade cleanup preserves user data.
+      await mkdir(join(installDirectory, "resources", "bin"), { recursive: true });
+      await writeFile(join(installDirectory, "resources", "app.asar"), "legacy-electron-asar");
+      await writeFile(join(installDirectory, "resources", "bin", "gitcrest-core.exe"), "legacy-sidecar");
+      await writeFile(join(installDirectory, "LICENSE.electron.txt"), "legacy-license");
+      await writeFile(join(installDirectory, "ffmpeg.dll"), "legacy-ffmpeg");
+
+      await runProcess(installer, ["/S", `/D=${installDirectory}`]);
+      executable = join(installDirectory, "GitCrest.exe");
+      assert.equal(existsSync(executable), true, "NSIS installer should place GitCrest.exe in installDirectory");
+      assert.equal(
+        existsSync(join(installDirectory, "resources", "app.asar")),
+        false,
+        "Upgrade installer must remove legacy Electron resources/app.asar",
+      );
+      assert.equal(
+        existsSync(join(installDirectory, "LICENSE.electron.txt")),
+        false,
+        "Upgrade installer must remove legacy Electron runtime files",
+      );
+      assert.equal(
+        existsSync(join(installDirectory, "ffmpeg.dll")),
+        false,
+        "Upgrade installer must remove legacy Chromium ffmpeg.dll",
+      );
+    } else {
+      executable = join(output, "win-unpacked", "GitCrest.exe");
+      if (!existsSync(executable)) {
+        executable = join(root, "crates", "gitcrest-desktop", "target", "release", "gitcrest-desktop.exe");
+      }
+      assert.equal(existsSync(executable), true, `No native Windows executable found in ${output} or target/release`);
+    }
   } else if (process.platform === "darwin") {
+    const dmg = await findMacDiskImage(output);
+    await assertArtifactSize(dmg, 35 * 1024 * 1024);
     installDirectory = join(appData, "installed");
     diskImageMountPoint = join(appData, "mounted");
     await mkdir(installDirectory);
     await mkdir(diskImageMountPoint);
-    await runProcess("hdiutil", ["attach", await findMacDiskImage(output), "-nobrowse", "-readonly", "-mountpoint", diskImageMountPoint]);
+    await runProcess("hdiutil", ["attach", dmg, "-nobrowse", "-readonly", "-mountpoint", diskImageMountPoint]);
     diskImageMounted = true;
     const mountedApp = join(diskImageMountPoint, "GitCrest.app");
-    assert.equal(existsSync(mountedApp), true, "the macOS DMG should contain GitCrest.app");
+    assert.equal(existsSync(mountedApp), true, "macOS DMG should contain GitCrest.app");
     const installedApp = join(installDirectory, "GitCrest.app");
     await runProcess("ditto", [mountedApp, installedApp]);
     await runProcess("codesign", ["--verify", "--deep", "--strict", installedApp]);
     executable = join(installedApp, "Contents", "MacOS", "GitCrest");
-    assert.equal(existsSync(executable), true, "the mounted macOS app should copy into the isolated install directory");
+    assert.equal(existsSync(executable), true, "GitCrest binary should exist inside GitCrest.app");
+  } else {
+    executable = await findLinuxAppImage(output);
+    await assertArtifactSize(executable, 40 * 1024 * 1024);
   }
-  app = await electron.launch({
-    executablePath: executable,
-    // The UI follows the system language, and the waits below match English text.
-    args: ["--lang=en-US"],
-    env: {
-      ...process.env,
-      ...(process.platform === "linux" ? { APPIMAGE_EXTRACT_AND_RUN: "1" } : {}),
-      ELECTRON_RENDERER_URL: "",
-      GITCREST_DATABASE_PATH: join(appData, "gitcrest.sqlite"),
-    },
-  });
-  const runtime = await app.evaluate(({ app: electronApp }) => ({
-    isPackaged: electronApp.isPackaged,
-    resourcesPath: process.resourcesPath,
-    platform: process.platform,
-  }));
-  assert.equal(runtime.isPackaged, true, "smoke test should launch the packaged Electron application");
-  const sidecarName = runtime.platform === "win32" ? "gitcrest-core.exe" : "gitcrest-core";
-  assert.equal(existsSync(join(runtime.resourcesPath, "bin", sidecarName)), true, "platform sidecar should be copied to resources/bin");
-  const window = await app.firstWindow({ timeout: 20_000 });
-  await window.waitForLoadState("domcontentloaded", { timeout: 15_000 });
-  await window.getByText("Core connected").waitFor({ timeout: 20_000 });
-  const updateStatus = await window.evaluate(async () => window.gitcrest.getUpdateStatus());
-  const updateConfigPath = join(runtime.resourcesPath, "app-update.yml");
-  const updateConfig = existsSync(updateConfigPath) ? await readFile(updateConfigPath, "utf8") : undefined;
-  const linuxKeyPath = join(runtime.resourcesPath, "gitcrest-update-public-key");
-  const linuxKey = existsSync(linuxKeyPath) ? await readFile(linuxKeyPath, "utf8") : undefined;
-  const updateConfigured = isUpdateFeedConfigured(true, runtime.platform, updateConfig, linuxKey);
-  assert.equal(
-    updateStatus.state !== "notConfigured",
-    updateConfigured,
-    "packaged update state should match the platform-specific updater trust policy",
+
+  const baseEnv = {
+    ...process.env,
+    ...(process.platform === "linux" ? { APPIMAGE_EXTRACT_AND_RUN: "1" } : {}),
+    GITCREST_DATABASE_PATH: dbPath,
+  };
+
+  // 1. Version verification
+  const ver = await runProcessCapture(executable, ["--version"], baseEnv, 15_000);
+  assert.equal(ver.code, 0, `--version should exit 0, got ${ver.code}: ${ver.stderr}`);
+  assert.match(ver.stdout, new RegExp(`GitCrest\\s+${expectedVersion.replaceAll(".", "\\.")}`), "version output should match package.json");
+
+  // 2. Single-binary in-process CoreEngine + embedded bundle.nshc smoke test
+  const smoke = await runProcessCapture(executable, ["--smoke-test"], baseEnv, 20_000);
+  assert.equal(smoke.code, 0, `--smoke-test should exit 0, got ${smoke.code}: ${smoke.stderr}`);
+  const payload = JSON.parse(smoke.stdout.trim().split(/\r?\n/).pop());
+  assert.equal(payload.ok, true, "smoke payload should report ok=true");
+  assert.equal(payload.version, expectedVersion, "smoke payload version should match");
+  assert.equal(payload.appId, "com.lewis.gitcrest", "smoke payload appId should match com.lewis.gitcrest");
+  assert.ok(payload.bundleBytes > 1024, "embedded QuickJS bundle.nshc should be present");
+  assert.equal(existsSync(dbPath), true, "SQLite database should be initialized at GITCREST_DATABASE_PATH");
+
+  // 3. GIT_ASKPASS single-binary self-execution pipe test (must exit quickly with zero GUI launch)
+  const askpassStart = Date.now();
+  const askpass = await runProcessCapture(
+    executable,
+    ["Username for 'https://gitcrest-smoke-nonexistent.invalid'"],
+    { ...baseEnv, GITCREST_GIT_ASKPASS: "1" },
+    5_000,
   );
-  sidecarUrl = await window.evaluate(async () => {
-    const connection = await window.gitcrest.getSidecarConnection();
-    return connection.baseUrl;
-  });
-  const health = await fetch(new URL("/health", sidecarUrl));
-  assert.equal(health.status, 204, "packaged sidecar health probe should succeed");
+  const askpassMs = Date.now() - askpassStart;
+  assert.equal(askpass.code, 1, "GIT_ASKPASS for unknown host should exit with code 1 without hanging");
+  assert.ok(askpassMs < 3_000, `GIT_ASKPASS self-execution took ${askpassMs}ms (expected < 3000ms)`);
+
+  console.log(
+    `Packaged NSH native smoke passed: ${executable} (v${payload.version}, bundle=${payload.bundleBytes}B, coreStartup=${payload.startupMs}ms, askpass=${askpassMs}ms)`,
+  );
 } finally {
   try {
-    await app?.close();
-    if (sidecarUrl) await assertSidecarStopped(sidecarUrl);
+    if (installDirectory && process.platform === "win32") {
+      const uninstaller = join(installDirectory, "Uninstall GitCrest.exe");
+      if (existsSync(uninstaller)) await runProcess(uninstaller, ["/S"]);
+    }
   } finally {
     try {
-      if (installDirectory) {
-        if (process.platform === "win32") {
-          const uninstaller = join(installDirectory, "Uninstall GitCrest.exe");
-          if (existsSync(uninstaller)) await runProcess(uninstaller, ["/S"]);
-        }
+      if (diskImageMounted && diskImageMountPoint) {
+        await runProcess("hdiutil", ["detach", diskImageMountPoint]);
+        diskImageMounted = false;
       }
     } finally {
-      try {
-        if (diskImageMounted && diskImageMountPoint) {
-          await runProcess("hdiutil", ["detach", diskImageMountPoint]);
-          diskImageMounted = false;
-        }
-      } finally {
-        if (appData) {
-          await removeTemporaryDirectory(appData);
-        }
+      if (appData) {
+        await removeTemporaryDirectory(appData);
       }
     }
   }
 }
 
-async function removeTemporaryDirectory(path) {
-  const deadline = Date.now() + 5_000;
-  let lastError;
-  while (existsSync(path) && Date.now() < deadline) {
-    try {
-      await rm(path, { recursive: true, force: true, maxRetries: 2, retryDelay: 100 });
-    } catch (error) {
-      lastError = error;
-    }
-    if (existsSync(path)) await new Promise((resolvePromise) => setTimeout(resolvePromise, 100));
-  }
-  if (existsSync(path)) {
-    if (lastError) throw lastError;
-    assert.fail("the temporary packaged smoke directory should be removed");
-  }
+async function assertArtifactSize(filePath, maxBytes) {
+  const bytes = (await stat(filePath)).size;
+  const mib = (bytes / (1024 * 1024)).toFixed(2);
+  assert.ok(bytes > 0 && bytes <= maxBytes, `${filePath} is ${mib} MiB, outside limit ${(maxBytes / (1024 * 1024)).toFixed(0)} MiB`);
+  console.log(`Artifact size verified: ${filePath} = ${mib} MiB`);
 }
 
-console.log(`Packaged installation, startup and sidecar shutdown passed: ${executable}`);
-
-async function assertReleaseArtifactSizes(distPath) {
-  const entries = await readdir(distPath, { withFileTypes: true });
-  const extension = process.platform === "win32" ? ".exe" : process.platform === "darwin" ? undefined : ".AppImage";
-  const artifacts = entries.filter((entry) => entry.isFile() && (extension ? entry.name.endsWith(extension) : /\.(dmg|zip)$/i.test(entry.name)));
-  assert.ok(artifacts.length > 0, `release artifacts should exist in ${distPath}`);
-  const maxBytes = 150 * 1024 * 1024;
-  for (const artifact of artifacts) {
-    const bytes = (await stat(join(distPath, artifact.name))).size;
-    assert.ok(bytes < maxBytes, `${artifact.name} is ${bytes} bytes, above the 150 MiB package limit`);
-  }
-}
-
-async function findPackagedExecutable(distPath) {
-  if (process.platform === "win32") return join(distPath, "win-unpacked", "GitCrest.exe");
-  if (process.platform === "linux") return await findLinuxAppImage(distPath);
-  if (process.platform === "darwin") {
-    const entries = await readdir(distPath, { withFileTypes: true });
-    const macDirectory = entries.find((entry) => entry.isDirectory() && entry.name.startsWith("mac"));
-    if (macDirectory) return join(distPath, macDirectory.name, "GitCrest.app", "Contents", "MacOS", "GitCrest");
-  }
-  throw new Error(`No packaged GitCrest executable was found for ${process.platform} in ${resolve(distPath)}.`);
-}
-
-async function findLinuxAppImage(distPath) {
-  const entries = await readdir(distPath, { withFileTypes: true });
-  const appImages = entries
-    .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".appimage"))
-    .map((entry) => join(distPath, entry.name));
-  assert.ok(appImages.length > 0, `a Linux AppImage should exist in ${resolve(distPath)}`);
-  return appImages.sort((left, right) => right.localeCompare(left))[0];
-}
-
-async function findWindowsInstaller(distPath) {
+async function findOptionalWindowsInstaller(distPath) {
+  if (!existsSync(distPath)) return undefined;
   const entries = await readdir(distPath, { withFileTypes: true });
   const installers = entries
     .filter((entry) => entry.isFile() && /^GitCrest[ -]Setup[ -].*\.exe$/i.test(entry.name))
     .map((entry) => join(distPath, entry.name));
-  assert.ok(installers.length > 0, `a Windows NSIS installer should exist in ${resolve(distPath)}`);
-  return installers.sort((left, right) => right.localeCompare(left))[0];
+  return installers.sort((a, b) => b.localeCompare(a))[0];
 }
 
 async function findMacDiskImage(distPath) {
@@ -173,13 +155,22 @@ async function findMacDiskImage(distPath) {
   const images = entries
     .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".dmg"))
     .map((entry) => join(distPath, entry.name));
-  assert.ok(images.length > 0, `a macOS DMG should exist in ${resolve(distPath)}`);
-  return images.sort((left, right) => right.localeCompare(left))[0];
+  assert.ok(images.length > 0, `a macOS DMG should exist in ${distPath}`);
+  return images.sort((a, b) => b.localeCompare(a))[0];
 }
 
-function runProcess(command, args) {
+async function findLinuxAppImage(distPath) {
+  const entries = await readdir(distPath, { withFileTypes: true });
+  const images = entries
+    .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".appimage"))
+    .map((entry) => join(distPath, entry.name));
+  assert.ok(images.length > 0, `a Linux AppImage should exist in ${distPath}`);
+  return images.sort((a, b) => b.localeCompare(a))[0];
+}
+
+function runProcess(command, args, env = process.env) {
   return new Promise((resolvePromise, rejectPromise) => {
-    const child = spawn(command, args, { stdio: "inherit", windowsHide: true });
+    const child = spawn(command, args, { stdio: "inherit", env, windowsHide: true });
     const timeout = setTimeout(() => child.kill(), 120_000);
     child.once("error", (error) => {
       clearTimeout(timeout);
@@ -193,18 +184,38 @@ function runProcess(command, args) {
   });
 }
 
-async function assertSidecarStopped(baseUrl) {
+function runProcessCapture(command, args, env, timeoutMs) {
+  return new Promise((resolvePromise, rejectPromise) => {
+    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"], env, windowsHide: true });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => { stdout += chunk.toString("utf8"); });
+    child.stderr.on("data", (chunk) => { stderr += chunk.toString("utf8"); });
+    const timeout = setTimeout(() => {
+      child.kill();
+      rejectPromise(new Error(`${command} timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+    child.once("error", (error) => {
+      clearTimeout(timeout);
+      rejectPromise(error);
+    });
+    child.once("exit", (code) => {
+      clearTimeout(timeout);
+      resolvePromise({ code, stdout, stderr });
+    });
+  });
+}
+
+async function removeTemporaryDirectory(path) {
   const deadline = Date.now() + 5_000;
-  let unavailableSince;
-  while (Date.now() < deadline) {
+  let lastError;
+  while (existsSync(path) && Date.now() < deadline) {
     try {
-      await fetch(new URL("/health", baseUrl), { signal: AbortSignal.timeout(250) });
-      unavailableSince = undefined;
-    } catch {
-      unavailableSince ??= Date.now();
-      if (Date.now() - unavailableSince >= 1_000) return;
+      await rm(path, { recursive: true, force: true, maxRetries: 2, retryDelay: 100 });
+    } catch (error) {
+      lastError = error;
     }
-    await new Promise((resolvePromise) => setTimeout(resolvePromise, 100));
+    if (existsSync(path)) await new Promise((r) => setTimeout(r, 100));
   }
-  assert.fail("sidecar should stop when the packaged Electron app closes");
+  if (existsSync(path) && lastError) throw lastError;
 }

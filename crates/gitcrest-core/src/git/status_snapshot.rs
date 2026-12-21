@@ -165,10 +165,9 @@ fn read_index_renames(repo: &Repository) -> Result<Vec<(String, String)>, git2::
             .head_to_index()
             .filter(|delta| delta.status() == Delta::Renamed)
         {
-            if let (Some(old), Some(new)) = (
-                delta.old_file().path_bytes(),
-                delta.new_file().path_bytes(),
-            ) {
+            if let (Some(old), Some(new)) =
+                (delta.old_file().path_bytes(), delta.new_file().path_bytes())
+            {
                 renames.push((status_path(old), status_path(new)));
             }
         }
@@ -675,9 +674,16 @@ mod tests {
         assert_eq!(fast_native, fast_cli);
         assert!(fast_native.iter().all(|file| !file.is_ignored()));
 
-        let ignored_only = sorted(read_ignored_status("repo-test".into(), root.path()).await.unwrap().files);
+        let ignored_only = sorted(
+            read_ignored_status("repo-test".into(), root.path())
+                .await
+                .unwrap()
+                .files,
+        );
         assert!(ignored_only.iter().all(|file| file.is_ignored()));
-        assert!(ignored_only.iter().any(|file| file.path == "visible.ignored"));
+        assert!(ignored_only
+            .iter()
+            .any(|file| file.path == "visible.ignored"));
 
         let renamed = native
             .iter()

@@ -200,7 +200,7 @@ impl SyntaxRegistry {
         }
         let ext = file_name.rsplit_once('.')?.1;
         for info in BUILTIN_LANGUAGES {
-            if info.extensions.iter().any(|candidate| *candidate == ext) {
+            if info.extensions.contains(&ext) {
                 return Some(info.id);
             }
         }

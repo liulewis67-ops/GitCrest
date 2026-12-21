@@ -230,15 +230,15 @@ impl DeclarationCollector {
                 .iter()
                 .map(|&idx| self.declarations[idx].parameters.clone())
                 .collect();
-            let unique_params: HashSet<&str> = params
-                .iter()
-                .filter_map(|p| p.as_deref())
-                .collect();
+            let unique_params: HashSet<&str> = params.iter().filter_map(|p| p.as_deref()).collect();
             if params.iter().all(Option::is_some) && unique_params.len() == indices.len() {
                 let renames: Vec<(String, String)> = indices
                     .iter()
                     .map(|&idx| {
-                        let p = self.declarations[idx].parameters.clone().unwrap_or_default();
+                        let p = self.declarations[idx]
+                            .parameters
+                            .clone()
+                            .unwrap_or_default();
                         self.declarations[idx].detail = Some(p.clone());
                         (self.declarations[idx].key.clone(), format!("{base_key}{p}"))
                     })
@@ -606,7 +606,10 @@ fn collect_script_node(
             .collect();
         let names: Vec<&str> = declarators
             .iter()
-            .filter_map(|decl| decl.child_by_field_name("name").map(|n| node_text(n, source)))
+            .filter_map(|decl| {
+                decl.child_by_field_name("name")
+                    .map(|n| node_text(n, source))
+            })
             .filter(|n| !n.is_empty())
             .collect();
         if names.is_empty() {
@@ -657,7 +660,11 @@ fn accessor_prefix(member_text: &str) -> &'static str {
         r"^(?:@[^\n]*\n\s*)*(?:(?:public|private|protected|static|override|readonly|declare|abstract|async)\s+)*(get|set)\s",
     )
     .unwrap();
-    match re.captures(member_text).and_then(|c| c.get(1)).map(|m| m.as_str()) {
+    match re
+        .captures(member_text)
+        .and_then(|c| c.get(1))
+        .map(|m| m.as_str())
+    {
         Some("get") => "get ",
         Some("set") => "set ",
         _ => "",
@@ -878,7 +885,13 @@ fn collect_rust(
                     reliable,
                 });
                 if let Some(body) = node.child_by_field_name("body") {
-                    collect_rust(body, Some(&key), Some(StructureKind::Impl), source, collector);
+                    collect_rust(
+                        body,
+                        Some(&key),
+                        Some(StructureKind::Impl),
+                        source,
+                        collector,
+                    );
                 }
             }
             "trait_item" | "mod_item" if !name.is_empty() => {
@@ -925,12 +938,14 @@ struct TextSource {
     prefix: Option<&'static str>,
 }
 
+type KindFromRule = (Vec<NodeStep>, Vec<(&'static str, StructureKind)>);
+
 #[derive(Clone)]
 struct DeclarationRule {
     node: &'static str,
     kind: StructureKind,
     name: Option<TextSource>,
-    kind_from: Option<(Vec<NodeStep>, Vec<(&'static str, StructureKind)>)>,
+    kind_from: Option<KindFromRule>,
     kind_inside: Vec<(StructureKind, StructureKind)>,
     qualifier: Option<TextSource>,
     parameters: Option<Vec<NodeStep>>,
@@ -954,7 +969,15 @@ fn extract_with_rules(
 ) -> Vec<SourceDeclaration> {
     let mut collector = DeclarationCollector::new();
     let mut regex_cache: HashMap<&'static str, Regex> = HashMap::new();
-    collect_with_rules(root, None, None, source, rules, &mut regex_cache, &mut collector);
+    collect_with_rules(
+        root,
+        None,
+        None,
+        source,
+        rules,
+        &mut regex_cache,
+        &mut collector,
+    );
     collector.finish()
 }
 
@@ -1001,7 +1024,15 @@ fn visit_rule_node(
         return;
     }
     if rules.transparent.contains(&kind_name) {
-        collect_with_rules(node, parent_key, parent_kind, source, rules, regex_cache, collector);
+        collect_with_rules(
+            node,
+            parent_key,
+            parent_kind,
+            source,
+            rules,
+            regex_cache,
+            collector,
+        );
         return;
     }
     if rules.wrappers.contains(&kind_name) {
@@ -1060,8 +1091,12 @@ fn visit_rule_node(
     }
     let body = rule.body.as_deref().and_then(|p| follow_path(node, p));
     let parts = function_parts_from_nodes(
-        rule.parameters.as_deref().and_then(|p| follow_path(node, p)),
-        rule.return_type.as_deref().and_then(|p| follow_path(node, p)),
+        rule.parameters
+            .as_deref()
+            .and_then(|p| follow_path(node, p)),
+        rule.return_type
+            .as_deref()
+            .and_then(|p| follow_path(node, p)),
         body,
         source,
     );
@@ -1156,7 +1191,11 @@ fn read_rule_text(
 
 fn python_rules() -> StructureRules {
     StructureRules {
-        imports: vec!["import_statement", "import_from_statement", "future_import_statement"],
+        imports: vec![
+            "import_statement",
+            "import_from_statement",
+            "future_import_statement",
+        ],
         leading: vec!["comment"],
         transparent: vec![],
         wrappers: vec!["decorated_definition"],
@@ -1645,7 +1684,11 @@ fn csharp_rules() -> StructureRules {
 
 fn css_rules() -> StructureRules {
     StructureRules {
-        imports: vec!["import_statement", "charset_statement", "namespace_statement"],
+        imports: vec![
+            "import_statement",
+            "charset_statement",
+            "namespace_statement",
+        ],
         leading: vec!["comment"],
         transparent: vec![],
         wrappers: vec![],

@@ -22,18 +22,18 @@ pub fn appearance_for_mode(mode: ThemeMode) -> Appearance {
 }
 
 pub fn open_nsh_surface(
-    path: &Path,
+    asset_dir: Option<&Path>,
     params: Map<String, Value>,
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<AppView> {
-    // SAFETY: bundle is produced by our own `build.rs` from `nsh-app/src/App.tsx`.
-    let bundle = unsafe { Bundle::read_trusted(path) }.expect("failed to load compiled NSH bundle");
+    // SAFETY: bytecode is compiled by our own `build.rs` from `nsh-app/src/App.tsx`
+    // using the exact matching `nsh-js` runtime version and embedded at build time.
+    let bundle = unsafe { Bundle::bytecode(crate::EMBEDDED_BUNDLE_BYTES.to_vec()) }
+        .with_app_id(Some(crate::EMBEDDED_APP_ID));
     let options = AppOptions {
         inline_root: true,
-        asset_base: path
-            .parent()
-            .map(|dir| AssetBase::Directory(dir.join("assets"))),
+        asset_base: asset_dir.map(|dir| AssetBase::Directory(dir.to_path_buf())),
         ..AppOptions::default()
     };
     let view = cx.new(|cx| AppView::new(options, window, cx));
@@ -120,7 +120,7 @@ impl WindowManager {
 
     pub fn open_or_reuse_diff_window(
         manager: Rc<RefCell<Self>>,
-        bundle: PathBuf,
+        asset_dir: Option<PathBuf>,
         req: DiffWindowOpenRequest,
         cx: &mut App,
     ) {
@@ -175,7 +175,7 @@ impl WindowManager {
         };
 
         let opening = gpui_kit::open_window(window_options, cx, move |window, cx| {
-            let surface = open_nsh_surface(&bundle, params, window, cx);
+            let surface = open_nsh_surface(asset_dir.as_deref(), params, window, cx);
             window.focus(&surface.focus_handle(cx), cx);
             surface
         });
@@ -197,7 +197,7 @@ impl WindowManager {
 
     pub fn open_or_reuse_conflict_window(
         manager: Rc<RefCell<Self>>,
-        bundle: PathBuf,
+        asset_dir: Option<PathBuf>,
         req: ConflictWindowOpenRequest,
         cx: &mut App,
     ) {
@@ -243,7 +243,7 @@ impl WindowManager {
         };
 
         let opening = gpui_kit::open_window(window_options, cx, move |window, cx| {
-            let surface = open_nsh_surface(&bundle, params, window, cx);
+            let surface = open_nsh_surface(asset_dir.as_deref(), params, window, cx);
             window.focus(&surface.focus_handle(cx), cx);
             surface
         });
@@ -267,15 +267,15 @@ impl WindowManager {
 pub fn handle_host_command(
     cmd: HostCommand,
     manager: Rc<RefCell<WindowManager>>,
-    bundle: PathBuf,
+    asset_dir: Option<PathBuf>,
     cx: &mut App,
 ) {
     match cmd {
         HostCommand::OpenDiffWindow(req) => {
-            WindowManager::open_or_reuse_diff_window(manager, bundle, req, cx);
+            WindowManager::open_or_reuse_diff_window(manager, asset_dir, req, cx);
         }
         HostCommand::OpenConflictWindow(req) => {
-            WindowManager::open_or_reuse_conflict_window(manager, bundle, req, cx);
+            WindowManager::open_or_reuse_conflict_window(manager, asset_dir, req, cx);
         }
         HostCommand::ReturnToTaskCenter { repo_id, task_id } => {
             manager

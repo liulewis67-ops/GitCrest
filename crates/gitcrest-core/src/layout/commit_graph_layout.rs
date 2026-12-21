@@ -181,11 +181,14 @@ impl IncrementalCommitGraphLayout {
 
             // Assign lanes and edges for the newly appended slice.
             for (index, commit) in commits.iter().enumerate().skip(prev_count) {
-                let lane = *self.lane_by_oid.entry(commit.oid.clone()).or_insert_with(|| {
-                    let l = self.next_lane;
-                    self.next_lane += 1;
-                    l
-                });
+                let lane = *self
+                    .lane_by_oid
+                    .entry(commit.oid.clone())
+                    .or_insert_with(|| {
+                        let l = self.next_lane;
+                        self.next_lane += 1;
+                        l
+                    });
                 self.own_lane_by_row[index] = lane;
 
                 let mut row_edges = Vec::with_capacity(commit.parents.len());
@@ -220,9 +223,12 @@ impl IncrementalCommitGraphLayout {
                             });
                     }
                     add_edge_ref_to_buckets(&mut self.edge_buckets, edge, (index, edge_index));
-                    if let Some((first, _)) =
-                        register_edge_span(&mut self.row_starts, &mut self.row_ends, commits.len(), edge)
-                    {
+                    if let Some((first, _)) = register_edge_span(
+                        &mut self.row_starts,
+                        &mut self.row_ends,
+                        commits.len(),
+                        edge,
+                    ) {
                         dirty_from = dirty_from.min(first);
                     }
                 }
@@ -270,11 +276,14 @@ impl IncrementalCommitGraphLayout {
 
         let mut next_lane = 0usize;
         for (index, commit) in commits.iter().enumerate() {
-            let lane = *self.lane_by_oid.entry(commit.oid.clone()).or_insert_with(|| {
-                let l = next_lane;
-                next_lane += 1;
-                l
-            });
+            let lane = *self
+                .lane_by_oid
+                .entry(commit.oid.clone())
+                .or_insert_with(|| {
+                    let l = next_lane;
+                    next_lane += 1;
+                    l
+                });
             self.own_lane_by_row[index] = lane;
 
             let mut row_edges = Vec::with_capacity(commit.parents.len());
@@ -496,7 +505,11 @@ fn remove_edge_span_marker(arr: &mut [Vec<usize>], row: usize, lane: usize) {
     }
 }
 
-fn ensure_row_arrays(row_starts: &mut Vec<Vec<usize>>, row_ends: &mut Vec<Vec<usize>>, row_count: usize) {
+fn ensure_row_arrays(
+    row_starts: &mut Vec<Vec<usize>>,
+    row_ends: &mut Vec<Vec<usize>>,
+    row_count: usize,
+) {
     if row_starts.len() < row_count {
         row_starts.resize_with(row_count, Vec::new);
     }

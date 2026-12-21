@@ -178,11 +178,7 @@ impl BranchGitPort for GitBranchAdapter {
                         if let Ok(Some(track_out)) = self
                             .run_git(
                                 &path,
-                                &[
-                                    "for-each-ref",
-                                    "--format=%(upstream:track)",
-                                    &current_full,
-                                ],
+                                &["for-each-ref", "--format=%(upstream:track)", &current_full],
                                 true,
                             )
                             .await
@@ -308,7 +304,10 @@ fn list_references_fast_libgit2(
             if let Some(target) = head_ref.symbolic_target() {
                 worktree_by_branch.insert(
                     target.to_owned(),
-                    workdir.to_string_lossy().trim_end_matches(['/', '\\']).to_owned(),
+                    workdir
+                        .to_string_lossy()
+                        .trim_end_matches(['/', '\\'])
+                        .to_owned(),
                 );
             }
         }
@@ -323,7 +322,10 @@ fn list_references_fast_libgit2(
                         if let Some(target) = head_ref.symbolic_target() {
                             worktree_by_branch.insert(
                                 target.to_owned(),
-                                workdir.to_string_lossy().trim_end_matches(['/', '\\']).to_owned(),
+                                workdir
+                                    .to_string_lossy()
+                                    .trim_end_matches(['/', '\\'])
+                                    .to_owned(),
                             );
                         }
                     }
@@ -364,7 +366,12 @@ fn list_references_fast_libgit2(
                 .map(|c| c.committer().when().seconds().saturating_mul(1000))
         });
         oid_by_full_name.insert(full_name.to_owned(), oid);
-        raw_refs.push((full_name.to_owned(), short_name.to_owned(), oid, committer_date_ms));
+        raw_refs.push((
+            full_name.to_owned(),
+            short_name.to_owned(),
+            oid,
+            committer_date_ms,
+        ));
     }
 
     let mut result = Vec::with_capacity(raw_refs.len());

@@ -126,10 +126,7 @@ pub enum EngineError {
     Diff(DiffError),
     History(HistoryError),
     Conflict(ConflictError),
-    Api {
-        status: u16,
-        message: String,
-    },
+    Api { status: u16, message: String },
 }
 
 impl fmt::Display for EngineError {
@@ -709,7 +706,8 @@ impl ScopedCoreHandle {
         else {
             return Err(EngineError::Api {
                 status: 409,
-                message: "Conflict review requires a merge, cherry-pick, or revert task.".to_owned(),
+                message: "Conflict review requires a merge, cherry-pick, or revert task."
+                    .to_owned(),
             });
         };
         if task.repo_id.as_deref() != Some(repo_id) || task.status != TaskStatus::WaitingForInput {
@@ -918,13 +916,10 @@ impl ScopedCoreHandle {
             .repository_targets
             .task_target(repo_id)
             .await?;
-        Ok(history::read_commit_patch(
-            repo_id.to_owned(),
-            &target.repository_path,
-            oid,
-            parent,
+        Ok(
+            history::read_commit_patch(repo_id.to_owned(), &target.repository_path, oid, parent)
+                .await?,
         )
-        .await?)
     }
 
     // -------------------------------------------------------------------------
@@ -1166,7 +1161,9 @@ impl ScopedCoreHandle {
         target: IgnoreTarget,
     ) -> Result<IgnoreRule, EngineError> {
         self.require_main_write()?;
-        let rule = self.preview_ignore_rule(repo_id, path, mode, target).await?;
+        let rule = self
+            .preview_ignore_rule(repo_id, path, mode, target)
+            .await?;
         let repo_target = self
             .engine
             .state
@@ -1209,7 +1206,12 @@ impl ScopedCoreHandle {
             .repositories
             .refresh_metadata(repo_id)
             .await?;
-        let snapshot = self.engine.state.status.snapshot_fast_cached(repo_id).await?;
+        let snapshot = self
+            .engine
+            .state
+            .status
+            .snapshot_fast_cached(repo_id)
+            .await?;
         let mut items = Vec::new();
         for rel in paths {
             let Some(file) = snapshot.files.iter().find(|f| f.path == rel) else {
@@ -1276,7 +1278,12 @@ impl ScopedCoreHandle {
         summary_mode: bool,
     ) -> Result<CommitMessageSuggestion, EngineError> {
         self.require_repo_read(repo_id)?;
-        let snapshot = self.engine.state.status.snapshot_fast_cached(repo_id).await?;
+        let snapshot = self
+            .engine
+            .state
+            .status
+            .snapshot_fast_cached(repo_id)
+            .await?;
         let target_paths: Vec<String> = if !paths.is_empty() {
             paths
         } else {
@@ -1955,7 +1962,10 @@ mod tests {
         std::fs::create_dir(&repo_root).unwrap();
         git(&repo_root, &["init", "--quiet"]);
         git(&repo_root, &["config", "user.name", "Engine Test"]);
-        git(&repo_root, &["config", "user.email", "engine@example.invalid"]);
+        git(
+            &repo_root,
+            &["config", "user.email", "engine@example.invalid"],
+        );
         std::fs::write(repo_root.join(".gitignore"), "ignored_dir/\n").unwrap();
         std::fs::write(repo_root.join("README.md"), "hello\n").unwrap();
         git(&repo_root, &["add", "."]);

@@ -4,7 +4,7 @@ members = ["."]
 
 [package]
 name = "gitcrest-desktop"
-version = "0.1.13"
+version = "0.2.0"
 edition = "2024"
 license = "Apache-2.0"
 
@@ -37,4 +37,10 @@ opt-level = 3
 [profile.dev.package.tree-sitter]
 opt-level = 3
 [profile.dev.package.tree-sitter-rust]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
 opt-level = 3

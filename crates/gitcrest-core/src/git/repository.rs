@@ -113,10 +113,7 @@ impl RepositoryGitPort for GitRepositoryAdapter {
                 return Ok(branch_opt);
             }
             match self
-                .git_output(
-                    &path_buf,
-                    ["symbolic-ref", "--quiet", "--short", "HEAD"],
-                )
+                .git_output(&path_buf, ["symbolic-ref", "--quiet", "--short", "HEAD"])
                 .await
             {
                 Ok(branch) if !branch.is_empty() => Ok(Some(branch)),

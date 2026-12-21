@@ -178,7 +178,12 @@ impl StatusSnapshotCache {
         }
     }
 
-    pub(crate) fn store_fast_full(&self, repo_id: &str, version: u64, snapshot: Arc<StatusSnapshot>) {
+    pub(crate) fn store_fast_full(
+        &self,
+        repo_id: &str,
+        version: u64,
+        snapshot: Arc<StatusSnapshot>,
+    ) {
         let mut cache = self.0.lock().unwrap_or_else(|error| error.into_inner());
         ensure_entry(&mut cache, repo_id);
         if let Some(entry) = cache.entries.get_mut(repo_id) {

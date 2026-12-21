@@ -2767,7 +2767,7 @@ dependencies = [
 
 [[package]]
 name = "gitcrest-core"
-version = "0.1.13"
+version = "0.2.0"
 dependencies = [
  "axum",
  "git2",
@@ -2790,7 +2790,7 @@ dependencies = [
 
 [[package]]
 name = "gitcrest-desktop"
-version = "0.1.13"
+version = "0.2.0"
 dependencies = [
  "env_logger",
  "gitcrest-core",
@@ -2810,14 +2810,18 @@ dependencies = [
 
 [[package]]
 name = "gitcrest-nshm"
-version = "0.1.13"
+version = "0.2.0"
 dependencies = [
+ "base64 0.22.1",
  "gitcrest-core",
  "gitcrest-syntax",
  "gpui-kit",
  "nsh-core",
  "nsh-platform-gpui",
+ "reqwest",
+ "ring",
  "ropey 1.6.1",
+ "semver",
  "serde",
  "serde_json",
  "tokio",
@@ -2825,7 +2829,7 @@ dependencies = [
 
 [[package]]
 name = "gitcrest-syntax"
-version = "0.1.13"
+version = "0.2.0"
 dependencies = [
  "regex",
  "ropey 1.6.1",

@@ -35,9 +35,9 @@ pub use engine::{
     PipelineRunSummary, PipelineStepSummary, PipelineTargetSummary, PullPreflightSummary,
     PushCommitSummary, PushPreflightSummary, RebaseCommitSummary, RebasePreviewSummary,
     RebaseTodoEntry, RemoteInfo, RemoteListSummary, ResetPreviewSummary, ScopedCoreHandle,
-    ShelfApplyPreviewSummary, ShelfSummary, SigningSummary, SigningTestSummary,
-    StashImportSummary, StashSummary, WindowCapability, WorkflowAdoptionSummary,
-    WorkflowParentSummary, WorkflowPreflightSummary, WorkflowRecoverySummary,
+    ShelfApplyPreviewSummary, ShelfSummary, SigningSummary, SigningTestSummary, StashImportSummary,
+    StashSummary, WindowCapability, WorkflowAdoptionSummary, WorkflowParentSummary,
+    WorkflowPreflightSummary, WorkflowRecoverySummary,
 };
 pub use events::envelope::EventEnvelope;
 pub use features::{

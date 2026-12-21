@@ -956,6 +956,9 @@ export interface GitCrestNativeApi {
   deleteCredential(host: string): Promise<boolean>;
   getAiSettings(): Promise<AiSettingsDto>;
   setAiSettingsJson(activeProviderId: string, providersJson: string): Promise<AiSettingsDto>;
+  getAppVersion(): string;
+  getUpdateStatus(): UpdateStatusDto;
+  checkForUpdates(repository: string): Promise<UpdateStatusDto>;
   on(event: "change", listener: (state: DesktopState) => void): () => void;
   onRepoEvent(repoId: string, listener: (event: RepoEventDto) => void): () => void;
   onGlobalEvent(listener: (event: RepoEventDto) => void): () => void;
@@ -987,6 +990,16 @@ export const NativeCommitGraph = nativeComponent<
   props: ["graphId", "selectedOid"],
   events: ["selectCommit", "contextCommit"],
 });
+
+export interface UpdateStatusDto {
+  state: string;
+  currentVersion: string;
+  latestVersion: string;
+  releaseUrl: string;
+  platform: string;
+  signatureVerified: boolean;
+  message: string;
+}
 
 export const NativeConflictView = nativeComponent<
   { sessionId: string; revision: number },

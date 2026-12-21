@@ -169,6 +169,28 @@ export function SettingsPage() {
     { id: "tools", label: "Tools, Languages & Updates" },
   ];
 
+  const updateStatus = signal<ReturnType<typeof GitCrest.getUpdateStatus>>(GitCrest.getUpdateStatus());
+  const checkingUpdates = signal(false);
+
+  async function runUpdateCheck() {
+    checkingUpdates.set(true);
+    try {
+      const next = await GitCrest.checkForUpdates("");
+      updateStatus.set(next);
+      if (next.state === "available") {
+        pushNotice("info", "Update available", next.message);
+      } else if (next.state === "error") {
+        pushNotice("error", "Update check failed", next.message);
+      } else {
+        pushNotice("success", "Up to date", next.message);
+      }
+    } catch (err) {
+      pushNotice("error", "Update check failed", formatCoreError(err));
+    } finally {
+      checkingUpdates.set(false);
+    }
+  }
+
   return (
     <View class="flex-1 flex-row min-h-0 min-w-0">
       {/* Left Settings Navigation Rail */}
@@ -943,16 +965,59 @@ export function SettingsPage() {
                   </View>
                 </View>
 
-                <View class={() => `p-4 rounded-lg border ${palette().border} ${palette().surface} flex-row items-center justify-between`}>
-                  <View class="flex-col gap-0.5">
-                    <Text class={() => `text-xs font-semibold ${palette().text}`}>
-                      GitCrest Native Desktop (NSH + GPUI)
-                    </Text>
-                    <Text class={() => `text-[11px] ${palette().textMuted}`}>
-                      v0.1.13 · In-process gitcrest-core · Zero WebView / Zero HTTP overhead
-                    </Text>
+                <View class={() => `p-4 rounded-lg border ${palette().border} ${palette().surface} flex-col gap-3`}>
+                  <View class="flex-row items-center justify-between">
+                    <View class="flex-col gap-0.5">
+                      <Text class={() => `text-xs font-semibold ${palette().text}`}>
+                        GitCrest Native Desktop (NSH + GPUI)
+                      </Text>
+                      <Text class={() => `text-[11px] ${palette().textMuted}`}>
+                        {() =>
+                          `v${updateStatus().currentVersion} · ${updateStatus().platform} · In-process gitcrest-core · Zero WebView / Zero HTTP`
+                        }
+                      </Text>
+                    </View>
+                    {() => {
+                      const st = updateStatus();
+                      const tone =
+                        st.state === "available"
+                          ? "warning"
+                          : st.state === "error"
+                            ? "danger"
+                            : "success";
+                      const label =
+                        st.state === "available"
+                          ? `v${st.latestVersion} Available`
+                          : st.state === "error"
+                            ? "Check Failed"
+                            : "Up to Date";
+                      return <Badge label={label} tone={tone} />;
+                    }}
                   </View>
-                  <Badge label="Up to Date" tone="success" />
+                  {() => {
+                    const msg = updateStatus().message;
+                    return msg ? (
+                      <Text class={() => `text-[11px] ${palette().textSecondary}`}>{msg}</Text>
+                    ) : null;
+                  }}
+                  <View class="flex-row items-center gap-2">
+                    <Button
+                      label={checkingUpdates() ? "Checking..." : "Check for Updates"}
+                      size="sm"
+                      disabled={checkingUpdates()}
+                      onPress={() => void runUpdateCheck()}
+                    />
+                    {() =>
+                      updateStatus().state === "available" ? (
+                        <Button
+                          label="Open Release Page"
+                          variant="primary"
+                          size="sm"
+                          onPress={() => GitCrest.openExternalUrl(updateStatus().releaseUrl)}
+                        />
+                      ) : null
+                    }
+                  </View>
                 </View>
               </View>
             );

@@ -226,17 +226,26 @@ fn classify_leaf_node(node: Node<'_>) -> Option<HighlightTokenKind> {
     }
     if matches!(
         kind,
-        "property_identifier" | "field_identifier" | "shorthand_property_identifier" | "property_name"
+        "property_identifier"
+            | "field_identifier"
+            | "shorthand_property_identifier"
+            | "property_name"
     ) {
         return Some(HighlightTokenKind::Property);
     }
-    if matches!(kind, "tag_name" | "jsx_opening_element" | "jsx_closing_element") {
+    if matches!(
+        kind,
+        "tag_name" | "jsx_opening_element" | "jsx_closing_element"
+    ) {
         return Some(HighlightTokenKind::Tag);
     }
     if matches!(kind, "identifier" | "shorthand_field_identifier") {
         if let Some(parent) = node.parent() {
             let parent_kind = parent.kind();
-            if parent.child_by_field_name("name").is_some_and(|n| n.id() == node.id()) {
+            if parent
+                .child_by_field_name("name")
+                .is_some_and(|n| n.id() == node.id())
+            {
                 if parent_kind.contains("function")
                     || parent_kind.contains("method")
                     || parent_kind.contains("macro")
@@ -321,15 +330,39 @@ fn highlight_markdown_lines(source: &str, byte_window: Option<Range<usize>>) -> 
         let trimmed = line.trim_start();
         if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
             in_fence = !in_fence;
-            push_clamped(&mut spans, line_start, line_end, &window, HighlightTokenKind::Comment);
+            push_clamped(
+                &mut spans,
+                line_start,
+                line_end,
+                &window,
+                HighlightTokenKind::Comment,
+            );
             continue;
         }
         if in_fence {
-            push_clamped(&mut spans, line_start, line_end, &window, HighlightTokenKind::String);
+            push_clamped(
+                &mut spans,
+                line_start,
+                line_end,
+                &window,
+                HighlightTokenKind::String,
+            );
         } else if trimmed.starts_with('#') {
-            push_clamped(&mut spans, line_start, line_end, &window, HighlightTokenKind::Keyword);
+            push_clamped(
+                &mut spans,
+                line_start,
+                line_end,
+                &window,
+                HighlightTokenKind::Keyword,
+            );
         } else if trimmed.starts_with('>') {
-            push_clamped(&mut spans, line_start, line_end, &window, HighlightTokenKind::Comment);
+            push_clamped(
+                &mut spans,
+                line_start,
+                line_end,
+                &window,
+                HighlightTokenKind::Comment,
+            );
         }
     }
     spans

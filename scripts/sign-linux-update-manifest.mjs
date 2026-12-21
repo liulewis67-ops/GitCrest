@@ -3,7 +3,7 @@ import { randomUUID, createPrivateKey } from "node:crypto";
 import { readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { dump, load } from "js-yaml";
-import { signLinuxUpdateInfo } from "../electron/main/update-manifest-signature-policy.mjs";
+import { signLinuxUpdateInfo } from "./update-manifest-signature-policy.mjs";
 
 async function main() {
   const [, , manifestPath, privateKeyPath] = process.argv;

@@ -686,9 +686,14 @@ mod tests {
         assert!(diff.rows[1].old_spans.len() > 2);
         assert!(diff.rows[9].old_inline_diff.len() == 1);
         assert!(diff.rows[9].new_inline_diff.len() == 1);
+        let max_ms = if cfg!(debug_assertions) {
+            3000.0
+        } else {
+            1000.0
+        };
         assert!(
-            diff.build_ms < 1500.0,
-            "10k-line syntax diff build should stay fast, got {:.2}ms",
+            diff.build_ms < max_ms,
+            "10k-line syntax diff build should stay fast (< {max_ms:.0}ms), got {:.2}ms",
             diff.build_ms
         );
         println!(

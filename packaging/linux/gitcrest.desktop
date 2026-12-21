@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=GitCrest
+Comment=High-performance native Git client built with NSH and GPUI
+Exec=gitcrest %F
+Icon=gitcrest
+Terminal=false
+Type=Application
+Categories=Development;RevisionControl;
+StartupWMClass=GitCrest

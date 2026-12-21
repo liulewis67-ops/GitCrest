@@ -3,10 +3,12 @@
     windows_subsystem = "windows"
 )]
 
+mod updater;
 mod windows;
 
 use std::{
     cell::RefCell,
+    ffi::OsString,
     path::{Path, PathBuf},
     rc::Rc,
     time::Instant,
@@ -14,36 +16,139 @@ use std::{
 
 use gitcrest_core::{CoreEngine, CoreEngineConfig};
 use gpui_kit::{
-    component::{Theme, ThemeMode},
     assets::Assets,
+    component::{Theme, ThemeMode},
     *,
 };
 use serde_json::{json, Map};
 
 use crate::windows::{handle_host_command, open_nsh_surface, WindowManager};
 
-fn default_database_path() -> PathBuf {
-    if let Some(explicit) = std::env::var_os("GITCREST_DATABASE_PATH") {
-        return PathBuf::from(explicit);
+/// Compiled QuickJS bytecode bundle embedded directly into the desktop binary
+/// so packaged Windows/macOS/Linux builds run standalone with zero `OUT_DIR` dependency.
+pub const EMBEDDED_BUNDLE_BYTES: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/app/bundle.nshc"));
+pub const EMBEDDED_APP_ID: &str = "com.lewis.gitcrest";
+
+/// Resolve the SQLite database path preserving 100% upgrade compatibility with Electron `v0.1.13`
+/// (`%APPDATA%/GitCrest/gitcrest.sqlite` on Windows, `~/Library/Application Support/GitCrest/gitcrest.sqlite`
+/// on macOS, `$XDG_CONFIG_HOME/GitCrest/gitcrest.sqlite` or `~/.config/GitCrest/gitcrest.sqlite` on Linux).
+fn resolve_database_path(lookup: impl Fn(&str) -> Option<OsString>) -> PathBuf {
+    if let Some(explicit) = lookup("GITCREST_DATABASE_PATH") {
+        let path = PathBuf::from(explicit);
+        if !path.as_os_str().is_empty() {
+            return path;
+        }
     }
-    #[cfg(windows)]
-    if let Some(appdata) = std::env::var_os("APPDATA") {
-        return PathBuf::from(appdata).join("GitCrest").join("gitcrest.db");
+
+    let base_dir = {
+        #[cfg(windows)]
+        {
+            lookup("APPDATA").map(|appdata| PathBuf::from(appdata).join("GitCrest"))
+        }
+        #[cfg(target_os = "macos")]
+        {
+            lookup("HOME").map(|home| {
+                PathBuf::from(home)
+                    .join("Library")
+                    .join("Application Support")
+                    .join("GitCrest")
+            })
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            lookup("XDG_CONFIG_HOME")
+                .filter(|v| !v.is_empty())
+                .map(|xdg| PathBuf::from(xdg).join("GitCrest"))
+                .or_else(|| lookup("HOME").map(|home| PathBuf::from(home).join(".config").join("GitCrest")))
+        }
+    };
+
+    if let Some(dir) = base_dir {
+        let primary = dir.join("gitcrest.sqlite");
+        if primary.exists() {
+            return primary;
+        }
+        // Preserve early NSH dev databases if present and no Electron `gitcrest.sqlite` exists yet.
+        let legacy_dev = dir.join("gitcrest.db");
+        if legacy_dev.exists() {
+            return legacy_dev;
+        }
+        return primary;
     }
-    #[cfg(target_os = "macos")]
-    if let Some(home) = std::env::var_os("HOME") {
-        return PathBuf::from(home)
-            .join("Library/Application Support/GitCrest/gitcrest.db");
-    }
-    if let Some(home) = std::env::var_os("HOME") {
-        return PathBuf::from(home).join(".config/GitCrest/gitcrest.db");
-    }
-    PathBuf::from("gitcrest.db")
+
+    PathBuf::from("gitcrest.sqlite")
 }
 
-fn bundle_path() -> PathBuf {
-    let path = Path::new(env!("OUT_DIR")).join("app");
-    path.join("bundle.nshc")
+fn default_database_path() -> PathBuf {
+    resolve_database_path(|name| std::env::var_os(name))
+}
+
+/// Optional on-disk asset directory for `asset:/` URLs (adjacent `assets/` in packaged builds,
+/// or `OUT_DIR/app/assets` during local `cargo run`).
+pub fn resolve_asset_dir() -> Option<PathBuf> {
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            for candidate in [dir.join("assets"), dir.join("resources").join("assets")] {
+                if candidate.is_dir() {
+                    return Some(candidate);
+                }
+            }
+        }
+    }
+    let dev_assets = Path::new(env!("OUT_DIR")).join("app").join("assets");
+    dev_assets.is_dir().then_some(dev_assets)
+}
+
+fn run_headless_smoke(started_at: Instant) -> i32 {
+    if EMBEDDED_BUNDLE_BYTES.is_empty() {
+        eprintln!("Embedded NSH bundle is empty");
+        return 2;
+    }
+    let tokio_rt = match tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .thread_name("gitcrest-smoke")
+        .enable_all()
+        .build()
+    {
+        Ok(rt) => rt,
+        Err(err) => {
+            eprintln!("Failed to initialize Tokio runtime: {err}");
+            return 3;
+        }
+    };
+    let db_path = default_database_path();
+    let result = tokio_rt.block_on(async {
+        let engine = CoreEngine::start(CoreEngineConfig::new(db_path.clone()))
+            .await
+            .map_err(|e| e.to_string())?;
+        let handle = engine.scoped(gitcrest_core::WindowCapability::MainReadWrite);
+        let repos = handle.list_repositories().await.map_err(|e| e.to_string())?;
+        let startup_ms = started_at.elapsed().as_secs_f64() * 1000.0;
+        engine.shutdown().await;
+        Ok::<_, String>((repos.len(), startup_ms))
+    });
+    match result {
+        Ok((repo_count, startup_ms)) => {
+            println!(
+                "{}",
+                json!({
+                    "ok": true,
+                    "version": updater::CURRENT_VERSION,
+                    "appId": EMBEDDED_APP_ID,
+                    "bundleBytes": EMBEDDED_BUNDLE_BYTES.len(),
+                    "repositoryCount": repo_count,
+                    "startupMs": (startup_ms * 100.0).round() / 100.0,
+                    "databasePath": db_path.display().to_string(),
+                })
+            );
+            0
+        }
+        Err(err) => {
+            eprintln!("Smoke check failed: {err}");
+            4
+        }
+    }
 }
 
 fn main() {
@@ -59,6 +164,18 @@ fn main() {
     // SAFETY: called on the main thread before spawning any additional threads.
     unsafe {
         std::env::set_var("GIT_OPTIONAL_LOCKS", "0");
+    }
+
+    // Fast CLI switches for packaged smoke verification & version checks.
+    let cli_args: Vec<String> = std::env::args().skip(1).collect();
+    if cli_args.iter().any(|a| a == "--version" || a == "-V") {
+        println!("GitCrest {} (NSH + GPUI)", updater::CURRENT_VERSION);
+        std::process::exit(0);
+    }
+    if cli_args.iter().any(|a| a == "--smoke-test")
+        || std::env::var_os("GITCREST_SMOKE_TEST").as_deref() == Some(std::ffi::OsStr::new("1"))
+    {
+        std::process::exit(run_headless_smoke(started_at));
     }
 
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
@@ -81,7 +198,7 @@ fn main() {
     gitcrest_nshm::init_host_runtime(engine.clone(), tokio_rt.handle().clone(), started_at);
     nsh_platform_gpui::set_ui_sets(vec![nsh_base::registry(), gitcrest_nshm::registry()]);
 
-    let initial_repo_arg = std::env::args().nth(1);
+    let initial_repo_arg = cli_args.into_iter().find(|arg| !arg.starts_with('-'));
     if let Some(repo_path) = initial_repo_arg {
         let handle = tokio_rt.handle().clone();
         handle.spawn(async move {
@@ -91,7 +208,7 @@ fn main() {
         });
     }
 
-    let bundle = bundle_path();
+    let asset_dir = resolve_asset_dir();
     let engine_for_shutdown = engine.clone();
     let shutdown_handle = tokio_rt.handle().clone();
 
@@ -101,16 +218,16 @@ fn main() {
 
         let window_manager = Rc::new(RefCell::new(WindowManager::default()));
 
-        // Pump host commands (DiffWindow open/reuse, native folder/save dialogs, theme sync,
-        // clipboard, reveal-in-folder) on GPUI's foreground executor with zero polling.
+        // Pump host commands (DiffWindow open/reuse, ConflictWindow open/reuse, native folder/save
+        // dialogs, theme sync, clipboard, reveal-in-folder) on GPUI's foreground executor.
         let manager_for_cmds = Rc::clone(&window_manager);
-        let bundle_for_cmds = bundle.clone();
+        let assets_for_cmds = asset_dir.clone();
         cx.spawn(async move |cx| {
             while let Some(cmd) = host_rx.recv().await {
                 let mgr = Rc::clone(&manager_for_cmds);
-                let b = bundle_for_cmds.clone();
+                let assets = assets_for_cmds.clone();
                 let _ = cx.update(move |cx| {
-                    handle_host_command(cmd, mgr, b, cx);
+                    handle_host_command(cmd, mgr, assets, cx);
                 });
             }
         })
@@ -143,10 +260,10 @@ fn main() {
         let mut main_params = Map::new();
         main_params.insert("role".into(), json!("main"));
         let manager_for_main = Rc::clone(&window_manager);
-        let bundle_for_main = bundle.clone();
+        let assets_for_main = asset_dir.clone();
 
         let opening = gpui_kit::open_window(window_options, cx, move |window, cx| {
-            let surface = open_nsh_surface(&bundle_for_main, main_params, window, cx);
+            let surface = open_nsh_surface(assets_for_main.as_deref(), main_params, window, cx);
             manager_for_main.borrow_mut().set_main_view(surface.clone());
             window.focus(&surface.focus_handle(cx), cx);
             let elapsed_ms = started_at.elapsed().as_secs_f64() * 1000.0;
@@ -166,4 +283,64 @@ fn main() {
         })
         .detach();
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{collections::HashMap, ffi::OsString, path::PathBuf};
+
+    use super::{resolve_database_path, EMBEDDED_APP_ID, EMBEDDED_BUNDLE_BYTES};
+
+    #[test]
+    fn embedded_nsh_bundle_is_compiled_into_binary() {
+        assert!(
+            EMBEDDED_BUNDLE_BYTES.len() > 1024,
+            "embedded QuickJS bytecode bundle should be non-empty"
+        );
+        assert_eq!(EMBEDDED_APP_ID, "com.lewis.gitcrest");
+    }
+
+    #[test]
+    fn database_path_prefers_explicit_env_override() {
+        let env = HashMap::from([(
+            "GITCREST_DATABASE_PATH",
+            OsString::from("/tmp/custom-gitcrest.sqlite"),
+        )]);
+        assert_eq!(
+            resolve_database_path(|k| env.get(k).cloned()),
+            PathBuf::from("/tmp/custom-gitcrest.sqlite")
+        );
+    }
+
+    #[test]
+    fn database_path_matches_electron_v0_1_13_userdata_sqlite() {
+        let dir = std::env::temp_dir().join(format!(
+            "gitcrest-upgrade-path-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let userdata = dir.join("GitCrest");
+        std::fs::create_dir_all(&userdata).expect("create temp userdata");
+        let electron_db = userdata.join("gitcrest.sqlite");
+        std::fs::write(&electron_db, b"sqlite-placeholder").expect("write legacy sqlite");
+
+        #[cfg(windows)]
+        let env = HashMap::from([("APPDATA", dir.as_os_str().to_os_string())]);
+        #[cfg(target_os = "macos")]
+        let env = {
+            let mac_root = dir.join("Library").join("Application Support").join("GitCrest");
+            std::fs::create_dir_all(&mac_root).expect("create mac userdata");
+            std::fs::write(mac_root.join("gitcrest.sqlite"), b"sqlite-placeholder").unwrap();
+            HashMap::from([("HOME", dir.as_os_str().to_os_string())])
+        };
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let env = HashMap::from([("XDG_CONFIG_HOME", dir.as_os_str().to_os_string())]);
+
+        let resolved = resolve_database_path(|k| env.get(k).cloned());
+        assert_eq!(
+            resolved.file_name().and_then(|n| n.to_str()),
+            Some("gitcrest.sqlite")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

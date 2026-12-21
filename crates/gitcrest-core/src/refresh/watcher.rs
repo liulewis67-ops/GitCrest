@@ -252,7 +252,9 @@ async fn reconcile_repositories<R, G>(
                 registrations.insert(repository.repo_id.clone(), registration);
                 // B-04 fix: skip duplicate full refresh storm if the repo just completed its
                 // initial status snapshot when opened.
-                if !status.has_recent_full_snapshot(&repository.repo_id, WATCHER_ATTACH_SUPPRESS_WINDOW) {
+                if !status
+                    .has_recent_full_snapshot(&repository.repo_id, WATCHER_ATTACH_SUPPRESS_WINDOW)
+                {
                     let scope = pending.entry(repository.repo_id).or_default();
                     scope.full("watcherAttached");
                     scope.repository_updated = true;
@@ -877,7 +879,12 @@ mod tests {
         let git = |arguments: &[&str]| {
             let mut command = Command::new("git");
             crate::git::process::apply_std_git_process_defaults(&mut command);
-            let output = command.arg("-C").arg(&root).args(arguments).output().unwrap();
+            let output = command
+                .arg("-C")
+                .arg(&root)
+                .args(arguments)
+                .output()
+                .unwrap();
             assert!(output.status.success());
         };
         git(&["init", "--quiet"]);
@@ -894,8 +901,13 @@ mod tests {
             .unwrap();
         let status = StatusService::new(repositories.clone());
         // Complete an initial fast snapshot right before starting the watcher.
-        let _ = status.snapshot_fast_cached(&repository.repo_id).await.unwrap();
-        assert!(status.has_recent_full_snapshot(&repository.repo_id, WATCHER_ATTACH_SUPPRESS_WINDOW));
+        let _ = status
+            .snapshot_fast_cached(&repository.repo_id)
+            .await
+            .unwrap();
+        assert!(
+            status.has_recent_full_snapshot(&repository.repo_id, WATCHER_ATTACH_SUPPRESS_WINDOW)
+        );
 
         let events = EventBus::default();
         let mut receiver = events.subscribe();

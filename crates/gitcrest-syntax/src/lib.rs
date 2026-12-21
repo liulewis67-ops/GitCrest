@@ -70,12 +70,19 @@ mod tests {
         ];
 
         for &(path, expected_lang, source) in samples {
-            assert_eq!(registry.detect_builtin(path), Some(expected_lang), "path {path}");
+            assert_eq!(
+                registry.detect_builtin(path),
+                Some(expected_lang),
+                "path {path}"
+            );
             let rope = Rope::from_str(source);
             let spans_str = highlight_source(&registry, expected_lang, source, None);
             let spans_rope = highlight_rope(&registry, expected_lang, &rope, None);
             assert!(!spans_str.is_empty(), "expected highlight spans for {path}");
-            assert_eq!(spans_str, spans_rope, "rope and str highlights must match for {path}");
+            assert_eq!(
+                spans_str, spans_rope,
+                "rope and str highlights must match for {path}"
+            );
 
             let extracted = extract_source_declarations(&registry, expected_lang, source);
             assert!(!extracted.recovered, "parse error in {path}");

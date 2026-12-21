@@ -1,25 +1,31 @@
 {
   "name": "gitcrest",
   "private": true,
-  "version": "0.1.13",
+  "version": "0.2.0",
   "license": "Apache-2.0",
   "type": "module",
-  "main": "out/main/index.js",
   "scripts": {
     "website:dev": "vite --config website/vite.config.mjs",
     "website:build": "vite build --config website/vite.config.mjs",
     "website:preview": "vite preview --config website/vite.config.mjs",
     "website:check": "node --check website/main.js && node --check website/vite.config.mjs && node website/verify.mjs",
     "website:smoke": "node website/verify-browser.mjs",
-    "dev": "electron-vite dev --watch",
+    "dev": "cargo run --manifest-path crates/gitcrest-desktop/Cargo.toml",
+    "desktop:dev": "cargo run --manifest-path crates/gitcrest-desktop/Cargo.toml",
+    "desktop:build": "cargo build --manifest-path crates/gitcrest-desktop/Cargo.toml --release",
+    "desktop:test": "cargo test --manifest-path crates/gitcrest-desktop/Cargo.toml -p gitcrest-nshm && cargo test --manifest-path crates/gitcrest-desktop/Cargo.toml --bin gitcrest-desktop",
+    "desktop:package": "node scripts/package-desktop.mjs",
+    "desktop:package:windows-release": "node scripts/package-desktop.mjs --platform=windows --require-installer",
+    "desktop:package:macos-release": "node scripts/package-desktop.mjs --platform=macos",
+    "desktop:package:linux-release": "node scripts/package-desktop.mjs --platform=linux",
     "debug": "node scripts/debug.mjs",
     "debug:core": "node scripts/debug.mjs --core-only",
     "frontend:dev": "vite",
     "frontend:boundaries": "node scripts/check-frontend-import-boundaries.mjs",
-    "build": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json && electron-vite build",
+    "build": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json && pnpm desktop:build",
     "test": "vitest run --config vitest.config.ts",
     "test:e2e": "vitest run --config vitest.e2e.config.ts",
-    "check": "pnpm frontend:boundaries && pnpm build && cargo fmt --manifest-path crates/gitcrest-core/Cargo.toml --check && cargo clippy --manifest-path crates/gitcrest-core/Cargo.toml --all-targets -- -D warnings && cargo build --manifest-path crates/gitcrest-core/Cargo.toml && pnpm test && cargo test --manifest-path crates/gitcrest-core/Cargo.toml && pnpm test:e2e",
+    "check": "pnpm frontend:boundaries && tsc --noEmit && tsc --noEmit -p tsconfig.test.json && cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && pnpm desktop:test && pnpm test && pnpm website:check",
     "test:packaged": "node scripts/packaged-smoke.mjs",
     "icons:export": "node scripts/export-app-icons.mjs",
     "api:types": "openapi-typescript doc/api/v1.yaml -o src/api/schema.ts",
@@ -28,16 +34,9 @@
     "frontend:preview": "vite preview",
     "core:dev": "cargo run --manifest-path crates/gitcrest-core/Cargo.toml",
     "core:build": "cargo build --manifest-path crates/gitcrest-core/Cargo.toml --release",
-    "electron:dev": "electron-vite dev --watch",
-    "electron:build": "pnpm core:build && tsc --noEmit && electron-vite build",
-    "electron:package": "pnpm electron:build && electron-builder --publish never",
-    "electron:package:windows-release": "pnpm electron:build && electron-builder --config electron-builder.desktop-release.mjs --win nsis --x64 --publish never",
-    "electron:package:macos-release": "pnpm electron:build && electron-builder --config electron-builder.desktop-release.mjs --mac dmg zip --publish never",
-    "electron:package:linux-release": "pnpm electron:build && electron-builder --config electron-builder.linux-release.mjs --linux AppImage --x64 --publish never",
     "release:sign-linux-update-manifest": "node scripts/sign-linux-update-manifest.mjs"
   },
   "dependencies": {
-    "electron-updater": "6.8.10",
     "ws": "^8.22.0"
   },
   "devDependencies": {
@@ -49,15 +48,12 @@
     "@types/node": "^24.0.0",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
-    "@types/ws": "^8.18.2",
+    "@types/ws": "^8.18.1",
     "@vitejs/plugin-react": "^4.6.0",
     "@willbooster/tree-sitter-javascript": "^2.0.3",
     "@willbooster/tree-sitter-rust": "^1.10.3",
     "@willbooster/tree-sitter-typescript": "^2.0.7",
     "@willbooster/web-tree-sitter": "^1.3.0",
-    "electron": "45.3.2",
-    "electron-builder": "^26.0.0",
-    "electron-vite": "^4.0.0",
     "js-yaml": "4.3.2",
     "jsdom": "^30.1.2",
     "monaco-editor": "^0.57.0",
@@ -75,47 +71,5 @@
     "typescript": "~5.8.3",
     "vite": "^7.3.8",
     "vitest": "^5.0.3"
-  },
-  "build": {
-    "appId": "com.lewis.gitcrest",
-    "productName": "GitCrest",
-    "files": [
-      "out/**"
-    ],
-    "win": {
-      "target": "nsis",
-      "extraResources": [
-        {
-          "from": "crates/gitcrest-core/target/release/gitcrest-core.exe",
-          "to": "bin/gitcrest-core.exe"
-        }
-      ]
-    },
-    "nsis": {
-      "oneClick": false,
-      "perMachine": false,
-      "include": "build/installer.nsh"
-    },
-    "mac": {
-      "target": [
-        "dmg",
-        "zip"
-      ],
-      "extraResources": [
-        {
-          "from": "crates/gitcrest-core/target/release/gitcrest-core",
-          "to": "bin/gitcrest-core"
-        }
-      ]
-    },
-    "linux": {
-      "target": "AppImage",
-      "extraResources": [
-        {
-          "from": "crates/gitcrest-core/target/release/gitcrest-core",
-          "to": "bin/gitcrest-core"
-        }
-      ]
-    }
   }
 }

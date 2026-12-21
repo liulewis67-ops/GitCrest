@@ -11,7 +11,7 @@ use crate::{
         operation::OperationCommand,
         operation_action::{OperationActionKind, OperationActionRequest},
         pipeline::{
-            validate_rules, AfterConflictResolved, ConflictPolicy, Confirmation, ExecutionMode,
+            validate_rules, AfterConflictResolved, Confirmation, ConflictPolicy, ExecutionMode,
             HookCommand, MergeMode, PipelineRule, PipelineTarget, PipelineTrigger,
         },
         remote::PushTags,
@@ -641,7 +641,10 @@ fn to_camel_json_str<T: Serialize>(value: &T) -> String {
 impl ScopedCoreHandle {
     // === Conflict Resolution & Workflow Recovery (ConflictSession-compatible) ===
 
-    pub async fn adopt_workflow(&self, repo_id: &str) -> Result<WorkflowAdoptionSummary, EngineError> {
+    pub async fn adopt_workflow(
+        &self,
+        repo_id: &str,
+    ) -> Result<WorkflowAdoptionSummary, EngineError> {
         self.require_main_write()?;
         let Json(dto) = workflows::handlers::adopt_repository_workflow(
             State(self.engine.state.clone()),
@@ -703,6 +706,7 @@ impl ScopedCoreHandle {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn save_conflict_file(
         &self,
         repo_id: &str,
@@ -733,6 +737,7 @@ impl ScopedCoreHandle {
         Ok(task)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn choose_conflict_side(
         &self,
         repo_id: &str,
@@ -1050,6 +1055,7 @@ impl ScopedCoreHandle {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn start_interactive_rebase(
         &self,
         repo_id: &str,
@@ -1192,11 +1198,7 @@ impl ScopedCoreHandle {
                     status: to_camel_json_str(&op.state.status),
                     wait_reason: op.state.wait_reason.as_ref().map(to_camel_json_str),
                     version: op.version,
-                    allowed_actions: view
-                        .allowed_actions
-                        .iter()
-                        .map(to_camel_json_str)
-                        .collect(),
+                    allowed_actions: view.allowed_actions.iter().map(to_camel_json_str).collect(),
                     updated_at_ms: op.updated_at_ms,
                 }
             })
@@ -1211,13 +1213,13 @@ impl ScopedCoreHandle {
         action_kind: &str,
     ) -> Result<Option<TaskSnapshot>, EngineError> {
         self.require_main_write()?;
-        let kind: OperationActionKind =
-            serde_json::from_value(serde_json::Value::String(action_kind.to_owned())).map_err(
-                |_| EngineError::Api {
-                    status: 400,
-                    message: format!("Unknown operation action kind: {action_kind}"),
-                },
-            )?;
+        let kind: OperationActionKind = serde_json::from_value(serde_json::Value::String(
+            action_kind.to_owned(),
+        ))
+        .map_err(|_| EngineError::Api {
+            status: 400,
+            message: format!("Unknown operation action kind: {action_kind}"),
+        })?;
         let req = OperationActionRequest {
             request_id: format!(
                 "nsh-{}-{}",
@@ -1252,10 +1254,8 @@ impl ScopedCoreHandle {
         self.require_repo_read(repo_id)?;
         let preflight =
             remotes::handlers::read_pull_preview(&self.engine.state, repo_id.to_owned()).await?;
-        let can_pull_merge =
-            preflight.can_pull(crate::domain::remote::RemotePullStrategy::Merge);
-        let can_pull_rebase =
-            preflight.can_pull(crate::domain::remote::RemotePullStrategy::Rebase);
+        let can_pull_merge = preflight.can_pull(crate::domain::remote::RemotePullStrategy::Merge);
+        let can_pull_rebase = preflight.can_pull(crate::domain::remote::RemotePullStrategy::Rebase);
         Ok(PullPreflightSummary {
             repo_id: preflight.repo_id,
             local_branch: preflight.local_branch,
@@ -1926,7 +1926,10 @@ impl ScopedCoreHandle {
                     .repository_targets
                     .task_target(rid)
                     .await?;
-                (Some(target.repository_path), identity::service::Scope::Local)
+                (
+                    Some(target.repository_path),
+                    identity::service::Scope::Local,
+                )
             }
             None => (None, identity::service::Scope::Global),
         };
@@ -2075,7 +2078,10 @@ impl ScopedCoreHandle {
         })
     }
 
-    pub async fn select_account(&self, account_id: &str) -> Result<AccountSummaryInfo, EngineError> {
+    pub async fn select_account(
+        &self,
+        account_id: &str,
+    ) -> Result<AccountSummaryInfo, EngineError> {
         self.require_main_write()?;
         let a = self
             .engine
@@ -2116,7 +2122,9 @@ impl ScopedCoreHandle {
         let host = host.to_owned();
         let status = tokio::task::spawn_blocking(move || manager.status(&host))
             .await
-            .map_err(|_| ApiError::from_credential_error(crate::credentials::CredentialError::Unavailable))?
+            .map_err(|_| {
+                ApiError::from_credential_error(crate::credentials::CredentialError::Unavailable)
+            })?
             .map_err(ApiError::from_credential_error)?;
         Ok(CredentialStatusSummary {
             host: status.host,
@@ -2138,7 +2146,9 @@ impl ScopedCoreHandle {
         let token = token.to_owned();
         let status = tokio::task::spawn_blocking(move || manager.set(&host, &username, &token))
             .await
-            .map_err(|_| ApiError::from_credential_error(crate::credentials::CredentialError::Unavailable))?
+            .map_err(|_| {
+                ApiError::from_credential_error(crate::credentials::CredentialError::Unavailable)
+            })?
             .map_err(ApiError::from_credential_error)?;
         Ok(CredentialStatusSummary {
             host: status.host,
@@ -2153,7 +2163,9 @@ impl ScopedCoreHandle {
         let host = host.to_owned();
         tokio::task::spawn_blocking(move || manager.delete(&host))
             .await
-            .map_err(|_| ApiError::from_credential_error(crate::credentials::CredentialError::Unavailable))?
+            .map_err(|_| {
+                ApiError::from_credential_error(crate::credentials::CredentialError::Unavailable)
+            })?
             .map_err(ApiError::from_credential_error)?;
         Ok(())
     }
@@ -2202,8 +2214,8 @@ impl ScopedCoreHandle {
                 })
                 .collect(),
         };
-        let Json(s) = settings::set_ai_settings(State(self.engine.state.clone()), Ok(Json(req)))
-            .await?;
+        let Json(s) =
+            settings::set_ai_settings(State(self.engine.state.clone()), Ok(Json(req))).await?;
         Ok(AiSettingsSummary {
             active_provider_id: s.active_provider_id,
             providers: s

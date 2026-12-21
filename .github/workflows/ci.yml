@@ -29,23 +29,42 @@ jobs:
           components: clippy, rustfmt
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            crates/gitcrest-desktop -> target
 
       - run: pnpm install --frozen-lockfile
 
-      - run: pnpm check
-
-      - name: Build browser renderer
-        run: pnpm frontend:build
-
-      - name: Check the built website in Chromium
+      - name: Give Git a commit identity
         run: |
+          git config --global user.name "GitCrest CI"
+          git config --global user.email "ci@example.invalid"
+
+      - name: Rust core & syntax workspace checks
+        run: |
+          cargo fmt --check
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace
+
+      - name: NSH + GPUI native desktop tests & release build
+        run: |
+          pnpm desktop:test
+          pnpm desktop:build
+
+      - name: Website & demo front-end checks
+        run: |
+          pnpm frontend:boundaries
+          pnpm exec tsc --noEmit
+          pnpm exec tsc --noEmit -p tsconfig.test.json
+          pnpm test
           pnpm website:check
           pnpm website:build
           pnpm exec playwright install chromium
           pnpm website:smoke
 
   package-smoke:
-    name: Package smoke (${{ matrix.os }})
+    name: Native package smoke (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -67,85 +86,39 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: crates/gitcrest-core -> target
+          workspaces: crates/gitcrest-desktop -> target
+
+      - name: Install Linux GPUI / AppImage dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfontconfig1-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libvulkan-dev pkg-config fuse
 
       - run: pnpm install --frozen-lockfile
 
-      - name: Package Windows app
+      - name: Package native Windows NSIS installer
         if: runner.os == 'Windows'
-        run: pnpm electron:package
-        env:
-          CSC_LINK: ${{ secrets.WINDOWS_CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CSC_KEY_PASSWORD }}
-          EXPECT_SIGNED_PACKAGE: ${{ secrets.WINDOWS_CSC_LINK != '' }}
+        run: pnpm desktop:package:windows-release
 
-      - name: Verify Windows package signature when a certificate is configured
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          EXPECT_SIGNED_PACKAGE: ${{ secrets.WINDOWS_CSC_LINK != '' }}
-        run: |
-          if ($env:EXPECT_SIGNED_PACKAGE -ne 'true') {
-            Write-Host 'No Windows signing certificate secret is configured; this is an unsigned smoke build.'
-            exit 0
-          }
-          $installer = Get-ChildItem -LiteralPath dist -Filter 'GitCrest Setup *.exe' | Select-Object -First 1
-          if (-not $installer) { throw 'The NSIS installer was not generated.' }
-          $signature = Get-AuthenticodeSignature -LiteralPath $installer.FullName
-          if ($signature.Status -ne 'Valid') { throw "Expected a valid Authenticode signature, got $($signature.Status)." }
-
-      - name: Package macOS app
+      - name: Package native macOS DMG and ZIP
         if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          if [[ -z "$CSC_LINK" || -z "$APPLE_ID" || -z "$APPLE_APP_SPECIFIC_PASSWORD" || -z "$APPLE_TEAM_ID" ]]; then
-            unset CSC_LINK CSC_KEY_PASSWORD
-          fi
-          pnpm electron:package:macos-release
-        env:
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          GITCREST_RELEASE_PLATFORM: darwin
-          CSC_LINK: ${{ secrets.MACOS_CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.MACOS_CSC_KEY_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: pnpm desktop:package:macos-release
 
-      - name: Verify macOS app signature
-        if: runner.os == 'macOS'
-        shell: bash
-        env:
-          MACOS_NOTARIZED: ${{ secrets.MACOS_CSC_LINK != '' && secrets.APPLE_ID != '' && secrets.APPLE_APP_SPECIFIC_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
-        run: |
-          app_bundle=$(find dist -maxdepth 3 -path '*/GitCrest.app' -print -quit)
-          if [[ -z "$app_bundle" ]]; then
-            echo 'The packaged GitCrest.app was not generated.' >&2
-            exit 1
-          fi
-          codesign --verify --deep --strict "$app_bundle"
-          if [[ "$MACOS_NOTARIZED" == 'true' ]]; then
-            spctl --assess --type execute --verbose "$app_bundle"
-          fi
-
-      - name: Package Linux app
+      - name: Package native Linux AppImage
         if: runner.os == 'Linux'
-        run: pnpm electron:package
+        run: pnpm desktop:package:linux-release
 
-      - name: Launch the packaged app and check sidecar shutdown
-        if: runner.os != 'Linux'
+      - name: Run packaged single-binary smoke & GIT_ASKPASS verification
         run: pnpm test:packaged
-
-      - name: Launch the packaged app and check sidecar shutdown under Xvfb
-        if: runner.os == 'Linux'
-        run: xvfb-run -a pnpm test:packaged
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: gitcrest-package-${{ runner.os }}-${{ runner.arch }}
+          name: gitcrest-native-${{ runner.os }}-${{ runner.arch }}
           path: |
             dist/*.exe
             dist/*.dmg
             dist/*.zip
             dist/*.AppImage
+            dist/latest*.yml
           if-no-files-found: warn

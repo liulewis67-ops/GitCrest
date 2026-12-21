@@ -35,14 +35,12 @@ export function verifyLinuxUpdateInfoSignature(updateInfo, publicKeyBase64) {
   }
 }
 
-export function requireLinuxUpdateInfoSignature(updater, publicKeyBase64) {
-  const defaultSupportCheck = updater.isUpdateSupported.bind(updater);
-  updater.isUpdateSupported = async (updateInfo) => {
-    if (!verifyLinuxUpdateInfoSignature(updateInfo, publicKeyBase64)) {
-      throw new Error("Linux update manifest signature verification failed.");
-    }
-    return defaultSupportCheck(updateInfo);
-  };
+export function exportLinuxUpdatePublicKey(privateKeyInput) {
+  const privateKey = privateKeyInput?.type === "private" ? privateKeyInput : createPrivateKey(privateKeyInput);
+  if (privateKey.asymmetricKeyType !== "ed25519") {
+    throw new TypeError("Linux update manifest keys must use Ed25519.");
+  }
+  return createPublicKey(privateKey).export({ type: "spki", format: "der" }).toString("base64");
 }
 
 function canonicalizeJsonValue(value) {

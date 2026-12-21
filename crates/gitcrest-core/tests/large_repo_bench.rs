@@ -34,7 +34,10 @@ async fn benchmark_large_repo_open_and_first_snapshot() {
 
     run_git(&repo_root, &["init", "--quiet"]);
     run_git(&repo_root, &["config", "user.name", "Bench"]);
-    run_git(&repo_root, &["config", "user.email", "bench@example.invalid"]);
+    run_git(
+        &repo_root,
+        &["config", "user.email", "bench@example.invalid"],
+    );
     run_git(&repo_root, &["config", "core.autocrlf", "false"]);
     fs::write(repo_root.join(".gitignore"), "node_modules/\ntarget/\n").unwrap();
 
@@ -57,7 +60,10 @@ async fn benchmark_large_repo_open_and_first_snapshot() {
         .unwrap();
     }
     run_git(&repo_root, &["add", "."]);
-    run_git(&repo_root, &["commit", "--quiet", "-m", "initial mega commit"]);
+    run_git(
+        &repo_root,
+        &["commit", "--quiet", "-m", "initial mega commit"],
+    );
 
     // Heavy ignored directory (node_modules) that previously destroyed B-01 / B-04.
     for pkg in 0..50 {
@@ -96,7 +102,11 @@ async fn benchmark_large_repo_open_and_first_snapshot() {
         )
         .unwrap();
     }
-    fs::write(repo_root.join("src/mod_000/brand_new.ts"), "export const x = 1;\n").unwrap();
+    fs::write(
+        repo_root.join("src/mod_000/brand_new.ts"),
+        "export const x = 1;\n",
+    )
+    .unwrap();
 
     let db_path = dir.path().join("bench.sqlite");
     let engine = CoreEngine::start(CoreEngineConfig {

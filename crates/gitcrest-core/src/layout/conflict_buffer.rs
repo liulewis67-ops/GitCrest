@@ -181,7 +181,8 @@ fn shortest_edit(a: &[String], b: &[String], max_edits: usize) -> Option<Vec<Mov
         let mut k = -d;
         while k <= d {
             let mut x = if k == -d
-                || (k != d && frontier[(offset + k - 1) as usize] < frontier[(offset + k + 1) as usize])
+                || (k != d
+                    && frontier[(offset + k - 1) as usize] < frontier[(offset + k + 1) as usize])
             {
                 frontier[(offset + k + 1) as usize]
             } else {
@@ -211,7 +212,8 @@ fn backtrack(trace: &[Vec<isize>], n: isize, m: isize, offset: isize) -> Vec<Mov
         let frontier = &trace[d];
         let k = x - y;
         let prev_k = if k == -d_i
-            || (k != d_i && frontier[(offset + k - 1) as usize] < frontier[(offset + k + 1) as usize])
+            || (k != d_i
+                && frontier[(offset + k - 1) as usize] < frontier[(offset + k + 1) as usize])
         {
             k + 1
         } else {
@@ -372,7 +374,11 @@ pub fn with_eol(text: &str, line_ending: &str) -> String {
     }
 }
 
-pub fn render_merge3(regions: &[Merge3Region], mode: NonConflictingMode, line_ending: &str) -> String {
+pub fn render_merge3(
+    regions: &[Merge3Region],
+    mode: NonConflictingMode,
+    line_ending: &str,
+) -> String {
     let mut out = String::new();
     for region in regions {
         match region {
@@ -495,11 +501,11 @@ pub fn find_conflict_blocks(content: &str) -> Vec<ConflictBlock> {
             continue;
         }
         let mut sep_idx = None;
-        for idx in (start_idx + 1)..lines.len() {
-            if is_conflict_start(lines[idx].0) {
+        for (idx, (line, _, _)) in lines.iter().enumerate().skip(start_idx + 1) {
+            if is_conflict_start(line) {
                 break;
             }
-            if strip_line_ending(lines[idx].0) == "=======" {
+            if strip_line_ending(line) == "=======" {
                 sep_idx = Some(idx);
                 break;
             }
@@ -509,11 +515,11 @@ pub fn find_conflict_blocks(content: &str) -> Vec<ConflictBlock> {
             continue;
         };
         let mut end_idx = None;
-        for idx in (separator_index + 1)..lines.len() {
-            if is_conflict_start(lines[idx].0) {
+        for (idx, (line, _, _)) in lines.iter().enumerate().skip(separator_index + 1) {
+            if is_conflict_start(line) {
                 break;
             }
-            if is_conflict_end(lines[idx].0) {
+            if is_conflict_end(line) {
                 end_idx = Some(idx);
                 break;
             }
@@ -522,7 +528,8 @@ pub fn find_conflict_blocks(content: &str) -> Vec<ConflictBlock> {
             start_idx += 1;
             continue;
         };
-        let base_index = ((start_idx + 1)..separator_index).find(|&idx| is_conflict_base(lines[idx].0));
+        let base_index =
+            ((start_idx + 1)..separator_index).find(|&idx| is_conflict_base(lines[idx].0));
         let ours_end = base_index.unwrap_or(separator_index);
         let ours = content[lines[start_idx].2..lines[ours_end].1].to_owned();
         let theirs = content[lines[separator_index].2..lines[end_index].1].to_owned();
@@ -554,7 +561,8 @@ pub fn find_conflict_blocks(content: &str) -> Vec<ConflictBlock> {
 }
 
 pub fn replace_conflict_block(content: &str, block: &ConflictBlock, replacement: &str) -> String {
-    let mut out = String::with_capacity(content.len() - (block.end - block.start) + replacement.len());
+    let mut out =
+        String::with_capacity(content.len() - (block.end - block.start) + replacement.len());
     out.push_str(&content[..block.start]);
     out.push_str(replacement);
     out.push_str(&content[block.end..]);
@@ -659,7 +667,13 @@ pub fn smart_merge(base: &str, ours: &str, theirs: &str) -> Option<String> {
     if ours == base {
         return Some(theirs.to_owned());
     }
-    if let Some(by_line) = merge_tokens(&split_lines(base), &split_lines(ours), &split_lines(theirs), false, None) {
+    if let Some(by_line) = merge_tokens(
+        &split_lines(base),
+        &split_lines(ours),
+        &split_lines(theirs),
+        false,
+        None,
+    ) {
         return Some(by_line);
     }
     if base.len().max(ours.len()).max(theirs.len()) > MAX_WORD_MERGE_CHARS {
@@ -674,7 +688,10 @@ pub fn smart_merge(base: &str, ours: &str, theirs: &str) -> Option<String> {
     )
 }
 
-pub fn smart_merge_block(block: &ConflictBlock, regions: Option<&[Merge3Region]>) -> SmartMergeOutcome {
+pub fn smart_merge_block(
+    block: &ConflictBlock,
+    regions: Option<&[Merge3Region]>,
+) -> SmartMergeOutcome {
     let ours = with_eol(&block.ours, "\n");
     let theirs = with_eol(&block.theirs, "\n");
     if ours == theirs {
@@ -751,7 +768,11 @@ fn tokenize_words(text: &str) -> Vec<String> {
             i += 1;
         } else if ch.is_whitespace() {
             let start = i;
-            while i < chars.len() && chars[i].is_whitespace() && chars[i] != '\r' && chars[i] != '\n' {
+            while i < chars.len()
+                && chars[i].is_whitespace()
+                && chars[i] != '\r'
+                && chars[i] != '\n'
+            {
                 i += 1;
             }
             tokens.push(chars[start..i].iter().collect());
@@ -797,10 +818,13 @@ fn merge_tokens(
 
     let mut edits = ours_edits.clone();
     for edit in theirs_edits {
-        if ours_edits.iter().any(|other| *other == edit) {
+        if ours_edits.contains(&edit) {
             continue;
         }
-        if ours_edits.iter().any(|other| clashes(&edit, other, separated)) {
+        if ours_edits
+            .iter()
+            .any(|other| clashes(&edit, other, separated))
+        {
             return None;
         }
         edits.push(edit);
