@@ -68,30 +68,32 @@ export function Phase3Dialogs() {
     const dlg = activeDialog();
     if (!dlg) return;
 
-    if (dlg.kind === "ignoreRule") {
-      void GitCrest.previewIgnoreRule(dlg.repoId, dlg.path, ignoreMode(), ignoreTarget())
-        .then((rule) => ignorePreview.set(rule))
-        .catch(() => ignorePreview.set(null));
-    } else if (dlg.kind === "addWorktree") {
-      wtBranch.set(dlg.branch ?? "");
-      wtPath.set("");
-    } else if (dlg.kind === "reflog") {
-      reflogLoading.set(true);
-      void GitCrest.readReflog(dlg.repoId, reflogRef(), 0, 80)
-        .then((page) => reflogPage.set(page))
-        .catch((err) => pushNotice("error", formatCoreError(err)))
-        .finally(() => reflogLoading.set(false));
-    } else if (dlg.kind === "compare") {
-      if (dlg.base) compareBase.set(dlg.base);
-      if (dlg.head) compareHead.set(dlg.head);
-      compareResult.set(null);
-    } else if (dlg.kind === "submodules") {
-      submodulesLoading.set(true);
-      void GitCrest.listSubmodules(dlg.repoId)
-        .then((items) => submodulesList.set(items))
-        .catch((err) => pushNotice("error", formatCoreError(err)))
-        .finally(() => submodulesLoading.set(false));
-    }
+    queueMicrotask(() => {
+      if (dlg.kind === "ignoreRule") {
+        void GitCrest.previewIgnoreRule(dlg.repoId, dlg.path, ignoreMode(), ignoreTarget())
+          .then((rule) => ignorePreview.set(rule))
+          .catch(() => ignorePreview.set(null));
+      } else if (dlg.kind === "addWorktree") {
+        wtBranch.set(dlg.branch ?? "");
+        wtPath.set("");
+      } else if (dlg.kind === "reflog") {
+        reflogLoading.set(true);
+        void GitCrest.readReflog(dlg.repoId, reflogRef(), 0, 80)
+          .then((page) => reflogPage.set(page))
+          .catch((err) => pushNotice("error", formatCoreError(err)))
+          .finally(() => reflogLoading.set(false));
+      } else if (dlg.kind === "compare") {
+        if (dlg.base) compareBase.set(dlg.base);
+        if (dlg.head) compareHead.set(dlg.head);
+        compareResult.set(null);
+      } else if (dlg.kind === "submodules") {
+        submodulesLoading.set(true);
+        void GitCrest.listSubmodules(dlg.repoId)
+          .then((items) => submodulesList.set(items))
+          .catch((err) => pushNotice("error", formatCoreError(err)))
+          .finally(() => submodulesLoading.set(false));
+      }
+    });
   });
 
   async function refreshIgnorePreview(repoId: string, path: string) {
@@ -161,11 +163,10 @@ export function Phase3Dialogs() {
         }
       >
         <Input
-          class={() =>
-            `w-full px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
+          class={`w-full px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
           }
           placeholder="E:\path\to\repository"
-          value={() => openPath()}
+          value={openPath()}
           onChange={({ value }: { value: string }) => openPath.set(value)}
         />
       </Dialog>
@@ -194,7 +195,7 @@ export function Phase3Dialogs() {
           </View>
         }
       >
-        <Text class={() => `text-xs ${palette().text}`}>
+        <Text class={`text-xs ${palette().text}`}>
           {() => {
             const dlg = activeDialog();
             return dlg?.kind === "confirmRemoveRepo"
@@ -243,11 +244,10 @@ export function Phase3Dialogs() {
           if (dlg?.kind !== "ignoreRule") return null;
           return (
             <View class="flex-col gap-3">
-              <Text class={() => `text-xs font-mono ${palette().textSecondary}`}>{dlg.path}</Text>
+              <Text class={`text-xs font-mono ${palette().textSecondary}`}>{dlg.path}</Text>
               <View class="flex-row items-center gap-1.5">
                 {(["file", "extension", "folder"] as const).map((m) => (
                   <Button
-                    key={m}
                     label={m === "file" ? "Exact File" : m === "extension" ? "By Extension" : "Parent Folder"}
                     size="xs"
                     active={() => ignoreMode() === m}
@@ -279,12 +279,12 @@ export function Phase3Dialogs() {
                 />
               </View>
               {ignorePreview() ? (
-                <View class={() => `p-2.5 rounded border ${palette().border} ${palette().canvas}`}>
-                  <Text class={() => `text-[11px] ${palette().textMuted}`}>
+                <View class={`p-2.5 rounded border ${palette().border} ${palette().canvas}`}>
+                  <Text class={`text-[11px] ${palette().textMuted}`}>
                     Target: {ignorePreview()!.file}
                     {ignorePreview()!.alreadyPresent ? " (already present)" : ""}
                   </Text>
-                  <Text class={() => `text-xs font-mono mt-1 ${palette().accentText}`}>
+                  <Text class={`text-xs font-mono mt-1 ${palette().accentText}`}>
                     {ignorePreview()!.line}
                   </Text>
                 </View>
@@ -318,7 +318,7 @@ export function Phase3Dialogs() {
           </View>
         }
       >
-        <Text class={() => `text-xs font-mono ${palette().dangerText}`}>
+        <Text class={`text-xs font-mono ${palette().dangerText}`}>
           {() => {
             const dlg = activeDialog();
             return dlg?.kind === "discardFile" ? dlg.path : "";
@@ -356,11 +356,10 @@ export function Phase3Dialogs() {
         }
       >
         <Input
-          class={() =>
-            `w-full px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
+          class={`w-full px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
           }
           placeholder="Shelf name..."
-          value={() => shelfName()}
+          value={shelfName()}
           onChange={({ value }: { value: string }) => shelfName.set(value)}
         />
       </Dialog>
@@ -403,11 +402,10 @@ export function Phase3Dialogs() {
       >
         <View class="flex-col gap-2">
           <Input
-            class={() =>
-              `w-full px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
+            class={`w-full px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
             }
             placeholder="feature/my-branch"
-            value={() => branchName()}
+            value={branchName()}
             onChange={({ value }: { value: string }) => branchName.set(value)}
           />
           <View class="flex-row items-center justify-between">
@@ -466,19 +464,17 @@ export function Phase3Dialogs() {
       >
         <View class="flex-col gap-2">
           <Input
-            class={() =>
-              `w-full px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
+            class={`w-full px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
             }
             placeholder="v0.2.0"
-            value={() => tagName()}
+            value={tagName()}
             onChange={({ value }: { value: string }) => tagName.set(value)}
           />
           <Input
-            class={() =>
-              `w-full px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
+            class={`w-full px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
             }
             placeholder="Annotation message (optional)..."
-            value={() => tagMessage()}
+            value={tagMessage()}
             onChange={({ value }: { value: string }) => tagMessage.set(value)}
           />
         </View>
@@ -521,20 +517,18 @@ export function Phase3Dialogs() {
       >
         <View class="flex-col gap-2">
           <Input
-            class={() =>
-              `w-full px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
+            class={`w-full px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
             }
             placeholder="Branch name..."
-            value={() => wtBranch()}
+            value={wtBranch()}
             onChange={({ value }: { value: string }) => wtBranch.set(value)}
           />
           <View class="flex-row items-center gap-1.5">
             <Input
-              class={() =>
-                `flex-1 px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
+              class={`flex-1 px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
               }
               placeholder="Target worktree folder path..."
-              value={() => wtPath()}
+              value={wtPath()}
               onChange={({ value }: { value: string }) => wtPath.set(value)}
             />
             <Button
@@ -564,11 +558,10 @@ export function Phase3Dialogs() {
         <View class="flex-col gap-2">
           <View class="flex-row items-center gap-1.5">
             <Input
-              class={() =>
-                `flex-1 px-2.5 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
+              class={`flex-1 px-2.5 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
               }
               placeholder="HEAD or refs/heads/main"
-              value={() => reflogRef()}
+              value={reflogRef()}
               onChange={({ value }: { value: string }) => reflogRef.set(value)}
             />
             <Button
@@ -597,7 +590,7 @@ export function Phase3Dialogs() {
               if (reflogLoading()) {
                 return (
                   <View class="p-4 items-center">
-                    <Text class={() => `text-xs ${palette().textMuted}`}>Loading reflog...</Text>
+                    <Text class={`text-xs ${palette().textMuted}`}>Loading reflog...</Text>
                   </View>
                 );
               }
@@ -605,7 +598,7 @@ export function Phase3Dialogs() {
               if (!page || page.entries.length === 0) {
                 return (
                   <View class="p-4 items-center">
-                    <Text class={() => `text-xs ${palette().textMuted}`}>No reflog entries.</Text>
+                    <Text class={`text-xs ${palette().textMuted}`}>No reflog entries.</Text>
                   </View>
                 );
               }
@@ -613,21 +606,19 @@ export function Phase3Dialogs() {
                 <View class="flex-col">
                   {page.backups.length > 0 ? (
                     <View class="mb-2">
-                      <Text class={() => `text-[11px] font-semibold mb-1 ${palette().warningText}`}>
+                      <Text class={`text-[11px] font-semibold mb-1 ${palette().warningText}`}>
                         GitCrest Safety Backups ({page.backups.length})
                       </Text>
                       {page.backups.map((b) => (
                         <View
-                          key={b.reference}
-                          class={() =>
-                            `flex-row items-center justify-between px-2 py-1.5 border-b ${palette().border}`
+                          class={`flex-row items-center justify-between px-2 py-1.5 border-b ${palette().border}`
                           }
                         >
                           <View class="flex-col">
-                            <Text class={() => `text-xs font-mono ${palette().text}`}>
+                            <Text class={`text-xs font-mono ${palette().text}`}>
                               {b.shortOid} · {b.kind}
                             </Text>
-                            <Text class={() => `text-[11px] ${palette().textMuted}`}>
+                            <Text class={`text-[11px] ${palette().textMuted}`}>
                               {b.subject}
                             </Text>
                           </View>
@@ -644,19 +635,17 @@ export function Phase3Dialogs() {
 
                   {page.entries.map((entry) => (
                     <View
-                      key={`${entry.selector}-${entry.index}`}
-                      class={() =>
-                        `flex-row items-center justify-between px-2 py-1.5 border-b ${palette().border} gap-2`
+                      class={`flex-row items-center justify-between px-2 py-1.5 border-b ${palette().border} gap-2`
                       }
                     >
                       <View class="flex-col flex-1 min-w-0">
                         <View class="flex-row items-center gap-1.5">
                           <Badge label={entry.selector} tone="accent" />
-                          <Text class={() => `text-xs font-mono ${palette().textSecondary}`}>
+                          <Text class={`text-xs font-mono ${palette().textSecondary}`}>
                             {entry.shortOid}
                           </Text>
                         </View>
-                        <Text class={() => `text-xs ${palette().text} mt-0.5`}>
+                        <Text class={`text-xs ${palette().text} mt-0.5`}>
                           {entry.message}
                         </Text>
                       </View>
@@ -703,11 +692,10 @@ export function Phase3Dialogs() {
             <View class="flex-col gap-2.5">
               <View class="flex-row items-center gap-1.5">
                 <Input
-                  class={() =>
-                    `flex-1 px-2.5 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
+                  class={`flex-1 px-2.5 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
                   }
                   placeholder="Base (e.g. main)"
-                  value={() => compareBase()}
+                  value={compareBase()}
                   onChange={({ value }: { value: string }) => compareBase.set(value)}
                 />
                 <Button
@@ -716,11 +704,10 @@ export function Phase3Dialogs() {
                   onPress={() => compareTwoDot.set(!compareTwoDot())}
                 />
                 <Input
-                  class={() =>
-                    `flex-1 px-2.5 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
+                  class={`flex-1 px-2.5 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
                   }
                   placeholder="Head (leave blank for Worktree)"
-                  value={() => compareHead()}
+                  value={compareHead()}
                   onChange={({ value }: { value: string }) => compareHead.set(value)}
                 />
                 <Button
@@ -751,21 +738,19 @@ export function Phase3Dialogs() {
                   <Scroll class="max-h-72 rounded border border-[#333b46]">
                     {compareResult()!.files.length === 0 ? (
                       <View class="p-4 items-center">
-                        <Text class={() => `text-xs ${palette().textMuted}`}>
+                        <Text class={`text-xs ${palette().textMuted}`}>
                           No file differences between these revisions.
                         </Text>
                       </View>
                     ) : (
                       compareResult()!.files.map((file) => (
                         <View
-                          key={file.path}
-                          class={() =>
-                            `flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border}`
+                          class={`flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border}`
                           }
                         >
                           <View class="flex-row items-center gap-2 flex-1 min-w-0">
                             <Badge label={file.kind} />
-                            <Text class={() => `text-xs font-mono ${palette().text}`}>
+                            <Text class={`text-xs font-mono ${palette().text}`}>
                               {file.path}
                             </Text>
                           </View>
@@ -846,7 +831,7 @@ export function Phase3Dialogs() {
             if (submodulesLoading()) {
               return (
                 <View class="p-4 items-center">
-                  <Text class={() => `text-xs ${palette().textMuted}`}>Loading submodules...</Text>
+                  <Text class={`text-xs ${palette().textMuted}`}>Loading submodules...</Text>
                 </View>
               );
             }
@@ -854,7 +839,7 @@ export function Phase3Dialogs() {
             if (list.length === 0) {
               return (
                 <View class="p-4 items-center">
-                  <Text class={() => `text-xs ${palette().textMuted}`}>
+                  <Text class={`text-xs ${palette().textMuted}`}>
                     This repository has no submodules.
                   </Text>
                 </View>
@@ -862,14 +847,12 @@ export function Phase3Dialogs() {
             }
             return list.map((sub) => (
               <View
-                key={sub.path}
-                class={() =>
-                  `flex-row items-center justify-between px-2.5 py-2 border-b ${palette().border}`
+                class={`flex-row items-center justify-between px-2.5 py-2 border-b ${palette().border}`
                 }
               >
                 <View class="flex-col gap-0.5 flex-1">
-                  <Text class={() => `text-xs font-medium ${palette().text}`}>{sub.path}</Text>
-                  <Text class={() => `text-[11px] font-mono ${palette().textMuted}`}>
+                  <Text class={`text-xs font-medium ${palette().text}`}>{sub.path}</Text>
+                  <Text class={`text-[11px] font-mono ${palette().textMuted}`}>
                     {sub.url || sub.name} · {sub.recordedOid.slice(0, 7)}
                   </Text>
                 </View>

@@ -14,7 +14,7 @@ gitcrest-core = { path = "../gitcrest-core" }
 gitcrest-nshm = { path = "../../ext/gitcrest-nshm" }
 gitcrest-syntax = { path = "../gitcrest-syntax" }
 gpui-kit = { version = "1.0.0", features = ["gpui-fast"] }
-gpui_platform = { package = "gpui-fast-platform", version = "0.1.23", default-features = false, features = ["font-kit", "wayland", "x11"] }
+gpui_platform = { package = "gpui-fast-platform", version = "0.1.24", default-features = false, features = ["font-kit", "wayland", "x11"] }
 log = "0.4"
 nsh-base = { version = "0.10.1", default-features = false }
 nsh-core = "0.10.1"

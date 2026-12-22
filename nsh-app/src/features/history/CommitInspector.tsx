@@ -23,16 +23,14 @@ export interface CommitInspectorProps {
 export function CommitInspector(props: CommitInspectorProps) {
   return (
     <View
-      class={() =>
-        `w-80 border-l ${palette().border} ${palette().surface} flex-col min-h-0`
+      class={`w-80 border-l ${palette().border} ${palette().surface} flex-col min-h-0`
       }
     >
       <View
-        class={() =>
-          `flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surfaceSoft}`
+        class={`flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surfaceSoft}`
         }
       >
-        <Text class={() => `text-[11px] font-semibold ${palette().textSecondary}`}>
+        <Text class={`text-[11px] font-semibold ${palette().textSecondary}`}>
           Commit Inspector
         </Text>
         {() => {
@@ -46,10 +44,10 @@ export function CommitInspector(props: CommitInspectorProps) {
         if (!detail) {
           return (
             <View class="flex-1 items-center justify-center p-6 flex-col gap-1">
-              <Text class={() => `text-xs font-medium ${palette().textSecondary}`}>
+              <Text class={`text-xs font-medium ${palette().textSecondary}`}>
                 No commit selected
               </Text>
-              <Text class={() => `text-[11px] text-center ${palette().textMuted}`}>
+              <Text class={`text-[11px] text-center ${palette().textMuted}`}>
                 Click any commit in the 120Hz graph to inspect metadata, changed files, and patches.
               </Text>
             </View>
@@ -63,25 +61,25 @@ export function CommitInspector(props: CommitInspectorProps) {
         return (
           <View class="flex-1 flex-col min-h-0">
             {/* Metadata & Actions */}
-            <View class={() => `p-3 border-b ${palette().border} flex-col gap-2`}>
-              <Text class={() => `text-xs font-semibold ${palette().text}`}>{subject}</Text>
+            <View class={`p-3 border-b ${palette().border} flex-col gap-2`}>
+              <Text class={`text-xs font-semibold ${palette().text}`}>{subject}</Text>
               {body ? (
-                <View class={() => `p-2 rounded ${palette().canvas} border ${palette().border}`}>
-                  <Text class={() => `text-[11px] font-mono ${palette().textSecondary}`}>
+                <View class={`p-2 rounded ${palette().canvas} border ${palette().border}`}>
+                  <Text class={`text-[11px] font-mono ${palette().textSecondary}`}>
                     {body}
                   </Text>
                 </View>
               ) : null}
 
               <View class="flex-col gap-0.5">
-                <Text class={() => `text-[11px] ${palette().textSecondary}`}>
+                <Text class={`text-[11px] ${palette().textSecondary}`}>
                   {`${detail.authorName} <${detail.authorEmail}>`}
                 </Text>
-                <Text class={() => `text-[10px] ${palette().textMuted}`}>
+                <Text class={`text-[10px] ${palette().textMuted}`}>
                   {formatCommitDate(detail.committedAtMs)}
                 </Text>
                 <View class="flex-row items-center gap-1.5 mt-0.5">
-                  <Text class={() => `text-[10px] font-mono ${palette().textMuted}`}>
+                  <Text class={`text-[10px] font-mono ${palette().textMuted}`}>
                     {detail.oid.slice(0, 16)}...
                   </Text>
                   <Button
@@ -98,10 +96,9 @@ export function CommitInspector(props: CommitInspectorProps) {
 
               {detail.parents.length > 0 ? (
                 <View class="flex-row items-center gap-1 flex-wrap">
-                  <Text class={() => `text-[10px] ${palette().textMuted}`}>Parents:</Text>
+                  <Text class={`text-[10px] ${palette().textMuted}`}>Parents:</Text>
                   {detail.parents.map((p) => (
                     <Button
-                      key={p}
                       label={p.slice(0, 7)}
                       size="xs"
                       variant="ghost"
@@ -163,18 +160,17 @@ export function CommitInspector(props: CommitInspectorProps) {
 
             {/* Changed Files Header */}
             <View
-              class={() =>
-                `flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surfaceSoft}`
+              class={`flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surfaceSoft}`
               }
             >
-              <Text class={() => `text-[11px] font-semibold ${palette().textSecondary}`}>
+              <Text class={`text-[11px] font-semibold ${palette().textSecondary}`}>
                 Changed Files ({detail.filesChanged})
               </Text>
               <View class="flex-row items-center gap-1.5">
-                <Text class={() => `text-[11px] font-mono ${palette().successText}`}>
+                <Text class={`text-[11px] font-mono ${palette().successText}`}>
                   +{detail.insertions}
                 </Text>
-                <Text class={() => `text-[11px] font-mono ${palette().dangerText}`}>
+                <Text class={`text-[11px] font-mono ${palette().dangerText}`}>
                   -{detail.deletions}
                 </Text>
               </View>
@@ -186,9 +182,7 @@ export function CommitInspector(props: CommitInspectorProps) {
                 const isSelected = () => props.scope.selectedCommitFilePath() === file.path;
                 return (
                   <View
-                    key={file.path}
-                    class={() =>
-                      `flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} gap-1.5 ${
+                    class={`flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} gap-1.5 ${
                         isSelected() ? palette().accentSoftBg : ""
                       }`
                     }
@@ -197,16 +191,16 @@ export function CommitInspector(props: CommitInspectorProps) {
                       onPress={() => void props.scope.openCommitFileDiff(detail.oid, file.path)}
                       class="flex-1 min-w-0"
                     >
-                      <Text class={() => `text-xs font-mono ${palette().text}`}>{file.path}</Text>
+                      <Text class={`text-xs font-mono ${palette().text}`}>{file.path}</Text>
                     </View>
                     <View class="flex-row items-center gap-1">
                       {file.additions >= 0 ? (
-                        <Text class={() => `text-[10px] font-mono ${palette().successText}`}>
+                        <Text class={`text-[10px] font-mono ${palette().successText}`}>
                           +{file.additions}
                         </Text>
                       ) : null}
                       {file.deletions >= 0 ? (
-                        <Text class={() => `text-[10px] font-mono ${palette().dangerText}`}>
+                        <Text class={`text-[10px] font-mono ${palette().dangerText}`}>
                           -{file.deletions}
                         </Text>
                       ) : null}

@@ -24,13 +24,13 @@ export function ShelfCenter(props: { scope: RepoWorkspaceScope }) {
 
   effect(() => {
     void props.scope.repoId;
-    void refresh();
+    queueMicrotask(() => void refresh());
   });
 
   return (
-    <View class={() => `flex-col border-t ${palette().border} ${palette().surfaceSoft} max-h-64`}>
-      <View class={() => `flex-row items-center justify-between px-2.5 py-1.5 border-b ${palette().border}`}>
-        <Text class={() => `text-[11px] font-semibold ${palette().text}`}>
+    <View class={`flex-col border-t ${palette().border} ${palette().surfaceSoft} max-h-64`}>
+      <View class={`flex-row items-center justify-between px-2.5 py-1.5 border-b ${palette().border}`}>
+        <Text class={`text-[11px] font-semibold ${palette().text}`}>
           Saved Shelves ({() => shelves().length})
         </Text>
         <Button label="↻" size="xs" variant="ghost" onPress={() => void refresh()} />
@@ -40,7 +40,7 @@ export function ShelfCenter(props: { scope: RepoWorkspaceScope }) {
           if (loading() && shelves().length === 0) {
             return (
               <View class="p-3 items-center">
-                <Text class={() => `text-xs ${palette().textMuted}`}>Loading shelves...</Text>
+                <Text class={`text-xs ${palette().textMuted}`}>Loading shelves...</Text>
               </View>
             );
           }
@@ -48,8 +48,8 @@ export function ShelfCenter(props: { scope: RepoWorkspaceScope }) {
           if (list.length === 0) {
             return (
               <View class="p-3 items-center gap-1">
-                <Text class={() => `text-xs ${palette().textMuted}`}>No saved shelves yet.</Text>
-                <Text class={() => `text-[10px] ${palette().textMuted}`}>
+                <Text class={`text-xs ${palette().textMuted}`}>No saved shelves yet.</Text>
+                <Text class={`text-[10px] ${palette().textMuted}`}>
                   Right-click a changed file to shelve changes.
                 </Text>
               </View>
@@ -57,15 +57,14 @@ export function ShelfCenter(props: { scope: RepoWorkspaceScope }) {
           }
           return list.map((shelf) => (
             <View
-              key={shelf.shelfId}
-              class={() => `px-2.5 py-2 border-b ${palette().border} flex-col gap-1`}
+              class={`px-2.5 py-2 border-b ${palette().border} flex-col gap-1`}
             >
               <View class="flex-row items-center justify-between gap-1">
-                <Text class={() => `text-xs font-medium ${palette().text}`}>{shelf.name}</Text>
+                <Text class={`text-xs font-medium ${palette().text}`}>{shelf.name}</Text>
                 <Badge label={`${shelf.paths.length} files`} tone="accent" />
               </View>
               {shelf.description ? (
-                <Text class={() => `text-[11px] ${palette().textMuted}`}>{shelf.description}</Text>
+                <Text class={`text-[11px] ${palette().textMuted}`}>{shelf.description}</Text>
               ) : null}
               <View class="flex-row items-center gap-1 pt-0.5">
                 <Button
@@ -123,13 +122,13 @@ export function StashList(props: { scope: RepoWorkspaceScope }) {
 
   effect(() => {
     void props.scope.repoId;
-    void refresh();
+    queueMicrotask(() => void refresh());
   });
 
   return (
-    <View class={() => `flex-col border-t ${palette().border} ${palette().surfaceSoft} max-h-64`}>
-      <View class={() => `flex-row items-center justify-between px-2.5 py-1.5 border-b ${palette().border}`}>
-        <Text class={() => `text-[11px] font-semibold ${palette().text}`}>
+    <View class={`flex-col border-t ${palette().border} ${palette().surfaceSoft} max-h-64`}>
+      <View class={`flex-row items-center justify-between px-2.5 py-1.5 border-b ${palette().border}`}>
+        <Text class={`text-[11px] font-semibold ${palette().text}`}>
           Git Stashes ({() => stashes().length})
         </Text>
         <View class="flex-row items-center gap-1">
@@ -147,7 +146,7 @@ export function StashList(props: { scope: RepoWorkspaceScope }) {
           if (loading() && stashes().length === 0) {
             return (
               <View class="p-3 items-center">
-                <Text class={() => `text-xs ${palette().textMuted}`}>Loading stashes...</Text>
+                <Text class={`text-xs ${palette().textMuted}`}>Loading stashes...</Text>
               </View>
             );
           }
@@ -155,24 +154,23 @@ export function StashList(props: { scope: RepoWorkspaceScope }) {
           if (list.length === 0) {
             return (
               <View class="p-3 items-center">
-                <Text class={() => `text-xs ${palette().textMuted}`}>Stash stack is empty.</Text>
+                <Text class={`text-xs ${palette().textMuted}`}>Stash stack is empty.</Text>
               </View>
             );
           }
           return list.map((entry) => (
             <View
-              key={entry.oid}
-              class={() => `px-2.5 py-2 border-b ${palette().border} flex-col gap-1`}
+              class={`px-2.5 py-2 border-b ${palette().border} flex-col gap-1`}
             >
               <View class="flex-row items-center justify-between gap-1">
-                <Text class={() => `text-[11px] font-mono ${palette().accentText}`}>
+                <Text class={`text-[11px] font-mono ${palette().accentText}`}>
                   stash@{"{"}
                   {entry.index}
                   {"}"}
                 </Text>
                 {entry.branch ? <Badge label={entry.branch} tone="neutral" /> : null}
               </View>
-              <Text class={() => `text-xs ${palette().text}`}>{entry.message}</Text>
+              <Text class={`text-xs ${palette().text}`}>{entry.message}</Text>
               <View class="flex-row items-center gap-1 pt-0.5">
                 <Button
                   label="Apply"

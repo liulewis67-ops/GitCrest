@@ -125,22 +125,19 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
       {() =>
         sidebarVisible() ? (
           <View
-            class={() =>
-              `w-80 border-r ${palette().border} ${palette().surface} flex-col min-h-0`
+            class={`w-80 border-r ${palette().border} ${palette().surface} flex-col min-h-0`
             }
           >
             {/* Filter & View Controls */}
             <View
-              class={() =>
-                `flex-row items-center justify-between px-2.5 py-2 border-b ${palette().border} gap-1`
+              class={`flex-row items-center justify-between px-2.5 py-2 border-b ${palette().border} gap-1`
               }
             >
               <Input
-                class={() =>
-                  `flex-1 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
+                class={`flex-1 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
                 }
                 placeholder="Filter changed files..."
-                value={() => props.scope.statusSummary().filterQuery}
+                value={props.scope.statusSummary().filterQuery}
                 onChange={({ value }: { value: string }) => props.scope.setFilter(value)}
               />
               <Button
@@ -159,11 +156,10 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
 
             {/* Selection & Bulk Staging Bar */}
             <View
-              class={() =>
-                `flex-row items-center justify-between px-2.5 py-1 border-b ${palette().border} ${palette().surfaceSoft}`
+              class={`flex-row items-center justify-between px-2.5 py-1 border-b ${palette().border} ${palette().surfaceSoft}`
               }
             >
-              <Text class={() => `text-[11px] ${palette().textMuted}`}>
+              <Text class={`text-[11px] ${palette().textMuted}`}>
                 {() =>
                   `${props.scope.statusSummary().selectedCount}/${props.scope.statusSummary().totalFiles} sel`
                 }
@@ -205,11 +201,10 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
               return (
                 <View class="relative z-40">
                   <View
-                    class={() =>
-                      `px-2.5 py-1 border-b ${palette().border} ${palette().accentSoftBg} flex-row items-center justify-between`
+                    class={`px-2.5 py-1 border-b ${palette().border} ${palette().accentSoftBg} flex-row items-center justify-between`
                     }
                   >
-                    <Text class={() => `text-[11px] font-medium ${palette().accentText}`}>
+                    <Text class={`text-[11px] font-medium ${palette().accentText}`}>
                       Actions: {target.label}
                     </Text>
                     <Button
@@ -235,10 +230,10 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                 if (rows.length === 0) {
                   return (
                     <View class="p-6 items-center flex-col gap-1">
-                      <Text class={() => `text-xs font-medium ${palette().textSecondary}`}>
+                      <Text class={`text-xs font-medium ${palette().textSecondary}`}>
                         Working tree clean
                       </Text>
-                      <Text class={() => `text-[11px] ${palette().textMuted}`}>
+                      <Text class={`text-[11px] ${palette().textMuted}`}>
                         No uncommitted changes match the current filter.
                       </Text>
                     </View>
@@ -258,16 +253,14 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                             : "Untracked Files";
                     return (
                       <View
-                        key={row.rowId}
-                        class={() =>
-                          `flex-row items-center justify-between px-2.5 py-1.5 border-b ${palette().border} ${palette().surfaceSoft}`
+                        class={`flex-row items-center justify-between px-2.5 py-1.5 border-b ${palette().border} ${palette().surfaceSoft}`
                         }
                       >
                         <View
                           onPress={() => props.scope.toggleRowExpanded(row.rowId)}
                           class="flex-row items-center gap-1.5 flex-1"
                         >
-                          <Text class={() => `text-[11px] font-semibold ${palette().textSecondary}`}>
+                          <Text class={`text-[11px] font-semibold ${palette().textSecondary}`}>
                             {`${row.expanded ? "▾" : "▸"} ${groupLabel}`}
                           </Text>
                           <Badge
@@ -298,20 +291,18 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                   if (row.kind === "dir") {
                     return (
                       <View
-                        key={row.rowId}
                         style={{ paddingLeft: indentPx }}
-                        class={() =>
-                          `flex-row items-center justify-between pr-2.5 py-1 border-b ${palette().border}`
+                        class={`flex-row items-center justify-between pr-2.5 py-1 border-b ${palette().border}`
                         }
                       >
                         <View
                           onPress={() => props.scope.toggleRowExpanded(row.rowId)}
                           class="flex-row items-center gap-1 flex-1 min-w-0"
                         >
-                          <Text class={() => `text-[11px] ${palette().textSecondary}`}>
+                          <Text class={`text-[11px] ${palette().textSecondary}`}>
                             {`${row.expanded ? "▾" : "▸"} ${row.label}`}
                           </Text>
-                          <Text class={() => `text-[10px] ${palette().textMuted}`}>
+                          <Text class={`text-[10px] ${palette().textMuted}`}>
                             ({row.fileCount})
                           </Text>
                         </View>
@@ -333,11 +324,10 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                   const openScope = row.staged && !row.unstaged ? "index" : "workingTree";
                   return (
                     <View
-                      key={row.rowId}
                       style={{ paddingLeft: indentPx }}
+                      onPress={() => void props.scope.openFileDiff(row.path, openScope)}
                       onContextMenu={() => contextRow.set(row)}
-                      class={() =>
-                        `flex-row items-center gap-1.5 pr-2 py-1 border-b ${palette().border} ${
+                      class={`flex-row items-center gap-1.5 pr-2 py-1 border-b cursor-pointer ${palette().border} ${
                           isSelectedFile() ? palette().accentSoftBg : ""
                         }`
                       }
@@ -345,8 +335,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                       {!row.conflicted ? (
                         <View
                           onPress={() => props.scope.toggleCommitSelection(row.path)}
-                          class={() =>
-                            `w-4 h-4 rounded border items-center justify-center ${
+                          class={`w-4 h-4 rounded border items-center justify-center ${
                               row.selectedForCommit
                                 ? `${palette().accentBg} border-[#6db6d8]`
                                 : palette().borderStrong
@@ -362,8 +351,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                       )}
 
                       <Text
-                        class={() =>
-                          `text-[11px] font-mono font-semibold w-4 ${gitStatusTextColor(row.statusCode)}`
+                        class={`text-[11px] font-mono font-semibold w-4 ${gitStatusTextColor(row.statusCode)}`
                         }
                       >
                         {row.statusCode}
@@ -373,14 +361,14 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                         onPress={() => void props.scope.openFileDiff(row.path, openScope)}
                         class="flex-1 min-w-0"
                       >
-                        <Text class={() => `text-xs ${palette().text}`}>{row.label}</Text>
+                        <Text class={`text-xs ${palette().text}`}>{row.label}</Text>
                       </View>
 
                       <View
                         onPress={() => contextRow.set(row)}
                         class="px-1 py-0.5 rounded"
                       >
-                        <Text class={() => `text-[11px] ${palette().textMuted}`}>⋯</Text>
+                        <Text class={`text-[11px] ${palette().textMuted}`}>⋯</Text>
                       </View>
                     </View>
                   );
@@ -396,11 +384,10 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
               const end = Math.min(total, off + 100);
               return (
                 <View
-                  class={() =>
-                    `flex-row items-center justify-between px-2.5 py-1 border-t ${palette().border} ${palette().surfaceSoft}`
+                  class={`flex-row items-center justify-between px-2.5 py-1 border-t ${palette().border} ${palette().surfaceSoft}`
                   }
                 >
-                  <Text class={() => `text-[10px] font-mono ${palette().textMuted}`}>
+                  <Text class={`text-[10px] font-mono ${palette().textMuted}`}>
                     Rows {off + 1}–{end} / {total}
                   </Text>
                   <View class="flex-row items-center gap-1">
@@ -423,8 +410,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
 
             {/* Tabbed Left-Rail Footer: Commit | Shelves | Stash */}
             <View
-              class={() =>
-                `flex-row items-center gap-1 px-2 py-1 border-t ${palette().border} ${palette().surfaceSoft}`
+              class={`flex-row items-center gap-1 px-2 py-1 border-t ${palette().border} ${palette().surfaceSoft}`
               }
             >
               <Button
@@ -460,12 +446,11 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
       <View class="flex-1 flex-col min-w-0 min-h-0">
         {/* Diff Toolbar */}
         <View
-          class={() =>
-            `flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surfaceSoft} gap-2`
+          class={`flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surfaceSoft} gap-2`
           }
         >
           <View class="flex-row items-center gap-2 flex-1 min-w-0">
-            <Text class={() => `text-xs font-mono font-medium ${palette().text}`}>
+            <Text class={`text-xs font-mono font-medium ${palette().text}`}>
               {() => props.scope.selectedFilePath() || "Select a file to inspect diff"}
             </Text>
             {() => {
@@ -473,10 +458,10 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
               if (!props.scope.selectedFilePath() || props.scope.imageDiff()) return null;
               return (
                 <View class="flex-row items-center gap-1">
-                  <Text class={() => `text-[11px] font-mono ${palette().successText}`}>
+                  <Text class={`text-[11px] font-mono ${palette().successText}`}>
                     +{st.added}
                   </Text>
-                  <Text class={() => `text-[11px] font-mono ${palette().dangerText}`}>
+                  <Text class={`text-[11px] font-mono ${palette().dangerText}`}>
                     -{st.removed}
                   </Text>
                   <Badge label={`${st.rows} rows · ${st.buildMs.toFixed(1)}ms`} />
@@ -583,11 +568,10 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
           const latest = lines[0];
           return (
             <View
-              class={() =>
-                `px-3 py-1 border-b ${palette().border} ${palette().surface} flex-row items-center justify-between`
+              class={`px-3 py-1 border-b ${palette().border} ${palette().surface} flex-row items-center justify-between`
               }
             >
-              <Text class={() => `text-[11px] font-mono ${palette().textSecondary}`}>
+              <Text class={`text-[11px] font-mono ${palette().textSecondary}`}>
                 {latest
                   ? `Blame (${lines.length} lines): L${latest.lineNumber} ${latest.shortOid} · ${latest.authorName} — ${latest.summary}`
                   : "Blame enabled (no committed blame history for this file yet)"}
@@ -611,10 +595,10 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
               ) : (
                 <NativeDiffView
                   class="flex-1 min-h-0"
-                  sessionId={() => props.scope.diffSessionId()}
-                  layout={() => diffLayout()}
+                  sessionId={props.scope.diffSessionId()}
+                  layout={diffLayout()}
                   interactiveStaging={true}
-                  scrollToLine={() => props.scope.diffScrollLine()}
+                  scrollToLine={props.scope.diffScrollLine()}
                   onSelectLine={(e: { selectedCount: number }) => {
                     props.scope.selectedDiffLineCount.set(e.selectedCount);
                   }}

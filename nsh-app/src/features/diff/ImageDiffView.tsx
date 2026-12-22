@@ -24,10 +24,9 @@ export function ImageDiffView(props: ImageDiffViewProps) {
   const showNewInToggle = signal(true);
 
   return (
-    <View class={() => `flex-1 flex-col min-h-0 ${palette().canvas}`}>
+    <View class={`flex-1 flex-col min-h-0 ${palette().canvas}`}>
       <View
-        class={() =>
-          `flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surfaceSoft}`
+        class={`flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surfaceSoft}`
         }
       >
         <View class="flex-row items-center gap-1.5">
@@ -58,10 +57,9 @@ export function ImageDiffView(props: ImageDiffViewProps) {
             <View class="flex-row items-center gap-2">
               {mode() === "onion" ? (
                 <View class="flex-row items-center gap-1">
-                  <Text class={() => `text-[11px] ${palette().textMuted}`}>Opacity:</Text>
+                  <Text class={`text-[11px] ${palette().textMuted}`}>Opacity:</Text>
                   {[0, 25, 50, 75, 100].map((val) => (
                     <Button
-                      key={String(val)}
                       label={`${val}%`}
                       size="xs"
                       active={() => onionAlpha() === val}
@@ -90,7 +88,7 @@ export function ImageDiffView(props: ImageDiffViewProps) {
           if (!d) {
             return (
               <View class="flex-1 items-center justify-center">
-                <Text class={() => `text-xs ${palette().textMuted}`}>Loading image preview...</Text>
+                <Text class={`text-xs ${palette().textMuted}`}>Loading image preview...</Text>
               </View>
             );
           }
@@ -99,37 +97,35 @@ export function ImageDiffView(props: ImageDiffViewProps) {
             return (
               <View class="flex-1 flex-row gap-4 min-h-0">
                 <View
-                  class={() =>
-                    `flex-1 flex-col rounded-md border ${palette().border} ${palette().surface} overflow-hidden`
+                  class={`flex-1 flex-col rounded-md border ${palette().border} ${palette().surface} overflow-hidden`
                   }
                 >
-                  <View class={() => `px-3 py-1.5 border-b ${palette().border} flex-row justify-between`}>
-                    <Text class={() => `text-xs font-medium ${palette().dangerText}`}>Before</Text>
-                    <Text class={() => `text-[11px] ${palette().textMuted}`}>{formatBytes(d.oldBytes)}</Text>
+                  <View class={`px-3 py-1.5 border-b ${palette().border} flex-row justify-between`}>
+                    <Text class={`text-xs font-medium ${palette().dangerText}`}>Before</Text>
+                    <Text class={`text-[11px] ${palette().textMuted}`}>{formatBytes(d.oldBytes)}</Text>
                   </View>
                   <View class="flex-1 items-center justify-center p-4">
                     {d.oldDataUri ? (
                       <Image src={d.oldDataUri} class="w-full h-full" resizeMode="contain" />
                     ) : (
-                      <Text class={() => `text-xs ${palette().textMuted}`}>Added file (no previous version)</Text>
+                      <Text class={`text-xs ${palette().textMuted}`}>Added file (no previous version)</Text>
                     )}
                   </View>
                 </View>
 
                 <View
-                  class={() =>
-                    `flex-1 flex-col rounded-md border ${palette().border} ${palette().surface} overflow-hidden`
+                  class={`flex-1 flex-col rounded-md border ${palette().border} ${palette().surface} overflow-hidden`
                   }
                 >
-                  <View class={() => `px-3 py-1.5 border-b ${palette().border} flex-row justify-between`}>
-                    <Text class={() => `text-xs font-medium ${palette().successText}`}>After</Text>
-                    <Text class={() => `text-[11px] ${palette().textMuted}`}>{formatBytes(d.newBytes)}</Text>
+                  <View class={`px-3 py-1.5 border-b ${palette().border} flex-row justify-between`}>
+                    <Text class={`text-xs font-medium ${palette().successText}`}>After</Text>
+                    <Text class={`text-[11px] ${palette().textMuted}`}>{formatBytes(d.newBytes)}</Text>
                   </View>
                   <View class="flex-1 items-center justify-center p-4">
                     {d.newDataUri ? (
                       <Image src={d.newDataUri} class="w-full h-full" resizeMode="contain" />
                     ) : (
-                      <Text class={() => `text-xs ${palette().textMuted}`}>Deleted file</Text>
+                      <Text class={`text-xs ${palette().textMuted}`}>Deleted file</Text>
                     )}
                   </View>
                 </View>
@@ -140,8 +136,7 @@ export function ImageDiffView(props: ImageDiffViewProps) {
           if (mode() === "onion") {
             return (
               <View
-                class={() =>
-                  `relative flex-1 rounded-md border ${palette().border} ${palette().surface} items-center justify-center p-4`
+                class={`relative flex-1 rounded-md border ${palette().border} ${palette().surface} items-center justify-center p-4`
                 }
               >
                 {d.oldDataUri ? (
@@ -167,14 +162,13 @@ export function ImageDiffView(props: ImageDiffViewProps) {
           return (
             <View
               onPress={() => showNewInToggle.set(!showNewInToggle())}
-              class={() =>
-                `flex-1 rounded-md border ${palette().border} ${palette().surface} items-center justify-center p-4`
+              class={`flex-1 rounded-md border ${palette().border} ${palette().surface} items-center justify-center p-4`
               }
             >
               {uri ? (
                 <Image src={uri} class="w-full h-full" resizeMode="contain" />
               ) : (
-                <Text class={() => `text-xs ${palette().textMuted}`}>
+                <Text class={`text-xs ${palette().textMuted}`}>
                   {showNewInToggle() ? "File deleted in new version" : "File added (no old version)"}
                 </Text>
               )}

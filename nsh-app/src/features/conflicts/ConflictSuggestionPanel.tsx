@@ -15,17 +15,15 @@ export function ConflictSuggestionPanel(props: {
 }) {
   return (
     <View
-      class={() =>
-        `w-[340px] flex-col border-l ${palette().border} ${palette().surface} min-h-0`
+      class={`w-[340px] flex-col border-l ${palette().border} ${palette().surface} min-h-0`
       }
     >
       <View
-        class={() =>
-          `flex-row items-center justify-between px-3 py-2 border-b ${palette().border}`
+        class={`flex-row items-center justify-between px-3 py-2 border-b ${palette().border}`
         }
       >
         <View class="flex-row items-center gap-1.5">
-          <Text class={() => `text-xs font-semibold ${palette().text}`}>
+          <Text class={`text-xs font-semibold ${palette().text}`}>
             Merge Suggestion
           </Text>
           {() => {
@@ -64,7 +62,7 @@ export function ConflictSuggestionPanel(props: {
           if (props.loading()) {
             return (
               <View class="flex-1 items-center justify-center">
-                <Text class={() => `text-xs ${palette().textMuted}`}>
+                <Text class={`text-xs ${palette().textMuted}`}>
                   Analyzing BASE / OURS / THEIRS stages...
                 </Text>
               </View>
@@ -74,7 +72,7 @@ export function ConflictSuggestionPanel(props: {
           if (!s) {
             return (
               <View class="flex-1 items-center justify-center gap-2 px-3">
-                <Text class={() => `text-xs text-center ${palette().textMuted}`}>
+                <Text class={`text-xs text-center ${palette().textMuted}`}>
                   Request an AI merge proposal (falls back to deterministic Rust 3-way Smart Merge
                   when offline or unconfigured).
                 </Text>
@@ -90,17 +88,16 @@ export function ConflictSuggestionPanel(props: {
           return (
             <View class="flex-1 flex-col min-h-0 gap-2">
               <View class="flex-row items-center justify-between">
-                <Text class={() => `text-[11px] ${palette().textMuted}`}>
+                <Text class={`text-[11px] ${palette().textMuted}`}>
                   {s.provider}
                   {s.usedFallback ? " (offline fallback)" : ""}
                 </Text>
               </View>
               <Scroll
-                class={() =>
-                  `flex-1 min-h-0 rounded-md border p-2 ${palette().border} ${palette().canvas}`
+                class={`flex-1 min-h-0 rounded-md border p-2 ${palette().border} ${palette().canvas}`
                 }
               >
-                <Text class={() => `text-[11px] font-mono ${palette().text}`}>
+                <Text class={`text-[11px] font-mono ${palette().text}`}>
                   {s.response}
                 </Text>
               </Scroll>

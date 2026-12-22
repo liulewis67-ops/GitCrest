@@ -53,7 +53,7 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
         label: "Filter Graph to This Branch",
         onSelect: () => {
           props.scope.historyBranchFilter.set(branch.name);
-          void props.scope.loadHistory(0, 250);
+          void props.scope.loadHistory(0, 100);
         },
       },
       {
@@ -129,22 +129,19 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
 
   return (
     <View
-      class={() =>
-        `w-64 border-r ${palette().border} ${palette().surface} flex-col min-h-0`
+      class={`w-64 border-r ${palette().border} ${palette().surface} flex-col min-h-0`
       }
     >
       {/* Header & Search */}
       <View
-        class={() =>
-          `flex-row items-center gap-1 px-2.5 py-2 border-b ${palette().border}`
+        class={`flex-row items-center gap-1 px-2.5 py-2 border-b ${palette().border}`
         }
       >
         <Input
-          class={() =>
-            `flex-1 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
+          class={`flex-1 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
           }
           placeholder="Filter branches..."
-          value={() => filter()}
+          value={filter()}
           onChange={({ value }: { value: string }) => filter.set(value)}
         />
         <IconButton
@@ -169,11 +166,10 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
         return (
           <View class="relative z-40">
             <View
-              class={() =>
-                `px-2.5 py-1 border-b ${palette().border} ${palette().accentSoftBg} flex-row items-center justify-between`
+              class={`px-2.5 py-1 border-b ${palette().border} ${palette().accentSoftBg} flex-row items-center justify-between`
               }
             >
-              <Text class={() => `text-[11px] font-medium ${palette().accentText}`}>{b.name}</Text>
+              <Text class={`text-[11px] font-medium ${palette().accentText}`}>{b.name}</Text>
               <Button label="✕" size="xs" variant="ghost" onPress={() => menuBranch.set(null)} />
             </View>
             <ContextMenu
@@ -190,17 +186,15 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
         <View
           onPress={() => {
             props.scope.historyBranchFilter.set("");
-            void props.scope.loadHistory(0, 250);
+            void props.scope.loadHistory(0, 100);
           }}
-          class={() =>
-            `flex-row items-center justify-between px-2.5 py-1.5 border-b ${palette().border} ${
+          class={`flex-row items-center justify-between px-2.5 py-1.5 border-b ${palette().border} ${
               props.scope.historyBranchFilter() === "" ? palette().accentSoftBg : ""
             }`
           }
         >
           <Text
-            class={() =>
-              `text-xs font-medium ${
+            class={`text-xs font-medium ${
                 props.scope.historyBranchFilter() === "" ? palette().accentText : palette().text
               }`
             }
@@ -213,11 +207,10 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
         {/* Local Branches Section */}
         <View
           onPress={() => localOpen.set(!localOpen())}
-          class={() =>
-            `flex-row items-center justify-between px-2.5 py-1.5 border-b ${palette().border} ${palette().surfaceSoft}`
+          class={`flex-row items-center justify-between px-2.5 py-1.5 border-b ${palette().border} ${palette().surfaceSoft}`
           }
         >
-          <Text class={() => `text-[11px] font-semibold ${palette().textSecondary}`}>
+          <Text class={`text-[11px] font-semibold ${palette().textSecondary}`}>
             {() => `${localOpen() || filter().trim() ? "▾" : "▸"} Local Branches`}
           </Text>
           <Badge label={() => String(localBranches().length)} />
@@ -229,10 +222,8 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                 const isGraphSelected = () => props.scope.historyBranchFilter() === branch.name;
                 return (
                   <View
-                    key={branch.fullName}
                     onContextMenu={() => menuBranch.set(branch)}
-                    class={() =>
-                      `flex-row items-center justify-between px-2.5 py-1 border-b ${palette().border} gap-1 ${
+                    class={`flex-row items-center justify-between px-2.5 py-1 border-b ${palette().border} gap-1 ${
                         isGraphSelected() ? palette().accentSoftBg : ""
                       }`
                     }
@@ -240,13 +231,12 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                     <View
                       onPress={() => {
                         props.scope.historyBranchFilter.set(branch.name);
-                        void props.scope.loadHistory(0, 250);
+                        void props.scope.loadHistory(0, 100);
                       }}
                       class="flex-row items-center gap-1 flex-1 min-w-0"
                     >
                       <Text
-                        class={() =>
-                          `text-xs ${
+                        class={`text-xs ${
                             branch.isCurrent
                               ? `font-semibold ${palette().accentText}`
                               : palette().text
@@ -258,12 +248,12 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                     </View>
                     <View class="flex-row items-center gap-1">
                       {branch.ahead > 0 || branch.behind > 0 ? (
-                        <Text class={() => `text-[10px] font-mono ${palette().textMuted}`}>
+                        <Text class={`text-[10px] font-mono ${palette().textMuted}`}>
                           {`${branch.ahead > 0 ? `↑${branch.ahead}` : ""}${branch.behind > 0 ? `↓${branch.behind}` : ""}`}
                         </Text>
                       ) : null}
                       <View onPress={() => menuBranch.set(branch)} class="px-1">
-                        <Text class={() => `text-[11px] ${palette().textMuted}`}>⋯</Text>
+                        <Text class={`text-[11px] ${palette().textMuted}`}>⋯</Text>
                       </View>
                     </View>
                   </View>
@@ -275,11 +265,10 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
         {/* Remote Branches Section */}
         <View
           onPress={() => remoteOpen.set(!remoteOpen())}
-          class={() =>
-            `flex-row items-center justify-between px-2.5 py-1.5 border-b ${palette().border} ${palette().surfaceSoft}`
+          class={`flex-row items-center justify-between px-2.5 py-1.5 border-b ${palette().border} ${palette().surfaceSoft}`
           }
         >
-          <Text class={() => `text-[11px] font-semibold ${palette().textSecondary}`}>
+          <Text class={`text-[11px] font-semibold ${palette().textSecondary}`}>
             {() => `${remoteOpen() || filter().trim() ? "▾" : "▸"} Remote Branches`}
           </Text>
           <Badge label={() => String(remoteBranches().length)} />
@@ -291,10 +280,8 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                 const isGraphSelected = () => props.scope.historyBranchFilter() === branch.name;
                 return (
                   <View
-                    key={branch.fullName}
                     onContextMenu={() => menuBranch.set(branch)}
-                    class={() =>
-                      `flex-row items-center justify-between px-2.5 py-1 border-b ${palette().border} gap-1 ${
+                    class={`flex-row items-center justify-between px-2.5 py-1 border-b ${palette().border} gap-1 ${
                         isGraphSelected() ? palette().accentSoftBg : ""
                       }`
                     }
@@ -302,14 +289,14 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                     <View
                       onPress={() => {
                         props.scope.historyBranchFilter.set(branch.name);
-                        void props.scope.loadHistory(0, 250);
+                        void props.scope.loadHistory(0, 100);
                       }}
                       class="flex-1 min-w-0"
                     >
-                      <Text class={() => `text-xs ${palette().textSecondary}`}>{branch.name}</Text>
+                      <Text class={`text-xs ${palette().textSecondary}`}>{branch.name}</Text>
                     </View>
                     <View onPress={() => menuBranch.set(branch)} class="px-1">
-                      <Text class={() => `text-[11px] ${palette().textMuted}`}>⋯</Text>
+                      <Text class={`text-[11px] ${palette().textMuted}`}>⋯</Text>
                     </View>
                   </View>
                 );
@@ -319,12 +306,11 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
 
         {/* Linked Worktrees Section */}
         <View
-          class={() =>
-            `flex-row items-center justify-between px-2.5 py-1.5 border-b ${palette().border} ${palette().surfaceSoft}`
+          class={`flex-row items-center justify-between px-2.5 py-1.5 border-b ${palette().border} ${palette().surfaceSoft}`
           }
         >
           <View onPress={() => worktreesOpen.set(!worktreesOpen())} class="flex-row items-center gap-1.5 flex-1">
-            <Text class={() => `text-[11px] font-semibold ${palette().textSecondary}`}>
+            <Text class={`text-[11px] font-semibold ${palette().textSecondary}`}>
               {() => `${worktreesOpen() ? "▾" : "▸"} Worktrees`}
             </Text>
             <Badge label={() => String(props.scope.worktrees().length)} />
@@ -341,9 +327,7 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
           worktreesOpen()
             ? props.scope.worktrees().map((wt) => (
                 <View
-                  key={wt.path}
-                  class={() =>
-                    `flex-row items-center justify-between px-2.5 py-1.5 border-b ${palette().border} gap-1`
+                  class={`flex-row items-center justify-between px-2.5 py-1.5 border-b ${palette().border} gap-1`
                   }
                 >
                   <View
@@ -354,15 +338,14 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                   >
                     <View class="flex-row items-center gap-1">
                       <Text
-                        class={() =>
-                          `text-xs ${wt.isCurrent ? `font-semibold ${palette().accentText}` : palette().text}`
+                        class={`text-xs ${wt.isCurrent ? `font-semibold ${palette().accentText}` : palette().text}`
                         }
                       >
                         {wt.branch || (wt.detached ? "detached" : "worktree")}
                       </Text>
                       {wt.isDirty ? <Badge label="dirty" tone="warning" /> : null}
                     </View>
-                    <Text class={() => `text-[10px] ${palette().textMuted}`}>
+                    <Text class={`text-[10px] ${palette().textMuted}`}>
                       {wt.path.split(/[\\/]/).pop() || wt.path}
                     </Text>
                   </View>
@@ -381,12 +364,11 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
 
         {/* Tags Section */}
         <View
-          class={() =>
-            `flex-row items-center justify-between px-2.5 py-1.5 border-b ${palette().border} ${palette().surfaceSoft}`
+          class={`flex-row items-center justify-between px-2.5 py-1.5 border-b ${palette().border} ${palette().surfaceSoft}`
           }
         >
           <View onPress={() => tagsOpen.set(!tagsOpen())} class="flex-row items-center gap-1.5 flex-1">
-            <Text class={() => `text-[11px] font-semibold ${palette().textSecondary}`}>
+            <Text class={`text-[11px] font-semibold ${palette().textSecondary}`}>
               {() => `${tagsOpen() ? "▾" : "▸"} Tags`}
             </Text>
             <Badge label={() => String(props.scope.tags().length)} />
@@ -397,14 +379,12 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
           tagsOpen()
             ? props.scope.tags().slice(0, 80).map((tag) => (
                 <View
-                  key={tag.name}
                   onPress={() => void props.scope.inspectCommit(tag.targetOid)}
-                  class={() =>
-                    `flex-row items-center justify-between px-2.5 py-1 border-b ${palette().border}`
+                  class={`flex-row items-center justify-between px-2.5 py-1 border-b ${palette().border}`
                   }
                 >
-                  <Text class={() => `text-xs ${palette().text}`}>{tag.name}</Text>
-                  <Text class={() => `text-[10px] font-mono ${palette().textMuted}`}>
+                  <Text class={`text-xs ${palette().text}`}>{tag.name}</Text>
+                  <Text class={`text-[10px] font-mono ${palette().textMuted}`}>
                     {tag.shortOid}
                   </Text>
                 </View>
@@ -414,15 +394,14 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
 
         {/* Submodules Section */}
         <View
-          class={() =>
-            `flex-row items-center justify-between px-2.5 py-1.5 border-b ${palette().border} ${palette().surfaceSoft}`
+          class={`flex-row items-center justify-between px-2.5 py-1.5 border-b ${palette().border} ${palette().surfaceSoft}`
           }
         >
           <View
             onPress={() => submodulesOpen.set(!submodulesOpen())}
             class="flex-row items-center gap-1.5 flex-1"
           >
-            <Text class={() => `text-[11px] font-semibold ${palette().textSecondary}`}>
+            <Text class={`text-[11px] font-semibold ${palette().textSecondary}`}>
               {() => `${submodulesOpen() ? "▾" : "▸"} Submodules`}
             </Text>
             <Badge label={() => String(props.scope.submodules().length)} />
@@ -439,12 +418,10 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
           submodulesOpen()
             ? props.scope.submodules().map((sub) => (
                 <View
-                  key={sub.path}
-                  class={() =>
-                    `flex-row items-center justify-between px-2.5 py-1 border-b ${palette().border}`
+                  class={`flex-row items-center justify-between px-2.5 py-1 border-b ${palette().border}`
                   }
                 >
-                  <Text class={() => `text-xs ${palette().text}`}>{sub.path}</Text>
+                  <Text class={`text-xs ${palette().text}`}>{sub.path}</Text>
                   <Badge
                     label={sub.state}
                     tone={

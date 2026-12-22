@@ -45,14 +45,20 @@ export async function refreshCatalog(): Promise<RepositoryDto[]> {
   }
 }
 
+const openingPaths = new Set<string>();
+
+export function isOpeningRepository(): boolean {
+  return openingPaths.size > 0;
+}
+
 export async function openRepository(path: string): Promise<string | null> {
   const trimmed = path.trim();
-  if (!trimmed) return null;
+  if (!trimmed || openingPaths.has(trimmed)) return null;
+  openingPaths.add(trimmed);
   catalogLoading.set(true);
   try {
     const state = await GitCrest.openRepo(trimmed);
     const repoId = state.repoId;
-    await refreshCatalog();
     if (!openRepoIds().includes(repoId)) {
       openRepoIds.set([...openRepoIds(), repoId]);
     }
@@ -60,19 +66,24 @@ export async function openRepository(path: string): Promise<string | null> {
     const scope = getOrCreateRepoScope(repoId);
     scope.statusSummary.set(GitCrest.statusSummary(repoId));
     scope.syncViewport();
-    if (state.activeDiffSession) {
-      scope.diffSessionId.set(state.activeDiffSession);
-      scope.selectedFilePath.set(state.activeDiffPath);
-      scope.diffOutline.set(GitCrest.readDiffOutline(state.activeDiffSession));
-    }
-    void scope.refreshBranches();
     setActivePage("workspace");
+
+    // Hydrate catalog metadata, branches, and first file diff asynchronously without blocking page switch.
+    void refreshCatalog();
+    void scope.refreshBranches();
+    const firstFile = scope.visibleStatusRows().find((r) => r.kind === "file");
+    if (firstFile) {
+      const openScope = firstFile.staged && !firstFile.unstaged ? "index" : "workingTree";
+      void scope.openFileDiff(firstFile.path, openScope);
+    }
+
     pushNotice("success", `Opened ${trimmed}`, `${state.totalFiles} files · ${state.openMs.toFixed(1)}ms`);
     return repoId;
   } catch (err) {
     pushNotice("error", formatCoreError(err));
     return null;
   } finally {
+    openingPaths.delete(trimmed);
     catalogLoading.set(false);
   }
 }

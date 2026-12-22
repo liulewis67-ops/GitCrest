@@ -32,7 +32,7 @@ export function OperationRecoveryBanner() {
 
   effect(() => {
     const rid = activeRepoId();
-    void refreshOperations(rid);
+    queueMicrotask(() => void refreshOperations(rid));
   });
 
   return (
@@ -52,8 +52,7 @@ export function OperationRecoveryBanner() {
 
         return (
           <View
-            class={() =>
-              `flex-col gap-1 px-3 py-1.5 border-b border-amber-500/35 bg-amber-500/10`
+            class={`flex-col gap-1 px-3 py-1.5 border-b border-amber-500/35 bg-amber-500/10`
             }
           >
             {/* Waiting Conflict Task -> Open Standalone ConflictWindow */}
@@ -61,7 +60,7 @@ export function OperationRecoveryBanner() {
               <View class="flex-row items-center justify-between gap-2">
                 <View class="flex-row items-center gap-2">
                   <Badge label="Conflict Waiting" tone="warning" />
-                  <Text class={() => `text-xs font-medium ${palette().text}`}>
+                  <Text class={`text-xs font-medium ${palette().text}`}>
                     {waitingTask.operation}: {waitingTask.message || "Resolve conflicted files to continue."}
                   </Text>
                 </View>
@@ -79,7 +78,7 @@ export function OperationRecoveryBanner() {
               <View class="flex-row items-center justify-between gap-2">
                 <View class="flex-row items-center gap-2">
                   <Badge label={repo.state} tone="warning" />
-                  <Text class={() => `text-xs ${palette().text}`}>
+                  <Text class={`text-xs ${palette().text}`}>
                     Repository has an active Git operation ({repo.state}). Adopt it to resolve conflicts in GitCrest.
                   </Text>
                 </View>
@@ -110,13 +109,13 @@ export function OperationRecoveryBanner() {
 
             {/* Durable SQLite 0020-0023 Operations Recovery */}
             {activeOps.map((op) => (
-              <View key={op.operationId} class="flex-row items-center justify-between gap-2">
+              <View class="flex-row items-center justify-between gap-2">
                 <View class="flex-row items-center gap-2">
                   <Badge label={op.status} tone="warning" />
-                  <Text class={() => `text-xs font-medium ${palette().text}`}>
+                  <Text class={`text-xs font-medium ${palette().text}`}>
                     {op.commandLabel}
                   </Text>
-                  <Text class={() => `text-[11px] ${palette().textMuted}`}>
+                  <Text class={`text-[11px] ${palette().textMuted}`}>
                     phase: {op.phase}
                     {op.waitReason ? ` · ${op.waitReason}` : ""}
                   </Text>
@@ -124,7 +123,6 @@ export function OperationRecoveryBanner() {
                 <View class="flex-row items-center gap-1">
                   {op.allowedActions.slice(0, 4).map((act) => (
                     <Button
-                      key={act}
                       label={act}
                       size="xs"
                       disabled={() => busy()}

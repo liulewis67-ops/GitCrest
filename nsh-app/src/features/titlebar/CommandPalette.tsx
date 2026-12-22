@@ -292,11 +292,10 @@ export function CommandPalette(props: CommandPaletteProps) {
       }}
     >
       <Input
-        class={() =>
-          `w-full px-3 py-1.5 rounded border ${palette().borderStrong} ${palette().canvas} text-xs ${palette().text}`
+        class={`w-full px-3 py-1.5 rounded border ${palette().borderStrong} ${palette().canvas} text-xs ${palette().text}`
         }
         placeholder={t("palette.placeholder")}
-        value={() => query()}
+        value={query()}
         onChange={({ value }: { value: string }) => query.set(value)}
       />
       <Scroll class="max-h-72 mt-1">
@@ -305,7 +304,7 @@ export function CommandPalette(props: CommandPaletteProps) {
           if (list.length === 0) {
             return (
               <View class="py-5 items-center">
-                <Text class={() => `text-xs ${palette().textMuted}`}>
+                <Text class={`text-xs ${palette().textMuted}`}>
                   {() => t("palette.noMatch", { query: query() })}
                 </Text>
               </View>
@@ -313,24 +312,22 @@ export function CommandPalette(props: CommandPaletteProps) {
           }
           return list.map((cmd) => (
             <View
-              key={cmd.id}
               onPress={() => {
                 toggleCommandPalette(false);
                 query.set("");
                 cmd.run();
               }}
-              class={() =>
-                `flex-row items-center justify-between px-2.5 py-2 rounded border-b ${palette().border}`
+              class={`flex-row items-center justify-between px-2.5 py-2 rounded border-b ${palette().border}`
               }
             >
               <View class="flex-col gap-0.5 flex-1">
-                <Text class={() => `text-xs font-medium ${palette().text}`}>{cmd.title}</Text>
+                <Text class={`text-xs font-medium ${palette().text}`}>{cmd.title}</Text>
                 {cmd.subtitle ? (
-                  <Text class={() => `text-[11px] ${palette().textMuted}`}>{cmd.subtitle}</Text>
+                  <Text class={`text-[11px] ${palette().textMuted}`}>{cmd.subtitle}</Text>
                 ) : null}
               </View>
               {cmd.shortcut ? (
-                <Text class={() => `text-[11px] font-mono ${palette().textMuted}`}>
+                <Text class={`text-[11px] font-mono ${palette().textMuted}`}>
                   {cmd.shortcut}
                 </Text>
               ) : null}

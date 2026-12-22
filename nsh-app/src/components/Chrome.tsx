@@ -43,33 +43,33 @@ export function Tabs(props: TabsProps) {
           const isActive = () => props.activeId() === tab.id;
           return (
             <View
-              key={tab.id}
               onPress={() => props.onSelect(tab.id)}
-              class={() => {
+              class={(() => {
                 const p = palette();
-                return `flex-row items-center gap-1.5 px-2.5 py-1 rounded-md border ${
+                return `flex-row items-center gap-1.5 px-2.5 py-1 rounded-md border cursor-pointer ${
                   isActive()
                     ? `${p.accentSoftBg} border-[#6db6d8]`
                     : `${p.surfaceSoft} ${p.border}`
                 }`;
-              }}
+              })()}
             >
               <Text
-                class={() =>
-                  `text-xs font-medium ${isActive() ? palette().accentText : palette().text}`
+                class={`text-xs font-medium ${isActive() ? palette().accentText : palette().text}`
                 }
               >
                 {tab.label}
               </Text>
               {tab.meta ? (
-                <Text class={() => `text-[11px] ${palette().textMuted}`}>{tab.meta}</Text>
+                <Text class={`text-[11px] ${palette().textMuted}`}>{tab.meta}</Text>
               ) : null}
               {tab.closable && props.onClose ? (
                 <View
                   onPress={() => props.onClose?.(tab.id)}
-                  class="px-1 rounded"
+                  class={`px-1 rounded cursor-pointer ${
+                    palette().mode === "light" ? "hover:bg-[#dfe6ef]" : "hover:bg-[#2d3643]"
+                  }`}
                 >
-                  <Text class={() => `text-[11px] ${palette().textMuted}`}>✕</Text>
+                  <Text class={`text-[11px] ${palette().textMuted}`}>✕</Text>
                 </View>
               ) : null}
             </View>
@@ -82,37 +82,42 @@ export function Tabs(props: TabsProps) {
 
 export function ToastHost() {
   return (
-    <View class="absolute bottom-3 right-3 z-50 flex-col gap-2 w-80">
-      {() =>
-        notices().map((notice) => (
-          <View
-            key={notice.id}
-            class={() => {
-              const p = palette();
-              const borderTone =
-                notice.tone === "error"
-                  ? "border-[#d98787]"
-                  : notice.tone === "success"
-                    ? "border-[#8fcba0]"
-                    : notice.tone === "warning"
-                      ? "border-[#d4b477]"
-                      : p.borderStrong;
-              return `flex-row items-start justify-between gap-2 px-3 py-2 rounded-md border ${borderTone} ${p.surfaceRaised}`;
-            }}
-          >
-            <View class="flex-col gap-0.5 flex-1">
-              <Text class={() => `text-xs font-medium ${palette().text}`}>{notice.title}</Text>
-              {notice.detail ? (
-                <Text class={() => `text-[11px] ${palette().textMuted}`}>{notice.detail}</Text>
-              ) : null}
-            </View>
-            <View onPress={() => dismissNotice(notice.id)} class="px-1">
-              <Text class={() => `text-xs ${palette().textMuted}`}>✕</Text>
-            </View>
+    <>
+      {() => {
+        const list = notices();
+        if (list.length === 0) return null;
+        return (
+          <View class="absolute bottom-3 right-3 z-50 flex-col gap-2 w-80">
+            {list.map((notice) => (
+              <View
+                class={(() => {
+                  const p = palette();
+                  const borderTone =
+                    notice.tone === "error"
+                      ? "border-[#d98787]"
+                      : notice.tone === "success"
+                        ? "border-[#8fcba0]"
+                        : notice.tone === "warning"
+                          ? "border-[#d4b477]"
+                          : p.borderStrong;
+                  return `flex-row items-start justify-between gap-2 px-3 py-2 rounded-md border ${borderTone} ${p.surfaceRaised}`;
+                })()}
+              >
+                <View class="flex-col gap-0.5 flex-1">
+                  <Text class={`text-xs font-medium ${palette().text}`}>{notice.title}</Text>
+                  {notice.detail ? (
+                    <Text class={`text-[11px] ${palette().textMuted}`}>{notice.detail}</Text>
+                  ) : null}
+                </View>
+                <View onPress={() => dismissNotice(notice.id)} class="px-1 rounded cursor-pointer hover:opacity-80">
+                  <Text class={`text-xs ${palette().textMuted}`}>✕</Text>
+                </View>
+              </View>
+            ))}
           </View>
-        ))
-      }
-    </View>
+        );
+      }}
+    </>
   );
 }
 
@@ -145,20 +150,18 @@ export function ShortcutRecorder(props: ShortcutRecorderProps) {
   return (
     <View class="flex-col gap-1">
       <View
-        class={() =>
-          `flex-row items-center justify-between px-2.5 py-1.5 rounded border ${palette().border} ${palette().surfaceSoft}`
+        class={`flex-row items-center justify-between px-2.5 py-1.5 rounded border ${palette().border} ${palette().surfaceSoft}`
         }
       >
-        <Text class={() => `text-xs ${palette().text}`}>{props.label}</Text>
+        <Text class={`text-xs ${palette().text}`}>{props.label}</Text>
         {() =>
           editing() ? (
             <View class="flex-row items-center gap-1.5">
               <Input
-                class={() =>
-                  `w-32 px-2 py-0.5 rounded border ${palette().borderStrong} ${palette().canvas} text-xs ${palette().text}`
+                class={`w-32 px-2 py-0.5 rounded border ${palette().borderStrong} ${palette().canvas} text-xs ${palette().text}`
                 }
                 placeholder="Mod+Shift+K"
-                value={() => draft()}
+                value={draft()}
                 onChange={({ value }: { value: string }) => draft.set(value)}
               />
               <Button label="OK" variant="primary" size="xs" onPress={saveEdit} />
@@ -176,7 +179,7 @@ export function ShortcutRecorder(props: ShortcutRecorderProps) {
       </View>
       {() =>
         error() ? (
-          <Text class={() => `text-[11px] px-1 ${palette().dangerText}`}>{() => error()}</Text>
+          <Text class={`text-[11px] px-1 ${palette().dangerText}`}>{() => error()}</Text>
         ) : null
       }
     </View>

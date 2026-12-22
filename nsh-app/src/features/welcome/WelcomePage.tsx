@@ -58,10 +58,10 @@ export function WelcomePage(props: WelcomePageProps) {
       <View class="w-[680px] max-w-full flex-1 flex-col gap-5 min-h-0">
         {/* Hero Intro & Primary Repository Actions */}
         <View class="flex-col gap-2">
-          <Text class={() => `text-2xl font-semibold ${palette().text}`}>
+          <Text class={`text-2xl font-semibold ${palette().text}`}>
             {() => `${t("welcome.title1")} ${t("welcome.title2")}`}
           </Text>
-          <Text class={() => `text-xs ${palette().textSecondary}`}>
+          <Text class={`text-xs ${palette().textSecondary}`}>
             {() => t("welcome.subtitle")}
           </Text>
           <View class="flex-row items-center gap-2 mt-2">
@@ -87,11 +87,10 @@ export function WelcomePage(props: WelcomePageProps) {
             />
             <View class="flex-row items-center gap-1.5 flex-1 ml-2">
               <Input
-                class={() =>
-                  `flex-1 px-2.5 py-1 rounded border ${palette().border} ${palette().surface} text-xs ${palette().text}`
+                class={`flex-1 px-2.5 py-1 rounded border ${palette().border} ${palette().surface} text-xs ${palette().text}`
                 }
                 placeholder="Or paste local repository path..."
-                value={() => quickPath()}
+                value={quickPath()}
                 onChange={({ value }: { value: string }) => quickPath.set(value)}
               />
               <Button
@@ -109,24 +108,22 @@ export function WelcomePage(props: WelcomePageProps) {
         <View class="flex-1 flex-col gap-2 min-h-0">
           <View class="flex-row items-center justify-between gap-2">
             <View class="flex-row items-center gap-2">
-              <Text class={() => `text-xs font-semibold ${palette().text}`}>
+              <Text class={`text-xs font-semibold ${palette().text}`}>
                 {() => t("welcome.recent")}
               </Text>
               <Badge label={() => String(sortedRecentRepositories().length)} />
             </View>
             <Input
-              class={() =>
-                `w-64 px-2.5 py-1 rounded border ${palette().border} ${palette().surface} text-xs ${palette().text}`
+              class={`w-64 px-2.5 py-1 rounded border ${palette().border} ${palette().surface} text-xs ${palette().text}`
               }
               placeholder={t("welcome.searchRecent")}
-              value={() => searchQuery()}
+              value={searchQuery()}
               onChange={({ value }: { value: string }) => searchQuery.set(value)}
             />
           </View>
 
           <Scroll
-            class={() =>
-              `flex-1 min-h-0 rounded-md border ${palette().border} ${palette().surface}`
+            class={`flex-1 min-h-0 rounded-md border ${palette().border} ${palette().surface}`
             }
           >
             {() => {
@@ -134,10 +131,10 @@ export function WelcomePage(props: WelcomePageProps) {
               if (all.length === 0) {
                 return (
                   <View class="p-8 items-center justify-center flex-col gap-2">
-                    <Text class={() => `text-sm font-medium ${palette().text}`}>
+                    <Text class={`text-sm font-medium ${palette().text}`}>
                       {() => t("welcome.emptyTitle")}
                     </Text>
-                    <Text class={() => `text-xs ${palette().textMuted}`}>
+                    <Text class={`text-xs ${palette().textMuted}`}>
                       Choose a folder above or drag & drop any Git repository folder onto this window.
                     </Text>
                   </View>
@@ -147,7 +144,7 @@ export function WelcomePage(props: WelcomePageProps) {
               if (list.length === 0) {
                 return (
                   <View class="p-6 items-center">
-                    <Text class={() => `text-xs ${palette().textMuted}`}>
+                    <Text class={`text-xs ${palette().textMuted}`}>
                       {() => t("welcome.noMatches")}
                     </Text>
                   </View>
@@ -160,23 +157,25 @@ export function WelcomePage(props: WelcomePageProps) {
                   : repo.state !== "normal"
                     ? "bg-[#d4b477]"
                     : "bg-[#8fcba0]";
+                const hoverBg =
+                  palette().mode === "light" ? "hover:bg-[#eef2f6]" : "hover:bg-[#232a33]";
                 return (
                   <View
-                    key={repo.repoId}
-                    class={() =>
-                      `flex-row items-center justify-between px-3 py-2.5 border-b ${palette().border} gap-3`
+                    onPress={() => {
+                      if (missing) {
+                        void handleLocateRepo();
+                      } else {
+                        void openRepository(repo.path);
+                      }
+                    }}
+                    class={`flex-row items-center justify-between px-3 py-2.5 border-b cursor-pointer ${palette().border} ${hoverBg} gap-3`
                     }
                   >
-                    <View
-                      onPress={() => {
-                        if (!missing) void openRepository(repo.path);
-                      }}
-                      class="flex-row items-center gap-2.5 flex-1 min-w-0"
-                    >
+                    <View class="flex-row items-center gap-2.5 flex-1 min-w-0">
                       <View class={`w-2 h-2 rounded-full ${stateDot}`} />
                       <View class="flex-col gap-0.5 flex-1 min-w-0">
                         <View class="flex-row items-center gap-1.5">
-                          <Text class={() => `text-xs font-semibold ${palette().text}`}>
+                          <Text class={`text-xs font-semibold ${palette().text}`}>
                             {repo.name}
                           </Text>
                           {repo.isFavorite ? <Badge label="★" tone="warning" /> : null}
@@ -185,8 +184,7 @@ export function WelcomePage(props: WelcomePageProps) {
                           ) : null}
                         </View>
                         <Text
-                          class={() =>
-                            `text-[11px] ${missing ? palette().dangerText : palette().textMuted}`
+                          class={`text-[11px] ${missing ? palette().dangerText : palette().textMuted}`
                           }
                         >
                           {missing ? `${t("rr.unavailable")} · ${repo.path}` : repo.path}
@@ -240,14 +238,13 @@ export function WelcomePage(props: WelcomePageProps) {
 
       {/* Footer */}
       <View
-        class={() =>
-          `w-[680px] max-w-full flex-row items-center justify-between pt-3 mt-3 border-t ${palette().border}`
+        class={`w-[680px] max-w-full flex-row items-center justify-between pt-3 mt-3 border-t ${palette().border}`
         }
       >
-        <Text class={() => `text-[11px] ${palette().textMuted}`}>
+        <Text class={`text-[11px] ${palette().textMuted}`}>
           {() => `${t("welcome.private")} · ${t("welcome.onDevice")} · Drop a folder anywhere to open`}
         </Text>
-        <Text class={() => `text-[11px] font-mono ${palette().textMuted}`}>
+        <Text class={`text-[11px] font-mono ${palette().textMuted}`}>
           {() =>
             desktopState().coldStartMs > 0
               ? `GitCrest NSH · Cold ${desktopState().coldStartMs.toFixed(0)}ms`

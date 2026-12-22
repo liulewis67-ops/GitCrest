@@ -87,12 +87,12 @@ fn default_database_path() -> PathBuf {
 /// Optional on-disk asset directory for `asset:/` URLs (adjacent `assets/` in packaged builds,
 /// or `OUT_DIR/app/assets` during local `cargo run`).
 pub fn resolve_asset_dir() -> Option<PathBuf> {
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            for candidate in [dir.join("assets"), dir.join("resources").join("assets")] {
-                if candidate.is_dir() {
-                    return Some(candidate);
-                }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        for candidate in [dir.join("assets"), dir.join("resources").join("assets")] {
+            if candidate.is_dir() {
+                return Some(candidate);
             }
         }
     }
@@ -226,7 +226,7 @@ fn main() {
             while let Some(cmd) = host_rx.recv().await {
                 let mgr = Rc::clone(&manager_for_cmds);
                 let assets = assets_for_cmds.clone();
-                let _ = cx.update(move |cx| {
+                cx.update(move |cx| {
                     handle_host_command(cmd, mgr, assets, cx);
                 });
             }
@@ -247,7 +247,7 @@ fn main() {
         .detach();
 
         let window_options = WindowOptions {
-            window_bounds: Some(WindowBounds::centered(None, size(px(1380.), px(860.)), cx)),
+            window_bounds: Some(WindowBounds::centered(None, size(px(1240.), px(760.)), cx)),
             titlebar: Some(TitlebarOptions {
                 title: Some("GitCrest".into()),
                 ..Default::default()
@@ -262,7 +262,7 @@ fn main() {
         let manager_for_main = Rc::clone(&window_manager);
         let assets_for_main = asset_dir.clone();
 
-        let opening = gpui_kit::open_window(window_options, cx, move |window, cx| {
+        let opening = cx.open_window(window_options, move |window, cx| {
             let surface = open_nsh_surface(assets_for_main.as_deref(), main_params, window, cx);
             manager_for_main.borrow_mut().set_main_view(surface.clone());
             window.focus(&surface.focus_handle(cx), cx);
@@ -274,9 +274,11 @@ fn main() {
 
         let manager_for_main_handle = Rc::clone(&window_manager);
         cx.spawn(async move |cx| {
-            if let Ok((handle, _)) = opening.await {
-                let _ = cx.update(|cx| {
-                    manager_for_main_handle.borrow_mut().set_main_handle(handle);
+            if let Ok(handle) = opening.await {
+                cx.update(|cx| {
+                    manager_for_main_handle
+                        .borrow_mut()
+                        .set_main_handle(handle.into());
                     cx.activate(true);
                 });
             }

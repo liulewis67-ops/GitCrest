@@ -24,6 +24,114 @@ fn main() {
         eprintln!("{message}");
         std::process::exit(1);
     }
+
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        embed_windows_icon_resource(&manifest_dir);
+    }
+}
+
+fn find_windows_rc() -> Option<PathBuf> {
+    for candidate in ["rc.exe", "llvm-rc.exe"] {
+        if std::process::Command::new(candidate)
+            .arg("/?")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok()
+        {
+            return Some(PathBuf::from(candidate));
+        }
+    }
+    let kits_bin = Path::new(r"C:\Program Files (x86)\Windows Kits\10\bin");
+    if let Ok(entries) = fs::read_dir(kits_bin) {
+        let mut versions: Vec<PathBuf> = entries
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.is_dir())
+            .collect();
+        versions.sort();
+        versions.reverse();
+        for dir in versions {
+            let rc = dir.join("x64").join("rc.exe");
+            if rc.is_file() {
+                return Some(rc);
+            }
+        }
+    }
+    None
+}
+
+fn embed_windows_icon_resource(manifest_dir: &Path) {
+    let ico_path = manifest_dir.join("../../build/icon.ico");
+    println!("cargo:rerun-if-changed={}", ico_path.display());
+    if !ico_path.is_file() {
+        println!(
+            "cargo:warning=build/icon.ico not found at {}; skipping Windows icon resource",
+            ico_path.display()
+        );
+        return;
+    }
+    let Some(rc_bin) = find_windows_rc() else {
+        println!("cargo:warning=Windows SDK rc.exe not found; skipping Windows icon resource");
+        return;
+    };
+
+    let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+    let rc_file = out_dir.join("gitcrest.rc");
+    let res_file = out_dir.join("gitcrest.res");
+    let ico_canonical = fs::canonicalize(&ico_path).unwrap_or(ico_path);
+    let ico_escaped = ico_canonical
+        .to_string_lossy()
+        .trim_start_matches(r"\\?\")
+        .replace('\\', "\\\\");
+    let version = env!("CARGO_PKG_VERSION");
+    let rc_source = format!(
+        "1 ICON \"{ico_escaped}\"\n\
+1 VERSIONINFO\n\
+FILEVERSION 0,2,0,0\n\
+PRODUCTVERSION 0,2,0,0\n\
+BEGIN\n\
+  BLOCK \"StringFileInfo\"\n\
+  BEGIN\n\
+    BLOCK \"040904B0\"\n\
+    BEGIN\n\
+      VALUE \"CompanyName\", \"GitCrest\"\n\
+      VALUE \"FileDescription\", \"GitCrest Native Desktop (NSH + GPUI)\"\n\
+      VALUE \"FileVersion\", \"{version}\"\n\
+      VALUE \"InternalName\", \"GitCrest\"\n\
+      VALUE \"OriginalFilename\", \"GitCrest.exe\"\n\
+      VALUE \"ProductName\", \"GitCrest\"\n\
+      VALUE \"ProductVersion\", \"{version}\"\n\
+    END\n\
+  END\n\
+  BLOCK \"VarFileInfo\"\n\
+  BEGIN\n\
+    VALUE \"Translation\", 0x0409, 1200\n\
+  END\n\
+END\n"
+    );
+    if let Err(err) = fs::write(&rc_file, rc_source) {
+        println!("cargo:warning=failed to write gitcrest.rc: {err}");
+        return;
+    }
+    let status = std::process::Command::new(&rc_bin)
+        .args([
+            "/nologo",
+            "/fo",
+            &res_file.to_string_lossy(),
+            &rc_file.to_string_lossy(),
+        ])
+        .status();
+    match status {
+        Ok(s) if s.success() && res_file.is_file() => {
+            println!("cargo:rustc-link-arg-bin=gitcrest-desktop={}", res_file.display());
+        }
+        Ok(s) => {
+            println!("cargo:warning=rc.exe exited with status {s}; Windows icon not embedded");
+        }
+        Err(err) => {
+            println!("cargo:warning=failed to run rc.exe: {err}");
+        }
+    }
 }
 
 fn build(entry: &Path, config_path: &Path, out: &Path, release: bool) -> Result<(), String> {

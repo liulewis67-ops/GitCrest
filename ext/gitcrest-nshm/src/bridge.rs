@@ -369,45 +369,12 @@ impl GitCrest {
         let repo_id = first.repository.repo_id.clone();
         let total_files = first.status.files.len() as u32;
         let total_branches = first.branches.branches.len() as u32;
-        let first_file_path = first.status.files.first().map(|f| f.path.clone());
 
         // Store full file table in Rust memory (zero JS array allocation for large repos).
+        // Do NOT block repository open on eager file diff / Tree-sitter parsing; the workspace
+        // loads the first file diff asynchronously on the background Tokio pool after first paint.
         SESSIONS.set_status_files(first.status.files.clone());
         STATUS_HANDLE.set_files(&repo_id, first.status.files);
-
-        // If the repository has dirty files, eagerly open the first file's diff in Rust memory.
-        if let Some(ref rel_path) = first_file_path {
-            let diff_handle = runtime.main_handle.clone();
-            let repo_id_clone = repo_id.clone();
-            let rel_clone = rel_path.clone();
-            if let Ok(Ok(doc)) = runtime
-                .tokio_handle
-                .spawn(async move {
-                    diff_handle
-                        .read_file_diff(
-                            &repo_id_clone,
-                            &rel_clone,
-                            DiffScope::WorkingTree,
-                            DiffContext::Hunks,
-                        )
-                        .await
-                })
-                .await
-            {
-                let session_id = format!("diff:{repo_id}:{rel_path}");
-                let session =
-                    build_diff_session_from_document(session_id.clone(), &doc, &SESSIONS.syntax);
-                let rows = session.rows.len() as u32;
-                let build_ms = session.build_ms;
-                SESSIONS.put_diff(session);
-                STATE.send_modify(|s| {
-                    s.active_diff_session = session_id;
-                    s.active_diff_path = rel_path.clone();
-                    s.active_diff_rows = rows;
-                    s.active_diff_build_ms = build_ms;
-                });
-            }
-        }
 
         let branch = first
             .repository
@@ -626,7 +593,14 @@ impl GitCrest {
             .map_err(|e| format!("Diff worker failed: {e}"))?
             .map_err(|e| e.to_string())?;
         let session_id = format!("diff:{repo_id}:{path}");
-        let session = build_diff_session_from_document(session_id.clone(), &doc, &SESSIONS.syntax);
+        let session_id_bg = session_id.clone();
+        let session = runtime
+            .tokio_handle
+            .spawn_blocking(move || {
+                build_diff_session_from_document(session_id_bg, &doc, &SESSIONS.syntax)
+            })
+            .await
+            .map_err(|e| format!("Diff syntax worker failed: {e}"))?;
         let rows = session.rows.len() as u32;
         let build_ms = session.build_ms;
         SESSIONS.put_diff(session);
@@ -704,7 +678,7 @@ impl GitCrest {
             .tokio_handle
             .spawn(async move {
                 let page_fut =
-                    handle.list_commit_history(&id_clone, offset as usize, limit as usize, &filters);
+                    handle.list_commit_history(&id_clone, offset as usize, (limit as usize).clamp(1, 100), &filters);
                 let refs_fut = handle.read_refs(&id_clone);
                 tokio::join!(page_fut, refs_fut)
             })
@@ -712,7 +686,12 @@ impl GitCrest {
             .map_err(|e| format!("History worker failed: {e}"))?;
         let page = page.map_err(|e| e.to_string())?;
         let refs = refs.ok();
-        let meta = load_real_history_page(&repo_id, &page, refs.as_ref());
+        let repo_id_bg = repo_id.clone();
+        let meta = runtime
+            .tokio_handle
+            .spawn_blocking(move || load_real_history_page(&repo_id_bg, &page, refs.as_ref()))
+            .await
+            .map_err(|e| format!("History layout worker failed: {e}"))?;
         STATE.send_modify(|s| {
             s.revision += 1;
             s.active_graph_id = meta.graph_id.clone();
@@ -741,7 +720,11 @@ impl GitCrest {
             .await
             .map_err(|e| format!("Conflict worker failed: {e}"))?
             .map_err(|e| e.to_string())?;
-        let meta = open_conflict_file_session(&file);
+        let meta = runtime
+            .tokio_handle
+            .spawn_blocking(move || open_conflict_file_session(&file))
+            .await
+            .map_err(|e| format!("Conflict parse worker failed: {e}"))?;
         STATE.send_modify(|s| {
             s.revision += 1;
             s.active_conflict_session = meta.session_id.clone();
@@ -828,12 +811,12 @@ impl GitCrest {
             let mut rx = STATE.subscribe();
             let initial = rx.borrow_and_update().clone();
             if let Some(cb) = held.borrow().as_ref() {
-                let _ = cb.call(initial);
+                cb.post(initial);
             }
             while rx.changed().await.is_ok() {
                 let next = rx.borrow_and_update().clone();
                 if let Some(cb) = held.borrow().as_ref() {
-                    let _ = cb.call(next);
+                    cb.post(next);
                 } else {
                     break;
                 }
@@ -858,7 +841,7 @@ impl GitCrest {
             while let Ok(ev) = rx.recv().await {
                 if ev.repo_id == repo_id || ev.event_type == "events.resync" {
                     if let Some(cb) = held.borrow().as_ref() {
-                        let _ = cb.call(ev);
+                        cb.post(ev);
                     } else {
                         break;
                     }
@@ -881,7 +864,7 @@ impl GitCrest {
             let mut rx = EVENT_BRIDGE.subscribe();
             while let Ok(ev) = rx.recv().await {
                 if let Some(cb) = held.borrow().as_ref() {
-                    let _ = cb.call(ev);
+                    cb.post(ev);
                 } else {
                     break;
                 }
@@ -1012,7 +995,14 @@ impl GitCrest {
             if full_file { "full" } else { "hunks" },
             path
         );
-        let session = build_diff_session_from_document(session_id.clone(), &doc, &SESSIONS.syntax);
+        let session_id_bg = session_id.clone();
+        let session = runtime
+            .tokio_handle
+            .spawn_blocking(move || {
+                build_diff_session_from_document(session_id_bg, &doc, &SESSIONS.syntax)
+            })
+            .await
+            .map_err(|e| format!("Diff syntax worker failed: {e}"))?;
         let rows = session.rows.len() as u32;
         let added_count = session.added_count as u32;
         let removed_count = session.removed_count as u32;
@@ -1079,7 +1069,14 @@ impl GitCrest {
             if full_file { "full" } else { "hunks" },
             path
         );
-        let session = build_diff_session_from_document(session_id.clone(), &doc, &SESSIONS.syntax);
+        let session_id_bg = session_id.clone();
+        let session = runtime
+            .tokio_handle
+            .spawn_blocking(move || {
+                build_diff_session_from_document(session_id_bg, &doc, &SESSIONS.syntax)
+            })
+            .await
+            .map_err(|e| format!("Commit diff syntax worker failed: {e}"))?;
         let rows = session.rows.len() as u32;
         let added_count = session.added_count as u32;
         let removed_count = session.removed_count as u32;
@@ -1150,7 +1147,14 @@ impl GitCrest {
             if full_file { "full" } else { "hunks" },
             path
         );
-        let session = build_diff_session_from_document(session_id.clone(), &doc, &SESSIONS.syntax);
+        let session_id_bg = session_id.clone();
+        let session = runtime
+            .tokio_handle
+            .spawn_blocking(move || {
+                build_diff_session_from_document(session_id_bg, &doc, &SESSIONS.syntax)
+            })
+            .await
+            .map_err(|e| format!("Range diff syntax worker failed: {e}"))?;
         let rows = session.rows.len() as u32;
         let added_count = session.added_count as u32;
         let removed_count = session.removed_count as u32;
@@ -1502,7 +1506,7 @@ impl GitCrest {
             .tokio_handle
             .spawn(async move {
                 let page_fut =
-                    handle.list_commit_history(&id_clone, offset as usize, limit as usize, &filters);
+                    handle.list_commit_history(&id_clone, offset as usize, (limit as usize).clamp(1, 100), &filters);
                 let refs_fut = handle.read_refs(&id_clone);
                 tokio::join!(page_fut, refs_fut)
             })
@@ -1510,7 +1514,12 @@ impl GitCrest {
             .map_err(|e| format!("History worker failed: {e}"))?;
         let page = page.map_err(|e| e.to_string())?;
         let refs = refs.ok();
-        let meta = load_real_history_page(&repo_id, &page, refs.as_ref());
+        let repo_id_bg = repo_id.clone();
+        let meta = runtime
+            .tokio_handle
+            .spawn_blocking(move || load_real_history_page(&repo_id_bg, &page, refs.as_ref()))
+            .await
+            .map_err(|e| format!("History layout worker failed: {e}"))?;
         STATE.send_modify(|s| {
             s.revision += 1;
             s.active_graph_id = meta.graph_id.clone();
@@ -1928,7 +1937,11 @@ impl GitCrest {
             .await
             .map_err(|e| format!("Conflict worker failed: {e}"))?
             .map_err(|e| e.to_string())?;
-        let meta = open_conflict_file_session(&file);
+        let meta = runtime
+            .tokio_handle
+            .spawn_blocking(move || open_conflict_file_session(&file))
+            .await
+            .map_err(|e| format!("Conflict parse worker failed: {e}"))?;
         notify_conflict_changed(&meta.session_id);
         Ok(meta)
     }

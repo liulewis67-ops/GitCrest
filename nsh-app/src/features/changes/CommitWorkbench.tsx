@@ -60,19 +60,17 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
 
   return (
     <View
-      class={() =>
-        `p-2.5 border-t ${palette().border} ${palette().surfaceSoft} flex-col gap-2`
+      class={`p-2.5 border-t ${palette().border} ${palette().surfaceSoft} flex-col gap-2`
       }
     >
       {/* Sensitive file warning */}
       {() =>
         props.scope.statusSummary().hasSensitiveSelected ? (
           <View
-            class={() =>
-              `px-2 py-1 rounded border border-[#d4b477] bg-[#d4b477]/10 flex-row items-center justify-between`
+            class={`px-2 py-1 rounded border border-[#d4b477] bg-[#d4b477]/10 flex-row items-center justify-between`
             }
           >
-            <Text class={() => `text-[11px] ${palette().warningText}`}>
+            <Text class={`text-[11px] ${palette().warningText}`}>
               Sensitive file selected (.env / key / secret)
             </Text>
           </View>
@@ -83,13 +81,12 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
       {() =>
         aiOpen() ? (
           <View
-            class={() =>
-              `p-2 rounded border ${palette().borderStrong} ${palette().surfaceRaised} flex-col gap-1.5`
+            class={`p-2 rounded border ${palette().borderStrong} ${palette().surfaceRaised} flex-col gap-1.5`
             }
           >
             <View class="flex-row items-center justify-between">
               <View class="flex-row items-center gap-1.5">
-                <Text class={() => `text-[11px] font-semibold ${palette().accentText}`}>
+                <Text class={`text-[11px] font-semibold ${palette().accentText}`}>
                   Commit Assistant
                 </Text>
                 {aiSuggestion() ? (
@@ -117,18 +114,18 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
             </View>
 
             {aiLoading() ? (
-              <Text class={() => `text-[11px] ${palette().textMuted}`}>
+              <Text class={`text-[11px] ${palette().textMuted}`}>
                 Analyzing selected changes...
               </Text>
             ) : aiSuggestion() ? (
               <View class="flex-col gap-1.5">
-                <View class={() => `p-2 rounded ${palette().canvas} border ${palette().border}`}>
-                  <Text class={() => `text-[11px] font-mono ${palette().text}`}>
+                <View class={`p-2 rounded ${palette().canvas} border ${palette().border}`}>
+                  <Text class={`text-[11px] font-mono ${palette().text}`}>
                     {aiSuggestion()!.text}
                   </Text>
                 </View>
                 <View class="flex-row items-center justify-between">
-                  <Text class={() => `text-[10px] ${palette().textMuted}`}>
+                  <Text class={`text-[10px] ${palette().textMuted}`}>
                     Reviewed {aiSuggestion()!.fileCount} file(s)
                   </Text>
                   <Button
@@ -147,11 +144,10 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
       {/* Summary & Optional Description Inputs */}
       <View class="flex-row items-center gap-1">
         <Input
-          class={() =>
-            `flex-1 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
+          class={`flex-1 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
           }
           placeholder="Commit summary (required)..."
-          value={() => props.scope.commitSummary()}
+          value={props.scope.commitSummary()}
           onChange={({ value }: { value: string }) => props.scope.commitSummary.set(value)}
         />
         <Button
@@ -165,11 +161,10 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
       {() =>
         showDescription() ? (
           <Input
-            class={() =>
-              `w-full px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
+            class={`w-full px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
             }
             placeholder="Extended description (optional)..."
-            value={() => props.scope.commitDescription()}
+            value={props.scope.commitDescription()}
             onChange={({ value }: { value: string }) => props.scope.commitDescription.set(value)}
           />
         ) : null

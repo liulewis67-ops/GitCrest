@@ -174,7 +174,7 @@ impl WindowManager {
             ..Default::default()
         };
 
-        let opening = gpui_kit::open_window(window_options, cx, move |window, cx| {
+        let opening = cx.open_window(window_options, move |window, cx| {
             let surface = open_nsh_surface(asset_dir.as_deref(), params, window, cx);
             window.focus(&surface.focus_handle(cx), cx);
             surface
@@ -182,12 +182,17 @@ impl WindowManager {
 
         let manager_for_task = Rc::clone(&manager);
         cx.spawn(async move |cx| {
-            if let Ok((handle, view)) = opening.await {
-                let _ = cx.update(|cx| {
-                    manager_for_task
-                        .borrow_mut()
-                        .diff_windows
-                        .insert(repo_id, WindowEntry { handle, view });
+            if let Ok(handle) = opening.await {
+                cx.update(|cx| {
+                    if let Ok(view) = handle.entity(cx) {
+                        manager_for_task.borrow_mut().diff_windows.insert(
+                            repo_id,
+                            WindowEntry {
+                                handle: handle.into(),
+                                view,
+                            },
+                        );
+                    }
                     cx.activate(true);
                 });
             }
@@ -242,7 +247,7 @@ impl WindowManager {
             ..Default::default()
         };
 
-        let opening = gpui_kit::open_window(window_options, cx, move |window, cx| {
+        let opening = cx.open_window(window_options, move |window, cx| {
             let surface = open_nsh_surface(asset_dir.as_deref(), params, window, cx);
             window.focus(&surface.focus_handle(cx), cx);
             surface
@@ -250,12 +255,17 @@ impl WindowManager {
 
         let manager_for_task = Rc::clone(&manager);
         cx.spawn(async move |cx| {
-            if let Ok((handle, view)) = opening.await {
-                let _ = cx.update(|cx| {
-                    manager_for_task
-                        .borrow_mut()
-                        .conflict_windows
-                        .insert(key, WindowEntry { handle, view });
+            if let Ok(handle) = opening.await {
+                cx.update(|cx| {
+                    if let Ok(view) = handle.entity(cx) {
+                        manager_for_task.borrow_mut().conflict_windows.insert(
+                            key,
+                            WindowEntry {
+                                handle: handle.into(),
+                                view,
+                            },
+                        );
+                    }
                     cx.activate(true);
                 });
             }

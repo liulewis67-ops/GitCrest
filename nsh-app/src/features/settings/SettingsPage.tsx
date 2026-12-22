@@ -154,9 +154,11 @@ export function SettingsPage() {
 
   effect(() => {
     const sec = section();
-    if (sec === "identity") void loadIdentitySection();
-    if (sec === "accounts") void loadAccountsSection();
-    if (sec === "ai") void loadAiSection();
+    queueMicrotask(() => {
+      if (sec === "identity") void loadIdentitySection();
+      if (sec === "accounts") void loadAccountsSection();
+      if (sec === "ai") void loadAiSection();
+    });
   });
 
   const navItems: Array<{ id: SettingsSection; label: string; badge?: string }> = [
@@ -195,16 +197,14 @@ export function SettingsPage() {
     <View class="flex-1 flex-row min-h-0 min-w-0">
       {/* Left Settings Navigation Rail */}
       <View
-        class={() =>
-          `w-[230px] flex-col border-r ${palette().border} ${palette().surface} min-h-0`
+        class={`w-[230px] flex-col border-r ${palette().border} ${palette().surface} min-h-0`
         }
       >
         <View
-          class={() =>
-            `flex-row items-center justify-between px-3 py-2.5 border-b ${palette().border}`
+          class={`flex-row items-center justify-between px-3 py-2.5 border-b ${palette().border}`
           }
         >
-          <Text class={() => `text-xs font-semibold ${palette().text}`}>
+          <Text class={`text-xs font-semibold ${palette().text}`}>
             {() => t("titlebar.settings")}
           </Text>
           <Button
@@ -217,17 +217,14 @@ export function SettingsPage() {
         <View class="flex-col p-2 gap-1">
           {navItems.map((item) => (
             <View
-              key={item.id}
               onPress={() => section.set(item.id)}
-              class={() =>
-                `px-2.5 py-2 rounded-md cursor-pointer flex-row items-center justify-between ${
+              class={`px-2.5 py-2 rounded-md cursor-pointer flex-row items-center justify-between ${
                   section() === item.id ? palette().accentSoftBg : ""
                 }`
               }
             >
               <Text
-                class={() =>
-                  `text-xs font-medium ${
+                class={`text-xs font-medium ${
                     section() === item.id ? palette().accentText : palette().textSecondary
                   }`
                 }
@@ -249,15 +246,15 @@ export function SettingsPage() {
             if (sec === "appearance") {
               return (
                 <View class="flex-col gap-4">
-                  <Text class={() => `text-base font-semibold ${palette().text}`}>
+                  <Text class={`text-base font-semibold ${palette().text}`}>
                     Appearance & Workspace Defaults
                   </Text>
 
-                  <View class={() => `p-4 rounded-lg border ${palette().border} ${palette().surface} flex-col gap-3`}>
+                  <View class={`p-4 rounded-lg border ${palette().border} ${palette().surface} flex-col gap-3`}>
                     <View class="flex-row items-center justify-between">
                       <View class="flex-col gap-0.5">
-                        <Text class={() => `text-xs font-medium ${palette().text}`}>Color Theme</Text>
-                        <Text class={() => `text-[11px] ${palette().textMuted}`}>
+                        <Text class={`text-xs font-medium ${palette().text}`}>Color Theme</Text>
+                        <Text class={`text-[11px] ${palette().textMuted}`}>
                           Synchronizes native GPUI chrome across Main, Diff, and Conflict windows
                         </Text>
                       </View>
@@ -278,7 +275,7 @@ export function SettingsPage() {
                     </View>
 
                     <View class="flex-row items-center justify-between">
-                      <Text class={() => `text-xs font-medium ${palette().text}`}>Display Language</Text>
+                      <Text class={`text-xs font-medium ${palette().text}`}>Display Language</Text>
                       <View class="flex-row items-center gap-1.5">
                         <Button
                           label="English"
@@ -296,7 +293,7 @@ export function SettingsPage() {
                     </View>
 
                     <View class="flex-row items-center justify-between">
-                      <Text class={() => `text-xs font-medium ${palette().text}`}>
+                      <Text class={`text-xs font-medium ${palette().text}`}>
                         Interface Zoom ({() => `${Math.round(zoomFactor() * 100)}%`})
                       </Text>
                       <View class="flex-row items-center gap-1.5">
@@ -307,10 +304,10 @@ export function SettingsPage() {
                     </View>
                   </View>
 
-                  <View class={() => `p-4 rounded-lg border ${palette().border} ${palette().surface} flex-col gap-3`}>
-                    <Text class={() => `text-xs font-semibold ${palette().text}`}>Diff Viewer Defaults</Text>
+                  <View class={`p-4 rounded-lg border ${palette().border} ${palette().surface} flex-col gap-3`}>
+                    <Text class={`text-xs font-semibold ${palette().text}`}>Diff Viewer Defaults</Text>
                     <View class="flex-row items-center justify-between">
-                      <Text class={() => `text-xs ${palette().textSecondary}`}>Default Diff Layout</Text>
+                      <Text class={`text-xs ${palette().textSecondary}`}>Default Diff Layout</Text>
                       <View class="flex-row items-center gap-1.5">
                         <Button
                           label="Split"
@@ -327,7 +324,7 @@ export function SettingsPage() {
                       </View>
                     </View>
                     <View class="flex-row items-center justify-between">
-                      <Text class={() => `text-xs ${palette().textSecondary}`}>Full-File Context</Text>
+                      <Text class={`text-xs ${palette().textSecondary}`}>Full-File Context</Text>
                       <Button
                         label={() => (fullFileDiffMode() ? "On" : "Off")}
                         size="xs"
@@ -336,7 +333,7 @@ export function SettingsPage() {
                       />
                     </View>
                     <View class="flex-row items-center justify-between">
-                      <Text class={() => `text-xs ${palette().textSecondary}`}>Ignore Whitespace Changes</Text>
+                      <Text class={`text-xs ${palette().textSecondary}`}>Ignore Whitespace Changes</Text>
                       <Button
                         label={() => (ignoreWhitespace() ? "On" : "Off")}
                         size="xs"
@@ -345,7 +342,7 @@ export function SettingsPage() {
                       />
                     </View>
                     <View class="flex-row items-center justify-between">
-                      <Text class={() => `text-xs ${palette().textSecondary}`}>Collapse Unchanged Regions</Text>
+                      <Text class={`text-xs ${palette().textSecondary}`}>Collapse Unchanged Regions</Text>
                       <Button
                         label={() => (collapseUnchanged() ? "On" : "Off")}
                         size="xs"
@@ -355,17 +352,16 @@ export function SettingsPage() {
                     </View>
                   </View>
 
-                  <View class={() => `p-4 rounded-lg border ${palette().border} ${palette().surface} flex-row items-center justify-between`}>
+                  <View class={`p-4 rounded-lg border ${palette().border} ${palette().surface} flex-row items-center justify-between`}>
                     <View class="flex-col gap-0.5">
-                      <Text class={() => `text-xs font-medium ${palette().text}`}>Task History Retention</Text>
-                      <Text class={() => `text-[11px] ${palette().textMuted}`}>
+                      <Text class={`text-xs font-medium ${palette().text}`}>Task History Retention</Text>
+                      <Text class={`text-[11px] ${palette().textMuted}`}>
                         Duration to keep completed background task logs in SQLite
                       </Text>
                     </View>
                     <View class="flex-row items-center gap-1">
                       {[7, 14, 30, 90].map((days) => (
                         <Button
-                          key={days}
                           label={`${days}d`}
                           size="xs"
                           active={() => taskRetentionDays() === days}
@@ -383,14 +379,14 @@ export function SettingsPage() {
               return (
                 <View class="flex-col gap-3">
                   <View class="flex-row items-center justify-between">
-                    <Text class={() => `text-base font-semibold ${palette().text}`}>
+                    <Text class={`text-base font-semibold ${palette().text}`}>
                       Keyboard Shortcuts
                     </Text>
                     <Button label="Reset Defaults" size="xs" variant="ghost" onPress={resetShortcutBindings} />
                   </View>
                   <View class="flex-col gap-1.5">
                     {shortcutActions.map((item) => (
-                      <ShortcutRecorder key={item.id} action={item.id} label={t(item.labelKey)} />
+                      <ShortcutRecorder action={item.id} label={t(item.labelKey)} />
                     ))}
                   </View>
                 </View>
@@ -404,24 +400,24 @@ export function SettingsPage() {
               const testRes = signingTest();
               return (
                 <View class="flex-col gap-4">
-                  <Text class={() => `text-base font-semibold ${palette().text}`}>
+                  <Text class={`text-base font-semibold ${palette().text}`}>
                     Git Identity & Commit Signing
                   </Text>
 
                   {/* Global Identity */}
-                  <View class={() => `p-4 rounded-lg border ${palette().border} ${palette().surface} flex-col gap-2.5`}>
-                    <Text class={() => `text-xs font-semibold ${palette().text}`}>Global Git Identity (~/.gitconfig)</Text>
+                  <View class={`p-4 rounded-lg border ${palette().border} ${palette().surface} flex-col gap-2.5`}>
+                    <Text class={`text-xs font-semibold ${palette().text}`}>Global Git Identity (~/.gitconfig)</Text>
                     <View class="flex-row items-center gap-2">
                       <Input
-                        class={() => `flex-1 px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`}
+                        class={`flex-1 px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`}
                         placeholder="Author Name"
-                        value={() => gName()}
+                        value={gName()}
                         onChange={({ value }: { value: string }) => gName.set(value)}
                       />
                       <Input
-                        class={() => `flex-1 px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`}
+                        class={`flex-1 px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`}
                         placeholder="Author Email"
-                        value={() => gEmail()}
+                        value={gEmail()}
                         onChange={({ value }: { value: string }) => gEmail.set(value)}
                       />
                       <Button
@@ -442,9 +438,9 @@ export function SettingsPage() {
                   </View>
 
                   {/* Repository Identity */}
-                  <View class={() => `p-4 rounded-lg border ${palette().border} ${palette().surface} flex-col gap-2.5`}>
+                  <View class={`p-4 rounded-lg border ${palette().border} ${palette().surface} flex-col gap-2.5`}>
                     <View class="flex-row items-center justify-between">
-                      <Text class={() => `text-xs font-semibold ${palette().text}`}>
+                      <Text class={`text-xs font-semibold ${palette().text}`}>
                         Repository Identity {repo ? `(${repo.name})` : "(No Active Repo)"}
                       </Text>
                       {repo ? (
@@ -467,15 +463,15 @@ export function SettingsPage() {
                     {repo ? (
                       <View class="flex-row items-center gap-2">
                         <Input
-                          class={() => `flex-1 px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`}
+                          class={`flex-1 px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`}
                           placeholder="Local Name"
-                          value={() => rName()}
+                          value={rName()}
                           onChange={({ value }: { value: string }) => rName.set(value)}
                         />
                         <Input
-                          class={() => `flex-1 px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`}
+                          class={`flex-1 px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`}
                           placeholder="Local Email"
-                          value={() => rEmail()}
+                          value={rEmail()}
                           onChange={({ value }: { value: string }) => rEmail.set(value)}
                         />
                         <Button
@@ -494,16 +490,16 @@ export function SettingsPage() {
                         />
                       </View>
                     ) : (
-                      <Text class={() => `text-xs ${palette().textMuted}`}>
+                      <Text class={`text-xs ${palette().textMuted}`}>
                         Open a repository to configure repository-specific identity and test commit signing.
                       </Text>
                     )}
                   </View>
 
                   {/* Commit Signing */}
-                  <View class={() => `p-4 rounded-lg border ${palette().border} ${palette().surface} flex-col gap-2.5`}>
+                  <View class={`p-4 rounded-lg border ${palette().border} ${palette().surface} flex-col gap-2.5`}>
                     <View class="flex-row items-center justify-between">
-                      <Text class={() => `text-xs font-semibold ${palette().text}`}>Commit Signing (GPG / SSH)</Text>
+                      <Text class={`text-xs font-semibold ${palette().text}`}>Commit Signing (GPG / SSH)</Text>
                       {repo ? (
                         <Button
                           label={() => (signingTesting() ? "Testing..." : "Test Signing")}
@@ -532,12 +528,12 @@ export function SettingsPage() {
                             tone={sig.enabled ? "success" : "neutral"}
                           />
                         </View>
-                        <Text class={() => `text-[11px] font-mono ${palette().textMuted}`}>
+                        <Text class={`text-[11px] font-mono ${palette().textMuted}`}>
                           Signing Key: {sig.signingKey || "(not configured)"} · Program: {sig.program || "default"}
                         </Text>
                       </View>
                     ) : (
-                      <Text class={() => `text-xs ${palette().textMuted}`}>
+                      <Text class={`text-xs ${palette().textMuted}`}>
                         No active repository signing configuration loaded.
                       </Text>
                     )}
@@ -563,34 +559,33 @@ export function SettingsPage() {
             if (sec === "accounts") {
               return (
                 <View class="flex-col gap-4">
-                  <Text class={() => `text-base font-semibold ${palette().text}`}>
+                  <Text class={`text-base font-semibold ${palette().text}`}>
                     Hosting Accounts & HTTPS Credentials
                   </Text>
 
                   {/* Signed-in Accounts */}
-                  <View class={() => `p-4 rounded-lg border ${palette().border} ${palette().surface} flex-col gap-2.5`}>
-                    <Text class={() => `text-xs font-semibold ${palette().text}`}>
+                  <View class={`p-4 rounded-lg border ${palette().border} ${palette().surface} flex-col gap-2.5`}>
+                    <Text class={`text-xs font-semibold ${palette().text}`}>
                       Connected Accounts ({() => accounts().length})
                     </Text>
                     {accounts().length === 0 ? (
-                      <Text class={() => `text-xs ${palette().textMuted}`}>
+                      <Text class={`text-xs ${palette().textMuted}`}>
                         No GitHub or GitLab accounts connected yet. Tokens are stored strictly in your OS keyring.
                       </Text>
                     ) : (
                       accounts().map((acc) => (
                         <View
-                          key={acc.accountId}
-                          class={() => `p-2.5 rounded border ${palette().border} ${palette().surfaceSoft} flex-row items-center justify-between`}
+                          class={`p-2.5 rounded border ${palette().border} ${palette().surfaceSoft} flex-row items-center justify-between`}
                         >
                           <View class="flex-col gap-0.5">
                             <View class="flex-row items-center gap-1.5">
-                              <Text class={() => `text-xs font-medium ${palette().text}`}>
+                              <Text class={`text-xs font-medium ${palette().text}`}>
                                 {acc.login} ({acc.host})
                               </Text>
                               <Badge label={acc.provider} tone="accent" />
                               {acc.selected ? <Badge label="Active" tone="success" /> : null}
                             </View>
-                            <Text class={() => `text-[11px] ${palette().textMuted}`}>
+                            <Text class={`text-[11px] ${palette().textMuted}`}>
                               {acc.displayName || acc.authKind} · {acc.state}
                             </Text>
                           </View>
@@ -621,8 +616,8 @@ export function SettingsPage() {
                     )}
 
                     {/* Token Sign-In */}
-                    <View class={() => `pt-2 border-t ${palette().border} flex-col gap-2`}>
-                      <Text class={() => `text-xs font-medium ${palette().text}`}>Sign In with Personal Access Token</Text>
+                    <View class={`pt-2 border-t ${palette().border} flex-col gap-2`}>
+                      <Text class={`text-xs font-medium ${palette().text}`}>Sign In with Personal Access Token</Text>
                       <View class="flex-row items-center gap-1.5">
                         <Button
                           label="GitHub"
@@ -643,15 +638,15 @@ export function SettingsPage() {
                           }}
                         />
                         <Input
-                          class={() => `w-36 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`}
+                          class={`w-36 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`}
                           placeholder="Host"
-                          value={() => accHost()}
+                          value={accHost()}
                           onChange={({ value }: { value: string }) => accHost.set(value)}
                         />
                         <Input
-                          class={() => `flex-1 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`}
+                          class={`flex-1 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`}
                           placeholder="Personal Access Token"
-                          value={() => accToken()}
+                          value={accToken()}
                           onChange={({ value }: { value: string }) => accToken.set(value)}
                         />
                         <Button
@@ -675,9 +670,9 @@ export function SettingsPage() {
                   </View>
 
                   {/* Host HTTPS Keyring Credentials */}
-                  <View class={() => `p-4 rounded-lg border ${palette().border} ${palette().surface} flex-col gap-2.5`}>
+                  <View class={`p-4 rounded-lg border ${palette().border} ${palette().surface} flex-col gap-2.5`}>
                     <View class="flex-row items-center justify-between">
-                      <Text class={() => `text-xs font-semibold ${palette().text}`}>
+                      <Text class={`text-xs font-semibold ${palette().text}`}>
                         Host HTTPS Credentials (OS Keyring)
                       </Text>
                       {credStatus() ? (
@@ -689,21 +684,21 @@ export function SettingsPage() {
                     </View>
                     <View class="flex-row items-center gap-1.5">
                       <Input
-                        class={() => `w-36 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`}
+                        class={`w-36 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`}
                         placeholder="github.com"
-                        value={() => credHost()}
+                        value={credHost()}
                         onChange={({ value }: { value: string }) => credHost.set(value)}
                       />
                       <Input
-                        class={() => `w-28 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`}
+                        class={`w-28 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`}
                         placeholder="Username"
-                        value={() => credUser()}
+                        value={credUser()}
                         onChange={({ value }: { value: string }) => credUser.set(value)}
                       />
                       <Input
-                        class={() => `flex-1 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`}
+                        class={`flex-1 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`}
                         placeholder="Token / Password"
-                        value={() => credToken()}
+                        value={credToken()}
                         onChange={({ value }: { value: string }) => credToken.set(value)}
                       />
                       <Button
@@ -751,12 +746,12 @@ export function SettingsPage() {
               const cfg = aiSettings();
               return (
                 <View class="flex-col gap-4">
-                  <Text class={() => `text-base font-semibold ${palette().text}`}>
+                  <Text class={`text-base font-semibold ${palette().text}`}>
                     AI Assistant Providers
                   </Text>
 
-                  <View class={() => `p-4 rounded-lg border ${palette().border} ${palette().surface} flex-col gap-2.5`}>
-                    <Text class={() => `text-xs font-semibold ${palette().text}`}>
+                  <View class={`p-4 rounded-lg border ${palette().border} ${palette().surface} flex-col gap-2.5`}>
+                    <Text class={`text-xs font-semibold ${palette().text}`}>
                       Configured Providers ({cfg?.providers.length ?? 0})
                     </Text>
                     {cfg?.providers.length ? (
@@ -764,17 +759,16 @@ export function SettingsPage() {
                         const isActive = cfg.activeProviderId === p.id;
                         return (
                           <View
-                            key={p.id}
-                            class={() => `p-2.5 rounded border ${palette().border} ${palette().surfaceSoft} flex-row items-center justify-between`}
+                            class={`p-2.5 rounded border ${palette().border} ${palette().surfaceSoft} flex-row items-center justify-between`}
                           >
                             <View class="flex-col gap-0.5">
                               <View class="flex-row items-center gap-1.5">
-                                <Text class={() => `text-xs font-semibold ${palette().text}`}>{p.name}</Text>
+                                <Text class={`text-xs font-semibold ${palette().text}`}>{p.name}</Text>
                                 <Badge label={p.model} tone="accent" />
                                 {isActive ? <Badge label="Active" tone="success" /> : null}
                                 {p.isLocal ? <Badge label="Local" tone="neutral" /> : null}
                               </View>
-                              <Text class={() => `text-[11px] font-mono ${palette().textMuted}`}>
+                              <Text class={`text-[11px] font-mono ${palette().textMuted}`}>
                                 {p.baseUrl} · {p.apiFormat} · {p.hasApiKey ? "API key saved" : "no key"}
                               </Text>
                             </View>
@@ -816,19 +810,19 @@ export function SettingsPage() {
                         );
                       })
                     ) : (
-                      <Text class={() => `text-xs ${palette().textMuted}`}>
+                      <Text class={`text-xs ${palette().textMuted}`}>
                         No AI provider configured. Conflict Resolver will automatically use local Rust 3-way Smart Merge.
                       </Text>
                     )}
 
                     {/* Add Provider Form */}
-                    <View class={() => `pt-2 border-t ${palette().border} flex-col gap-2`}>
-                      <Text class={() => `text-xs font-semibold ${palette().text}`}>Add Provider</Text>
+                    <View class={`pt-2 border-t ${palette().border} flex-col gap-2`}>
+                      <Text class={`text-xs font-semibold ${palette().text}`}>Add Provider</Text>
                       <View class="flex-row items-center gap-1.5">
                         <Input
-                          class={() => `w-36 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`}
+                          class={`w-36 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`}
                           placeholder="Provider name"
-                          value={() => aiName()}
+                          value={aiName()}
                           onChange={({ value }: { value: string }) => aiName.set(value)}
                         />
                         <Button
@@ -846,23 +840,23 @@ export function SettingsPage() {
                       </View>
                       <View class="flex-row items-center gap-1.5">
                         <Input
-                          class={() => `flex-1 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`}
+                          class={`flex-1 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`}
                           placeholder="Base URL (e.g. http://127.0.0.1:11434/v1)"
-                          value={() => aiBaseUrl()}
+                          value={aiBaseUrl()}
                           onChange={({ value }: { value: string }) => aiBaseUrl.set(value)}
                         />
                         <Input
-                          class={() => `w-40 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`}
+                          class={`w-40 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`}
                           placeholder="Model (e.g. gpt-4o-mini)"
-                          value={() => aiModel()}
+                          value={aiModel()}
                           onChange={({ value }: { value: string }) => aiModel.set(value)}
                         />
                       </View>
                       <View class="flex-row items-center gap-1.5">
                         <Input
-                          class={() => `flex-1 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`}
+                          class={`flex-1 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`}
                           placeholder="API Key (optional for localhost/Ollama)"
-                          value={() => aiApiKey()}
+                          value={aiApiKey()}
                           onChange={({ value }: { value: string }) => aiApiKey.set(value)}
                         />
                         <Button
@@ -916,7 +910,7 @@ export function SettingsPage() {
             if (sec === "automations") {
               return (
                 <View class="flex-col gap-3">
-                  <Text class={() => `text-base font-semibold ${palette().text}`}>
+                  <Text class={`text-base font-semibold ${palette().text}`}>
                     Automations, Hooks & Pipelines
                   </Text>
                   <AutomationsPanel />
@@ -927,51 +921,51 @@ export function SettingsPage() {
             // 7. External Tools, Built-in Languages & App Updates
             return (
               <View class="flex-col gap-4">
-                <Text class={() => `text-base font-semibold ${palette().text}`}>
+                <Text class={`text-base font-semibold ${palette().text}`}>
                   External Tools, Languages & Updates
                 </Text>
 
-                <View class={() => `p-4 rounded-lg border ${palette().border} ${palette().surface} flex-col gap-2.5`}>
-                  <Text class={() => `text-xs font-semibold ${palette().text}`}>External Tools</Text>
+                <View class={`p-4 rounded-lg border ${palette().border} ${palette().surface} flex-col gap-2.5`}>
+                  <Text class={`text-xs font-semibold ${palette().text}`}>External Tools</Text>
                   <View class="flex-row items-center gap-2">
-                    <Text class={() => `text-xs w-32 ${palette().textSecondary}`}>External Editor</Text>
+                    <Text class={`text-xs w-32 ${palette().textSecondary}`}>External Editor</Text>
                     <Input
-                      class={() => `flex-1 px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`}
-                      value={() => externalEditor()}
+                      class={`flex-1 px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`}
+                      value={externalEditor()}
                       onChange={({ value }: { value: string }) => externalEditor.set(value)}
                     />
                   </View>
                   <View class="flex-row items-center gap-2">
-                    <Text class={() => `text-xs w-32 ${palette().textSecondary}`}>External Terminal</Text>
+                    <Text class={`text-xs w-32 ${palette().textSecondary}`}>External Terminal</Text>
                     <Input
-                      class={() => `flex-1 px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`}
-                      value={() => externalTerminal()}
+                      class={`flex-1 px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`}
+                      value={externalTerminal()}
                       onChange={({ value }: { value: string }) => externalTerminal.set(value)}
                     />
                   </View>
                 </View>
 
-                <View class={() => `p-4 rounded-lg border ${palette().border} ${palette().surface} flex-col gap-2`}>
+                <View class={`p-4 rounded-lg border ${palette().border} ${palette().surface} flex-col gap-2`}>
                   <View class="flex-row items-center justify-between">
-                    <Text class={() => `text-xs font-semibold ${palette().text}`}>
+                    <Text class={`text-xs font-semibold ${palette().text}`}>
                       Native Rust Syntax Highlighting (gitcrest-syntax)
                     </Text>
                     <Badge label="Tree-sitter Native" tone="success" />
                   </View>
                   <View class="flex-row flex-wrap gap-1.5 pt-1">
                     {BUILTIN_LANGUAGES.map((lang) => (
-                      <Badge key={lang} label={lang} tone="neutral" />
+                      <Badge label={lang} tone="neutral" />
                     ))}
                   </View>
                 </View>
 
-                <View class={() => `p-4 rounded-lg border ${palette().border} ${palette().surface} flex-col gap-3`}>
+                <View class={`p-4 rounded-lg border ${palette().border} ${palette().surface} flex-col gap-3`}>
                   <View class="flex-row items-center justify-between">
                     <View class="flex-col gap-0.5">
-                      <Text class={() => `text-xs font-semibold ${palette().text}`}>
+                      <Text class={`text-xs font-semibold ${palette().text}`}>
                         GitCrest Native Desktop (NSH + GPUI)
                       </Text>
-                      <Text class={() => `text-[11px] ${palette().textMuted}`}>
+                      <Text class={`text-[11px] ${palette().textMuted}`}>
                         {() =>
                           `v${updateStatus().currentVersion} · ${updateStatus().platform} · In-process gitcrest-core · Zero WebView / Zero HTTP`
                         }
@@ -997,7 +991,7 @@ export function SettingsPage() {
                   {() => {
                     const msg = updateStatus().message;
                     return msg ? (
-                      <Text class={() => `text-[11px] ${palette().textSecondary}`}>{msg}</Text>
+                      <Text class={`text-[11px] ${palette().textSecondary}`}>{msg}</Text>
                     ) : null;
                   }}
                   <View class="flex-row items-center gap-2">

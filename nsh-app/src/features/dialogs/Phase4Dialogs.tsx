@@ -147,69 +147,71 @@ export function Phase4Dialogs() {
     const dlg = activeDialog();
     if (!dlg) return;
 
-    if (dlg.kind === "workflow") {
-      wfLoading.set(true);
-      wfPreview.set(null);
-      wfError.set("");
-      wfNoFastForward.set(false);
-      wfMainline.set(1);
-      void GitCrest.preflightWorkflow(dlg.repoId, dlg.action, dlg.targetOid)
-        .then((p) => wfPreview.set(p))
-        .catch((err) => wfError.set(formatCoreError(err)))
-        .finally(() => wfLoading.set(false));
-    } else if (dlg.kind === "interactiveRebase") {
-      rbLoading.set(true);
-      rbPreview.set(null);
-      rbError.set("");
-      rbItems.set([]);
-      rbConfirmDrop.set(false);
-      rbConfirmPublished.set(false);
-      void GitCrest.preflightRebase(dlg.repoId, dlg.ontoOid)
-        .then((p) => {
-          rbPreview.set(p);
-          rbItems.set(
-            p.commits.map((c) => ({
-              oid: c.oid,
-              subject: c.subject,
-              action: "pick",
-              message: c.subject,
-            })),
-          );
-        })
-        .catch((err) => rbError.set(formatCoreError(err)))
-        .finally(() => rbLoading.set(false));
-    } else if (dlg.kind === "reset") {
-      const m = dlg.initialMode ?? "mixed";
-      rstMode.set(m);
-      rstConfirmHard.set(false);
-      void loadResetPreview(dlg.repoId, dlg.targetOid, m);
-    } else if (dlg.kind === "pull") {
-      pullLoading.set(true);
-      pullPreview.set(null);
-      pullError.set("");
-      pullStrategy.set("merge");
-      void GitCrest.preflightPull(dlg.repoId)
-        .then((p) => pullPreview.set(p))
-        .catch((err) => pullError.set(formatCoreError(err)))
-        .finally(() => pullLoading.set(false));
-    } else if (dlg.kind === "push") {
-      pushForceWithLease.set(false);
-      pushTagsMode.set("none");
-      void loadPushPreview(dlg.repoId);
-    } else if (dlg.kind === "remotes") {
-      newRemoteName.set("");
-      newRemoteUrl.set("");
-      editingRemote.set(null);
-      void loadRemotes(dlg.repoId);
-    } else if (dlg.kind === "clone") {
-      cloneUrl.set("");
-      cloneDir.set("");
-      cloneBusy.set(false);
-    } else if (dlg.kind === "createStash") {
-      stashMsg.set("");
-      stashUntracked.set(true);
-      stashBusy.set(false);
-    }
+    queueMicrotask(() => {
+      if (dlg.kind === "workflow") {
+        wfLoading.set(true);
+        wfPreview.set(null);
+        wfError.set("");
+        wfNoFastForward.set(false);
+        wfMainline.set(1);
+        void GitCrest.preflightWorkflow(dlg.repoId, dlg.action, dlg.targetOid)
+          .then((p) => wfPreview.set(p))
+          .catch((err) => wfError.set(formatCoreError(err)))
+          .finally(() => wfLoading.set(false));
+      } else if (dlg.kind === "interactiveRebase") {
+        rbLoading.set(true);
+        rbPreview.set(null);
+        rbError.set("");
+        rbItems.set([]);
+        rbConfirmDrop.set(false);
+        rbConfirmPublished.set(false);
+        void GitCrest.preflightRebase(dlg.repoId, dlg.ontoOid)
+          .then((p) => {
+            rbPreview.set(p);
+            rbItems.set(
+              p.commits.map((c) => ({
+                oid: c.oid,
+                subject: c.subject,
+                action: "pick",
+                message: c.subject,
+              })),
+            );
+          })
+          .catch((err) => rbError.set(formatCoreError(err)))
+          .finally(() => rbLoading.set(false));
+      } else if (dlg.kind === "reset") {
+        const m = dlg.initialMode ?? "mixed";
+        rstMode.set(m);
+        rstConfirmHard.set(false);
+        void loadResetPreview(dlg.repoId, dlg.targetOid, m);
+      } else if (dlg.kind === "pull") {
+        pullLoading.set(true);
+        pullPreview.set(null);
+        pullError.set("");
+        pullStrategy.set("merge");
+        void GitCrest.preflightPull(dlg.repoId)
+          .then((p) => pullPreview.set(p))
+          .catch((err) => pullError.set(formatCoreError(err)))
+          .finally(() => pullLoading.set(false));
+      } else if (dlg.kind === "push") {
+        pushForceWithLease.set(false);
+        pushTagsMode.set("none");
+        void loadPushPreview(dlg.repoId);
+      } else if (dlg.kind === "remotes") {
+        newRemoteName.set("");
+        newRemoteUrl.set("");
+        editingRemote.set(null);
+        void loadRemotes(dlg.repoId);
+      } else if (dlg.kind === "clone") {
+        cloneUrl.set("");
+        cloneDir.set("");
+        cloneBusy.set(false);
+      } else if (dlg.kind === "createStash") {
+        stashMsg.set("");
+        stashUntracked.set(true);
+        stashBusy.set(false);
+      }
+    });
   });
 
   function updateRebaseItem(index: number, patch: Partial<EditableRebaseItem>) {
@@ -229,7 +231,7 @@ export function Phase4Dialogs() {
   }
 
   return (
-    <View>
+    <>
       {/* 1. WorkflowDialog (Merge / Cherry-pick / Revert) */}
       <Dialog
         open={() => activeDialog()?.kind === "workflow"}
@@ -278,7 +280,7 @@ export function Phase4Dialogs() {
       >
         {() => {
           if (wfLoading()) {
-            return <Text class={() => `text-xs ${palette().textMuted}`}>Reading workflow preflight...</Text>;
+            return <Text class={`text-xs ${palette().textMuted}`}>Reading workflow preflight...</Text>;
           }
           if (wfError()) {
             return <Text class="text-xs text-red-400">{wfError()}</Text>;
@@ -288,9 +290,9 @@ export function Phase4Dialogs() {
           if (!p || d?.kind !== "workflow") return null;
           return (
             <View class="flex-col gap-3">
-              <View class={() => `p-2.5 rounded-md border ${palette().border} ${palette().surfaceSoft} flex-col gap-1`}>
+              <View class={`p-2.5 rounded-md border ${palette().border} ${palette().surfaceSoft} flex-col gap-1`}>
                 <View class="flex-row items-center justify-between">
-                  <Text class={() => `text-xs font-mono ${palette().accentText}`}>
+                  <Text class={`text-xs font-mono ${palette().accentText}`}>
                     {p.targetOid.slice(0, 8)}
                   </Text>
                   <Badge
@@ -298,8 +300,8 @@ export function Phase4Dialogs() {
                     tone={p.canStart ? "success" : "danger"}
                   />
                 </View>
-                <Text class={() => `text-xs font-medium ${palette().text}`}>{p.targetSubject}</Text>
-                <Text class={() => `text-[11px] ${palette().textMuted}`}>
+                <Text class={`text-xs font-medium ${palette().text}`}>{p.targetSubject}</Text>
+                <Text class={`text-[11px] ${palette().textMuted}`}>
                   Current branch: {p.currentBranch || "detached HEAD"} ·{" "}
                   {p.mergeKind ? `${p.mergeKind} (${p.incomingCommitCount} commits)` : `${p.targetParents.length} parent(s)`}
                 </Text>
@@ -307,7 +309,7 @@ export function Phase4Dialogs() {
 
               {d.action === "merge" ? (
                 <View class="flex-row items-center justify-between">
-                  <Text class={() => `text-xs ${palette().textSecondary}`}>
+                  <Text class={`text-xs ${palette().textSecondary}`}>
                     Always create a merge commit (--no-ff)
                   </Text>
                   <Button
@@ -321,15 +323,13 @@ export function Phase4Dialogs() {
 
               {p.requiresMainline && p.targetParents.length > 1 ? (
                 <View class="flex-col gap-1.5">
-                  <Text class={() => `text-xs font-semibold ${palette().text}`}>
+                  <Text class={`text-xs font-semibold ${palette().text}`}>
                     Select Mainline Parent (Merge Commit)
                   </Text>
                   {p.targetParents.map((parent) => (
                     <View
-                      key={parent.oid}
                       onPress={() => wfMainline.set(parent.mainline)}
-                      class={() =>
-                        `p-2 rounded border cursor-pointer flex-row items-center justify-between ${
+                      class={`p-2 rounded border cursor-pointer flex-row items-center justify-between ${
                           wfMainline() === parent.mainline
                             ? `border-[#6db6d8] ${palette().accentSoftBg}`
                             : `${palette().border} ${palette().surfaceSoft}`
@@ -337,10 +337,10 @@ export function Phase4Dialogs() {
                       }
                     >
                       <View class="flex-col gap-0.5 flex-1">
-                        <Text class={() => `text-xs font-medium ${palette().text}`}>
+                        <Text class={`text-xs font-medium ${palette().text}`}>
                           Parent #{parent.mainline} · {parent.oid.slice(0, 7)}
                         </Text>
-                        <Text class={() => `text-[11px] ${palette().textMuted}`}>
+                        <Text class={`text-[11px] ${palette().textMuted}`}>
                           {parent.subject}
                         </Text>
                       </View>
@@ -419,7 +419,7 @@ export function Phase4Dialogs() {
       >
         {() => {
           if (rbLoading()) {
-            return <Text class={() => `text-xs ${palette().textMuted}`}>Loading commits for rebase...</Text>;
+            return <Text class={`text-xs ${palette().textMuted}`}>Loading commits for rebase...</Text>;
           }
           if (rbError()) {
             return <Text class="text-xs text-red-400">{rbError()}</Text>;
@@ -431,7 +431,7 @@ export function Phase4Dialogs() {
           return (
             <View class="flex-col gap-2.5">
               <View class="flex-row items-center justify-between">
-                <Text class={() => `text-xs ${palette().textSecondary}`}>
+                <Text class={`text-xs ${palette().textSecondary}`}>
                   Rebase <Text class="font-mono">{p.currentBranch || "HEAD"}</Text> onto{" "}
                   <Text class="font-mono">{p.ontoOid.slice(0, 8)}</Text> ({items.length} commits)
                 </Text>
@@ -442,24 +442,21 @@ export function Phase4Dialogs() {
                 <View class="flex-col gap-1.5">
                   {items.map((item, idx) => (
                     <View
-                      key={item.oid}
-                      class={() =>
-                        `p-2 rounded border ${palette().border} ${palette().surfaceSoft} flex-col gap-1.5`
+                      class={`p-2 rounded border ${palette().border} ${palette().surfaceSoft} flex-col gap-1.5`
                       }
                     >
                       <View class="flex-row items-center justify-between gap-2">
                         <View class="flex-row items-center gap-1.5 flex-1 min-w-0">
-                          <Text class={() => `text-[11px] font-mono ${palette().accentText}`}>
+                          <Text class={`text-[11px] font-mono ${palette().accentText}`}>
                             {item.oid.slice(0, 7)}
                           </Text>
-                          <Text class={() => `text-xs ${palette().text}`}>{item.subject}</Text>
+                          <Text class={`text-xs ${palette().text}`}>{item.subject}</Text>
                         </View>
                         <View class="flex-row items-center gap-1">
                           <Button label="↑" size="xs" variant="ghost" disabled={idx === 0} onPress={() => moveRebaseItem(idx, -1)} />
                           <Button label="↓" size="xs" variant="ghost" disabled={idx === items.length - 1} onPress={() => moveRebaseItem(idx, 1)} />
                           {REBASE_ACTIONS.map((act) => (
                             <Button
-                              key={act}
                               label={act}
                               size="xs"
                               active={item.action === act}
@@ -471,11 +468,10 @@ export function Phase4Dialogs() {
                       </View>
                       {item.action === "reword" ? (
                         <Input
-                          class={() =>
-                            `px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
+                          class={`px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
                           }
                           placeholder="New commit message..."
-                          value={() => item.message}
+                          value={item.message}
                           onChange={({ value }: { value: string }) =>
                             updateRebaseItem(idx, { message: value })
                           }
@@ -561,7 +557,6 @@ export function Phase4Dialogs() {
               <View class="flex-row items-center gap-1.5">
                 {(["soft", "mixed", "hard"] as const).map((m) => (
                   <Button
-                    key={m}
                     label={m === "soft" ? "Soft (keep staged)" : m === "mixed" ? "Mixed (keep worktree)" : "Hard (discard all)"}
                     size="xs"
                     active={() => rstMode() === m}
@@ -576,17 +571,17 @@ export function Phase4Dialogs() {
               </View>
 
               {rstLoading() ? (
-                <Text class={() => `text-xs ${palette().textMuted}`}>Computing reset impact...</Text>
+                <Text class={`text-xs ${palette().textMuted}`}>Computing reset impact...</Text>
               ) : rstError() ? (
                 <Text class="text-xs text-red-400">{rstError()}</Text>
               ) : p ? (
                 <View class="flex-col gap-2">
-                  <View class={() => `p-2.5 rounded border ${palette().border} ${palette().surfaceSoft} flex-col gap-1`}>
-                    <Text class={() => `text-xs ${palette().text}`}>
+                  <View class={`p-2.5 rounded border ${palette().border} ${palette().surfaceSoft} flex-col gap-1`}>
+                    <Text class={`text-xs ${palette().text}`}>
                       Branch <Text class="font-mono">{p.currentBranch}</Text> →{" "}
                       <Text class="font-mono">{p.targetOid.slice(0, 8)}</Text>
                     </Text>
-                    <Text class={() => `text-[11px] ${palette().textMuted}`}>
+                    <Text class={`text-[11px] ${palette().textMuted}`}>
                       Commits removed: {p.commitsRemoved} · Added: {p.commitsAdded} · Affected paths:{" "}
                       {p.affectedPaths.length + p.omittedPathCount}
                     </Text>
@@ -596,7 +591,7 @@ export function Phase4Dialogs() {
                     <Scroll class="max-h-36">
                       <View class="flex-col gap-0.5">
                         {p.affectedPaths.slice(0, 30).map((path) => (
-                          <Text key={path} class={() => `text-[11px] font-mono ${palette().textSecondary}`}>
+                          <Text class={`text-[11px] font-mono ${palette().textSecondary}`}>
                             {path}
                           </Text>
                         ))}
@@ -662,17 +657,17 @@ export function Phase4Dialogs() {
         }
       >
         {() => {
-          if (pullLoading()) return <Text class={() => `text-xs ${palette().textMuted}`}>Checking upstream status...</Text>;
+          if (pullLoading()) return <Text class={`text-xs ${palette().textMuted}`}>Checking upstream status...</Text>;
           if (pullError()) return <Text class="text-xs text-red-400">{pullError()}</Text>;
           const p = pullPreview();
           if (!p) return null;
           return (
             <View class="flex-col gap-3">
-              <View class={() => `p-2.5 rounded border ${palette().border} ${palette().surfaceSoft} flex-col gap-1`}>
-                <Text class={() => `text-xs font-medium ${palette().text}`}>
+              <View class={`p-2.5 rounded border ${palette().border} ${palette().surfaceSoft} flex-col gap-1`}>
+                <Text class={`text-xs font-medium ${palette().text}`}>
                   {p.remoteName}/{p.remoteBranch} → {p.localBranch}
                 </Text>
-                <Text class={() => `text-[11px] ${palette().textMuted}`}>
+                <Text class={`text-[11px] ${palette().textMuted}`}>
                   Ahead {p.ahead} · Behind {p.behind} · Worktree {p.isClean ? "Clean" : `${p.dirtyPaths.length} dirty`}
                 </Text>
               </View>
@@ -745,19 +740,17 @@ export function Phase4Dialogs() {
             <View class="flex-col gap-3">
               <View class="flex-row items-center gap-2">
                 <Input
-                  class={() =>
-                    `w-32 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
+                  class={`w-32 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
                   }
                   placeholder="Remote (origin)"
-                  value={() => pushRemoteName()}
+                  value={pushRemoteName()}
                   onChange={({ value }: { value: string }) => pushRemoteName.set(value)}
                 />
                 <Input
-                  class={() =>
-                    `flex-1 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
+                  class={`flex-1 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
                   }
                   placeholder="Remote branch"
-                  value={() => pushRemoteBranch()}
+                  value={pushRemoteBranch()}
                   onChange={({ value }: { value: string }) => pushRemoteBranch.set(value)}
                 />
                 <Button
@@ -768,16 +761,16 @@ export function Phase4Dialogs() {
               </View>
 
               {pushLoading() ? (
-                <Text class={() => `text-xs ${palette().textMuted}`}>Loading push preflight...</Text>
+                <Text class={`text-xs ${palette().textMuted}`}>Loading push preflight...</Text>
               ) : pushError() ? (
                 <Text class="text-xs text-red-400">{pushError()}</Text>
               ) : p ? (
                 <View class="flex-col gap-2">
-                  <View class={() => `p-2.5 rounded border ${palette().border} ${palette().surfaceSoft} flex-col gap-1`}>
-                    <Text class={() => `text-xs font-medium ${palette().text}`}>
+                  <View class={`p-2.5 rounded border ${palette().border} ${palette().surfaceSoft} flex-col gap-1`}>
+                    <Text class={`text-xs font-medium ${palette().text}`}>
                       {p.localBranch} → {p.remoteName}/{p.remoteBranch}
                     </Text>
-                    <Text class={() => `text-[11px] ${palette().textMuted}`}>
+                    <Text class={`text-[11px] ${palette().textMuted}`}>
                       Ahead {p.ahead} · Behind {p.behind} · {p.changedPathCount} changed file(s)
                       {p.setUpstream ? " · Sets upstream" : ""}
                     </Text>
@@ -787,7 +780,7 @@ export function Phase4Dialogs() {
                     <Scroll class="max-h-32">
                       <View class="flex-col gap-1">
                         {p.commitsToPush.slice(0, 12).map((c) => (
-                          <Text key={c.oid} class={() => `text-[11px] font-mono ${palette().textSecondary}`}>
+                          <Text class={`text-[11px] font-mono ${palette().textSecondary}`}>
                             {c.oid.slice(0, 7)} {c.subject}
                           </Text>
                         ))}
@@ -796,11 +789,10 @@ export function Phase4Dialogs() {
                   ) : null}
 
                   <View class="flex-row items-center justify-between">
-                    <Text class={() => `text-xs ${palette().textSecondary}`}>Push Tags</Text>
+                    <Text class={`text-xs ${palette().textSecondary}`}>Push Tags</Text>
                     <View class="flex-row items-center gap-1">
                       {(["none", "followTags", "all"] as const).map((tm) => (
                         <Button
-                          key={tm}
                           label={tm === "none" ? "None" : tm === "followTags" ? "Follow Tags" : "All Tags"}
                           size="xs"
                           active={() => pushTagsMode() === tm}
@@ -811,7 +803,7 @@ export function Phase4Dialogs() {
                   </View>
 
                   <View class="flex-row items-center justify-between">
-                    <Text class={() => `text-xs ${palette().textSecondary}`}>
+                    <Text class={`text-xs ${palette().textSecondary}`}>
                       Force with Lease (--force-with-lease)
                     </Text>
                     <Button
@@ -849,14 +841,12 @@ export function Phase4Dialogs() {
                 <View class="flex-col gap-1.5">
                   {list?.remotes.map((r) => (
                     <View
-                      key={r.name}
-                      class={() =>
-                        `p-2.5 rounded border ${palette().border} ${palette().surfaceSoft} flex-col gap-1.5`
+                      class={`p-2.5 rounded border ${palette().border} ${palette().surfaceSoft} flex-col gap-1.5`
                       }
                     >
                       <View class="flex-row items-center justify-between">
                         <View class="flex-row items-center gap-1.5">
-                          <Text class={() => `text-xs font-semibold ${palette().text}`}>{r.name}</Text>
+                          <Text class={`text-xs font-semibold ${palette().text}`}>{r.name}</Text>
                           {r.isDefault ? <Badge label="Default" tone="accent" /> : null}
                         </View>
                         <View class="flex-row items-center gap-1">
@@ -901,16 +891,15 @@ export function Phase4Dialogs() {
                           />
                         </View>
                       </View>
-                      <Text class={() => `text-[11px] font-mono ${palette().textMuted}`}>
+                      <Text class={`text-[11px] font-mono ${palette().textMuted}`}>
                         {r.fetchUrl}
                       </Text>
                       {editingRemote() === r.name ? (
                         <View class="flex-row items-center gap-1.5 pt-1">
                           <Input
-                            class={() =>
-                              `flex-1 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
+                            class={`flex-1 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
                             }
-                            value={() => editRemoteUrl()}
+                            value={editRemoteUrl()}
                             onChange={({ value }: { value: string }) => editRemoteUrl.set(value)}
                           />
                           <Button
@@ -936,23 +925,21 @@ export function Phase4Dialogs() {
               </Scroll>
 
               {/* Add Remote Form */}
-              <View class={() => `pt-2 border-t ${palette().border} flex-col gap-1.5`}>
-                <Text class={() => `text-xs font-semibold ${palette().text}`}>Add New Remote</Text>
+              <View class={`pt-2 border-t ${palette().border} flex-col gap-1.5`}>
+                <Text class={`text-xs font-semibold ${palette().text}`}>Add New Remote</Text>
                 <View class="flex-row items-center gap-1.5">
                   <Input
-                    class={() =>
-                      `w-28 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
+                    class={`w-28 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
                     }
                     placeholder="upstream"
-                    value={() => newRemoteName()}
+                    value={newRemoteName()}
                     onChange={({ value }: { value: string }) => newRemoteName.set(value)}
                   />
                   <Input
-                    class={() =>
-                      `flex-1 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
+                    class={`flex-1 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
                     }
                     placeholder="https://github.com/org/repo.git"
-                    value={() => newRemoteUrl()}
+                    value={newRemoteUrl()}
                     onChange={({ value }: { value: string }) => newRemoteUrl.set(value)}
                   />
                   <Button
@@ -1019,13 +1006,12 @@ export function Phase4Dialogs() {
       >
         <View class="flex-col gap-3">
           <View class="flex-col gap-1">
-            <Text class={() => `text-xs ${palette().textSecondary}`}>Remote URL</Text>
+            <Text class={`text-xs ${palette().textSecondary}`}>Remote URL</Text>
             <Input
-              class={() =>
-                `px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
+              class={`px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
               }
               placeholder="https://github.com/owner/repository.git"
-              value={() => cloneUrl()}
+              value={cloneUrl()}
               onChange={({ value }: { value: string }) => {
                 cloneUrl.set(value);
                 const derived = deriveDirFromUrl(value);
@@ -1034,14 +1020,13 @@ export function Phase4Dialogs() {
             />
           </View>
           <View class="flex-col gap-1">
-            <Text class={() => `text-xs ${palette().textSecondary}`}>Parent Folder</Text>
+            <Text class={`text-xs ${palette().textSecondary}`}>Parent Folder</Text>
             <View class="flex-row items-center gap-1.5">
               <Input
-                class={() =>
-                  `flex-1 px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
+                class={`flex-1 px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
                 }
                 placeholder="Choose destination parent folder..."
-                value={() => cloneParent()}
+                value={cloneParent()}
                 onChange={({ value }: { value: string }) => cloneParent.set(value)}
               />
               <Button
@@ -1055,13 +1040,12 @@ export function Phase4Dialogs() {
             </View>
           </View>
           <View class="flex-col gap-1">
-            <Text class={() => `text-xs ${palette().textSecondary}`}>Directory Name</Text>
+            <Text class={`text-xs ${palette().textSecondary}`}>Directory Name</Text>
             <Input
-              class={() =>
-                `px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
+              class={`px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
               }
               placeholder="repository-name"
-              value={() => cloneDir()}
+              value={cloneDir()}
               onChange={({ value }: { value: string }) => cloneDir.set(value)}
             />
           </View>
@@ -1112,18 +1096,17 @@ export function Phase4Dialogs() {
           return (
             <View class="flex-col gap-3">
               <View class="flex-col gap-1">
-                <Text class={() => `text-xs ${palette().textSecondary}`}>Message (optional)</Text>
+                <Text class={`text-xs ${palette().textSecondary}`}>Message (optional)</Text>
                 <Input
-                  class={() =>
-                    `px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
+                  class={`px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
                   }
                   placeholder="WIP: description..."
-                  value={() => stashMsg()}
+                  value={stashMsg()}
                   onChange={({ value }: { value: string }) => stashMsg.set(value)}
                 />
               </View>
               <View class="flex-row items-center justify-between">
-                <Text class={() => `text-xs ${palette().textSecondary}`}>
+                <Text class={`text-xs ${palette().textSecondary}`}>
                   Include untracked files (-u)
                 </Text>
                 <Button
@@ -1140,6 +1123,6 @@ export function Phase4Dialogs() {
           );
         }}
       </Dialog>
-    </View>
+    </>
   );
 }

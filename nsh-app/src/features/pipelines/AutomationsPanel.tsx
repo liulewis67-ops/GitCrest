@@ -93,7 +93,7 @@ export function AutomationsPanel() {
   effect(() => {
     void scopeTab();
     void activeRepository()?.repoId;
-    void refresh();
+    queueMicrotask(() => void refresh());
   });
 
   async function persistRules(nextRules: PipelineRuleDto[]) {
@@ -174,15 +174,15 @@ export function AutomationsPanel() {
 
       {/* Existing Rules */}
       <View class="flex-col gap-2">
-        <Text class={() => `text-xs font-semibold ${palette().text}`}>
+        <Text class={`text-xs font-semibold ${palette().text}`}>
           Configured Hook & Merge Rules ({() => rules().length})
         </Text>
         {() => {
           const list = rules();
           if (list.length === 0) {
             return (
-              <View class={() => `p-3 rounded border ${palette().border} ${palette().surfaceSoft}`}>
-                <Text class={() => `text-xs ${palette().textMuted}`}>
+              <View class={`p-3 rounded border ${palette().border} ${palette().surfaceSoft}`}>
+                <Text class={`text-xs ${palette().textMuted}`}>
                   No pipeline or hook rules configured for this scope.
                 </Text>
               </View>
@@ -191,14 +191,12 @@ export function AutomationsPanel() {
           const repo = activeRepository();
           return list.map((rule) => (
             <View
-              key={rule.ruleId}
-              class={() =>
-                `p-2.5 rounded border ${palette().border} ${palette().surfaceSoft} flex-col gap-1.5`
+              class={`p-2.5 rounded border ${palette().border} ${palette().surfaceSoft} flex-col gap-1.5`
               }
             >
               <View class="flex-row items-center justify-between gap-2">
                 <View class="flex-row items-center gap-1.5">
-                  <Text class={() => `text-xs font-semibold ${palette().text}`}>{rule.name}</Text>
+                  <Text class={`text-xs font-semibold ${palette().text}`}>{rule.name}</Text>
                   <Badge label={rule.triggerKind} tone="accent" />
                   <Badge label={rule.branchPattern} tone="neutral" />
                 </View>
@@ -248,7 +246,7 @@ export function AutomationsPanel() {
                   />
                 </View>
               </View>
-              <Text class={() => `text-[11px] ${palette().textMuted}`}>
+              <Text class={`text-[11px] ${palette().textMuted}`}>
                 Targets: {rule.targets.map((t) => `${t.remote}/${t.branch}`).join(", ") || "none"} ·
                 Commands: {rule.commands.map((c) => c.program).join(", ") || "none"}
               </Text>
@@ -258,15 +256,14 @@ export function AutomationsPanel() {
       </View>
 
       {/* Add Rule Form */}
-      <View class={() => `p-3 rounded-lg border ${palette().border} ${palette().surfaceSoft} flex-col gap-2`}>
-        <Text class={() => `text-xs font-semibold ${palette().text}`}>Add Automation Rule</Text>
+      <View class={`p-3 rounded-lg border ${palette().border} ${palette().surfaceSoft} flex-col gap-2`}>
+        <Text class={`text-xs font-semibold ${palette().text}`}>Add Automation Rule</Text>
         <View class="flex-row items-center gap-1.5">
           <Input
-            class={() =>
-              `flex-1 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
+            class={`flex-1 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
             }
             placeholder="Rule name (e.g. Auto-merge to develop)"
-            value={() => newName()}
+            value={newName()}
             onChange={({ value }: { value: string }) => newName.set(value)}
           />
           <Button
@@ -279,45 +276,40 @@ export function AutomationsPanel() {
         </View>
         <View class="flex-row items-center gap-1.5">
           <Input
-            class={() =>
-              `w-36 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
+            class={`w-36 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
             }
             placeholder="Branch pattern (feature/*)"
-            value={() => newPattern()}
+            value={newPattern()}
             onChange={({ value }: { value: string }) => newPattern.set(value)}
           />
           <Input
-            class={() =>
-              `w-32 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
+            class={`w-32 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
             }
             placeholder="Target branch"
-            value={() => newTargetBranch()}
+            value={newTargetBranch()}
             onChange={({ value }: { value: string }) => newTargetBranch.set(value)}
           />
           <Input
-            class={() =>
-              `w-24 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
+            class={`w-24 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
             }
             placeholder="Remote"
-            value={() => newTargetRemote()}
+            value={newTargetRemote()}
             onChange={({ value }: { value: string }) => newTargetRemote.set(value)}
           />
         </View>
         <View class="flex-row items-center gap-1.5">
           <Input
-            class={() =>
-              `w-36 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
+            class={`w-36 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
             }
             placeholder="Optional hook command (e.g. pnpm)"
-            value={() => newCmdProgram()}
+            value={newCmdProgram()}
             onChange={({ value }: { value: string }) => newCmdProgram.set(value)}
           />
           <Input
-            class={() =>
-              `flex-1 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
+            class={`flex-1 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
             }
             placeholder="Command args (e.g. test --run)"
-            value={() => newCmdArgs()}
+            value={newCmdArgs()}
             onChange={({ value }: { value: string }) => newCmdArgs.set(value)}
           />
           <Button
@@ -332,7 +324,7 @@ export function AutomationsPanel() {
 
       {/* Recent Runs & 120Hz NativeLogConsole */}
       <View class="flex-col gap-2">
-        <Text class={() => `text-xs font-semibold ${palette().text}`}>
+        <Text class={`text-xs font-semibold ${palette().text}`}>
           Recent Pipeline Runs ({() => runs().length})
         </Text>
         <Scroll class="max-h-40">
@@ -341,29 +333,27 @@ export function AutomationsPanel() {
               const list = runs();
               if (list.length === 0) {
                 return (
-                  <Text class={() => `text-xs ${palette().textMuted}`}>
+                  <Text class={`text-xs ${palette().textMuted}`}>
                     No pipeline executions recorded yet for the active repository.
                   </Text>
                 );
               }
               return list.map((run) => (
                 <View
-                  key={run.runId}
                   onPress={() => {
                     selectedRunId.set(run.runId);
                     syncRunLogs(run);
                   }}
-                  class={() =>
-                    `p-2 rounded border cursor-pointer flex-row items-center justify-between gap-2 ${palette().border} ${
+                  class={`p-2 rounded border cursor-pointer flex-row items-center justify-between gap-2 ${palette().border} ${
                       selectedRunId() === run.runId ? palette().surfaceRaised : palette().surfaceSoft
                     }`
                   }
                 >
                   <View class="flex-col gap-0.5 flex-1">
-                    <Text class={() => `text-xs font-medium ${palette().text}`}>
+                    <Text class={`text-xs font-medium ${palette().text}`}>
                       {run.ruleName} · {run.sourceBranch}
                     </Text>
-                    <Text class={() => `text-[11px] ${palette().textMuted}`}>
+                    <Text class={`text-[11px] ${palette().textMuted}`}>
                       {run.steps.length} step(s) · {run.executionMode}
                       {run.recovery ? ` · recovery: ${run.recovery}` : ""}
                     </Text>
@@ -422,8 +412,8 @@ export function AutomationsPanel() {
         <View class="h-[180px] w-full">
           <NativeLogConsole
             class="flex-1 min-h-0"
-            consoleId={() => (selectedRunId() ? `pipeline:${selectedRunId()}` : "pipeline:empty")}
-            revision={() => logRevision()}
+            consoleId={(selectedRunId() ? `pipeline:${selectedRunId()}` : "pipeline:empty")}
+            revision={logRevision()}
             followTail={true}
           />
         </View>

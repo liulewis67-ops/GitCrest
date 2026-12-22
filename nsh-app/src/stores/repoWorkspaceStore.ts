@@ -2,7 +2,7 @@
 // Every open repository gets its own independent set of fine-grained NSH Signals and a dedicated
 // `GitCrest.onRepoEvent(repoId, ...)` listener so background tabs do zero work on active-tab edits.
 
-import { computed, signal, type Computed, type Signal } from "nsh";
+import { signal, type Signal } from "nsh";
 import {
   GitCrest,
   isComparableImagePath,
@@ -91,7 +91,7 @@ export interface RepoWorkspaceScope {
   readonly signOff: Signal<boolean>;
   readonly sign: Signal<boolean>;
   readonly committing: Signal<boolean>;
-  readonly canCommit: Computed<boolean>;
+  readonly canCommit: () => boolean;
   readonly lastEventSeq: Signal<number>;
 
   syncViewport(): void;
@@ -183,8 +183,8 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
   const committing = signal(false);
   const lastEventSeq = signal(0);
 
-  // Pure local computed signal (< 0.05ms latency, zero Rust/Git/SQLite side effects).
-  const canCommit = computed(() => {
+  // Pure reactive getter (< 0.05ms latency, zero Rust/Git/SQLite side effects, no owner lifecycle coupling).
+  const canCommit = (): boolean => {
     if (!repoId || committing()) return false;
     const summary = statusSummary();
     if (summary.conflictedCount > 0) return false;
@@ -192,7 +192,7 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     const hasMessage = commitSummary().trim().length > 0;
     const hasSelection = summary.selectedCount > 0 || amend();
     return hasMessage && hasSelection;
-  });
+  };
 
   function syncViewport() {
     if (!repoId) return;
@@ -465,7 +465,7 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     }
   }
 
-  async function loadHistory(offset = 0, limit = 250) {
+  async function loadHistory(offset = 0, limit = 100) {
     if (!repoId) return;
     try {
       const meta = await GitCrest.loadHistoryFiltered(
@@ -661,7 +661,7 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
         if (ev.eventType === "log.refsChanged" || ev.eventType === "repository.updated") {
           void refreshBranches();
           if (mode() === "history") {
-            void loadHistory(0, 250);
+            void loadHistory(0, 100);
             void refreshTags();
             void refreshWorktrees();
           }

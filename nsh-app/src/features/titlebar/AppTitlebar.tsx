@@ -27,24 +27,22 @@ export interface AppTitlebarProps {
 export function AppTitlebar(props: AppTitlebarProps) {
   return (
     <View
-      class={() =>
-        `flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surface} gap-2`
+      class={`flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surface} gap-2`
       }
     >
       {/* Left: Brand Mark + Open Repository Tabs + New Repo Tab Menu */}
       <View class="flex-row items-center gap-2 flex-1 min-w-0">
         <View
           onPress={() => setActivePage("welcome")}
-          class={() =>
-            `flex-row items-center gap-1.5 px-2.5 py-1 rounded-md border ${
+          class={`flex-row items-center gap-1.5 px-2.5 py-1 rounded-md border cursor-pointer hover:opacity-90 ${
               activePage() === "welcome"
                 ? `${palette().accentSoftBg} border-[#6db6d8]`
                 : `${palette().surfaceSoft} ${palette().border}`
             }`
           }
         >
-          <View class={() => `w-2 h-2 rounded-full ${palette().accentBg}`} />
-          <Text class={() => `text-xs font-semibold ${palette().text}`}>GitCrest</Text>
+          <View class={`w-2 h-2 rounded-full ${palette().accentBg}`} />
+          <Text class={`text-xs font-semibold ${palette().text}`}>GitCrest</Text>
         </View>
 
         <Tabs

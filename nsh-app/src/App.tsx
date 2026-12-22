@@ -49,6 +49,7 @@ import {
   getOrCreateRepoScope,
   highlightedTaskId,
   inspectorVisible,
+  isOpeningRepository,
   openRepoIds,
   openRepository,
   openTaskCenterForTask,
@@ -105,7 +106,7 @@ function MainWindowApp() {
             ...(task.message ? [task.message] : []),
           ];
     const rev = GitCrest.setLogConsole(`task:${task.taskId}`, `${task.operation} (${task.status})`, lines);
-    taskLogRevision.set(rev);
+    queueMicrotask(() => taskLogRevision.set(rev));
   });
 
   // Start on WelcomePage when no repository is currently open.
@@ -117,41 +118,59 @@ function MainWindowApp() {
   void refreshCatalog();
   void refreshTasks();
 
-  // If the binary was launched with a CLI repository path, auto-attach it once open_repo finishes.
-  effect(() => {
-    const cliRepoId = desktopState().repoId;
-    if (cliRepoId && !openRepoIds().includes(cliRepoId)) {
-      void refreshCatalog().then(() => {
-        activateRepoTab(cliRepoId);
-        const scope = getOrCreateRepoScope(cliRepoId);
-        scope.statusSummary.set(GitCrest.statusSummary(cliRepoId));
-        scope.syncViewport();
-        if (desktopState().activeDiffSession) {
-          scope.diffSessionId.set(desktopState().activeDiffSession);
-          scope.selectedFilePath.set(desktopState().activeDiffPath);
-          scope.diffOutline.set(GitCrest.readDiffOutline(desktopState().activeDiffSession));
-        }
-        void scope.refreshBranches();
-      });
+  // If the binary was launched with a CLI repository path, auto-attach it ONCE outside any reactive `effect()`
+  // so RepoWorkspaceScope signals are never owned/disposed by an effect and never race with UI-initiated `openRepository()`.
+  let cliRepoAttached = false;
+  function attachCliRepoOnce(cliRepoId: string) {
+    if (cliRepoAttached || !cliRepoId || isOpeningRepository()) return;
+    if (openRepoIds().includes(cliRepoId)) {
+      cliRepoAttached = true;
+      return;
     }
-  });
+    cliRepoAttached = true;
+    activateRepoTab(cliRepoId);
+    const scope = getOrCreateRepoScope(cliRepoId);
+    scope.statusSummary.set(GitCrest.statusSummary(cliRepoId));
+    scope.syncViewport();
+    void refreshCatalog();
+    void scope.refreshBranches();
+    const firstFile = scope.visibleStatusRows().find((r) => r.kind === "file");
+    if (firstFile) {
+      const openScope = firstFile.staged && !firstFile.unstaged ? "index" : "workingTree";
+      void scope.openFileDiff(firstFile.path, openScope);
+    }
+  }
+  if (desktopState().repoId) {
+    attachCliRepoOnce(desktopState().repoId);
+  } else {
+    const stopCliWatch = GitCrest.on("change", (next) => {
+      if (cliRepoAttached || openRepoIds().length > 0 || isOpeningRepository()) {
+        stopCliWatch();
+        return;
+      }
+      if (next.repoId) {
+        stopCliWatch();
+        attachCliRepoOnce(next.repoId);
+      }
+    });
+  }
 
-  const currentScope = computed(() => {
+  const currentScope = () => {
     const id = activeRepoId();
     return id ? getOrCreateRepoScope(id) : null;
-  });
+  };
 
-  const activeMode = computed<WorkspaceMode>(() => {
+  const activeMode = (): WorkspaceMode => {
     const scope = currentScope();
     return scope ? scope.mode() : fallbackMode();
-  });
+  };
 
   function setActiveMode(next: WorkspaceMode) {
     const scope = currentScope();
     if (scope) {
       scope.mode.set(next);
       if (next === "history") {
-        if (!scope.graphId()) void scope.loadHistory(0, 250);
+        if (!scope.graphId()) void scope.loadHistory(0, 100);
         void scope.refreshWorktrees();
         void scope.refreshTags();
         void scope.refreshSubmodules();
@@ -194,7 +213,7 @@ function MainWindowApp() {
       onFileDragEnter={() => dragOver.set(true)}
       onFileDragLeave={() => dragOver.set(false)}
       onFileDrop={(ev: { files?: string[] } | string[]) => void handleFileDrop(ev)}
-      class={() => `relative flex-1 flex-col min-h-0 ${palette().canvas} ${palette().text}`}
+      class={`relative w-full h-full flex-1 flex-col min-h-0 ${palette().canvas} ${palette().text}`}
     >
       {/* 1. Application Titlebar (Brand + Multi-Repo Tabs + New Tab Menu + Quick Sync + Controls) */}
       <AppTitlebar
@@ -206,8 +225,7 @@ function MainWindowApp() {
       {() =>
         activePage() === "workspace" ? (
           <View
-            class={() =>
-              `flex-row items-center justify-between px-3 py-1 border-b ${palette().border} ${palette().surfaceSoft} gap-2`
+            class={`flex-row items-center justify-between px-3 py-1 border-b ${palette().border} ${palette().surfaceSoft} gap-2`
             }
           >
             <View class="flex-row items-center gap-1.5">
@@ -229,7 +247,7 @@ function MainWindowApp() {
                 active={() => activeMode() === "conflicts"}
                 onPress={() => setActiveMode("conflicts")}
               />
-              <Text class={() => `text-[11px] ml-2 ${palette().textMuted}`}>
+              <Text class={`text-[11px] ml-2 ${palette().textMuted}`}>
                 {() => headerStats()}
               </Text>
             </View>
@@ -321,11 +339,10 @@ function MainWindowApp() {
             return (
               <View class="flex-1 flex-col min-h-0">
                 <View
-                  class={() =>
-                    `flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surface}`
+                  class={`flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surface}`
                   }
                 >
-                  <Text class={() => `text-xs font-mono ${palette().textSecondary}`}>
+                  <Text class={`text-xs font-mono ${palette().textSecondary}`}>
                     {() => desktopState().activeDiffPath || "Benchmark Diff"}
                   </Text>
                   <View class="flex-row items-center gap-1.5">
@@ -344,8 +361,8 @@ function MainWindowApp() {
                 </View>
                 <NativeDiffView
                   class="flex-1 min-h-0"
-                  sessionId={() => desktopState().activeDiffSession}
-                  layout={() => diffLayout()}
+                  sessionId={desktopState().activeDiffSession}
+                  layout={diffLayout()}
                   interactiveStaging={true}
                 />
               </View>
@@ -359,11 +376,10 @@ function MainWindowApp() {
             return (
               <View class="flex-1 flex-col min-h-0">
                 <View
-                  class={() =>
-                    `flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surface}`
+                  class={`flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surface}`
                   }
                 >
-                  <Text class={() => `text-xs ${palette().textSecondary}`}>
+                  <Text class={`text-xs ${palette().textSecondary}`}>
                     Benchmark 120Hz Commit Graph
                   </Text>
                   <Badge
@@ -375,8 +391,8 @@ function MainWindowApp() {
                 </View>
                 <NativeCommitGraph
                   class="flex-1 min-h-0"
-                  graphId={() => desktopState().activeGraphId}
-                  selectedOid={() => fallbackSelectedOid()}
+                  graphId={desktopState().activeGraphId}
+                  selectedOid={fallbackSelectedOid()}
                   onSelectCommit={(e: { oid: string }) => fallbackSelectedOid.set(e.oid)}
                 />
               </View>
@@ -386,8 +402,7 @@ function MainWindowApp() {
           return (
             <View class="flex-1 flex-col min-h-0">
               <View
-                class={() =>
-                  `flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surface}`
+                class={`flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surface}`
                 }
               >
                 <View class="flex-row items-center gap-1.5">
@@ -410,8 +425,8 @@ function MainWindowApp() {
               </View>
               <NativeConflictView
                 class="flex-1 min-h-0"
-                sessionId={() => desktopState().activeConflictSession}
-                revision={() => desktopState().revision}
+                sessionId={desktopState().activeConflictSession}
+                revision={desktopState().revision}
               />
             </View>
           );
@@ -423,14 +438,13 @@ function MainWindowApp() {
         dragOver() ? (
           <View class="absolute inset-0 z-50 bg-black/50 items-center justify-center">
             <View
-              class={() =>
-                `px-8 py-6 rounded-xl border-2 border-[#6db6d8] ${palette().surfaceRaised} items-center gap-1`
+              class={`px-8 py-6 rounded-xl border-2 border-[#6db6d8] ${palette().surfaceRaised} items-center gap-1`
               }
             >
-              <Text class={() => `text-base font-semibold ${palette().accentText}`}>
+              <Text class={`text-base font-semibold ${palette().accentText}`}>
                 Drop Git Repository Folder to Open
               </Text>
-              <Text class={() => `text-xs ${palette().textMuted}`}>
+              <Text class={`text-xs ${palette().textMuted}`}>
                 Opens directly in-process with zero network overhead
               </Text>
             </View>
@@ -466,7 +480,7 @@ function MainWindowApp() {
         <Scroll class="max-h-80">
           <View class="flex-col gap-1.5">
             {shortcutActions.map((item) => (
-              <ShortcutRecorder key={item.id} action={item.id} label={t(item.labelKey)} />
+              <ShortcutRecorder action={item.id} label={t(item.labelKey)} />
             ))}
           </View>
         </Scroll>
@@ -487,7 +501,7 @@ function MainWindowApp() {
               if (list.length === 0) {
                 return (
                   <View class="py-5 items-center">
-                    <Text class={() => `text-xs ${palette().textMuted}`}>
+                    <Text class={`text-xs ${palette().textMuted}`}>
                       No background Git tasks yet.
                     </Text>
                   </View>
@@ -497,22 +511,20 @@ function MainWindowApp() {
                 const isSelected = (selectedTaskId() || highlightedTaskId()) === task.taskId;
                 return (
                   <View
-                    key={task.taskId}
                     onPress={() => {
                       selectedTaskId.set(task.taskId);
                       highlightedTaskId.set(task.taskId);
                     }}
-                    class={() =>
-                      `flex-row items-center justify-between px-2.5 py-2 border-b cursor-pointer gap-2 ${palette().border} ${
+                    class={`flex-row items-center justify-between px-2.5 py-2 border-b cursor-pointer gap-2 ${palette().border} ${
                         isSelected ? palette().surfaceRaised : ""
                       }`
                     }
                   >
                     <View class="flex-col gap-0.5 flex-1">
-                      <Text class={() => `text-xs font-medium ${palette().text}`}>
+                      <Text class={`text-xs font-medium ${palette().text}`}>
                         {task.operation}
                       </Text>
-                      <Text class={() => `text-[11px] ${palette().textMuted}`}>
+                      <Text class={`text-[11px] ${palette().textMuted}`}>
                         {task.message || task.phase}
                       </Text>
                     </View>
@@ -564,8 +576,8 @@ function MainWindowApp() {
               <View class="h-[190px] w-full">
                 <NativeLogConsole
                   class="flex-1 min-h-0"
-                  consoleId={() => `task:${tid}`}
-                  revision={() => taskLogRevision()}
+                  consoleId={`task:${tid}`}
+                  revision={taskLogRevision()}
                   followTail={true}
                 />
               </View>

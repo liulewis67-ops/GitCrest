@@ -295,15 +295,14 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
   void refreshRecovery(props.initial.path || undefined);
 
   return (
-    <View class={() => `relative flex-1 flex-col min-h-0 ${palette().canvas} ${palette().text}`}>
+    <View class={`relative flex-1 flex-col min-h-0 ${palette().canvas} ${palette().text}`}>
       {/* Header Bar */}
       <View
-        class={() =>
-          `flex-row items-center justify-between px-3 py-2 border-b ${palette().border} ${palette().surface}`
+        class={`flex-row items-center justify-between px-3 py-2 border-b ${palette().border} ${palette().surface}`
         }
       >
         <View class="flex-row items-center gap-2">
-          <Text class={() => `text-xs font-bold ${palette().text}`}>
+          <Text class={`text-xs font-bold ${palette().text}`}>
             GitCrest Conflict Resolver
           </Text>
           <Badge label={() => recovery()?.operation || "conflict"} tone="warning" />
@@ -348,16 +347,14 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
       <View class="flex-1 flex-row min-h-0 min-w-0">
         {/* Left Conflicted Files Rail */}
         <View
-          class={() =>
-            `w-[240px] flex-col border-r ${palette().border} ${palette().surfaceSoft} min-h-0`
+          class={`w-[240px] flex-col border-r ${palette().border} ${palette().surfaceSoft} min-h-0`
           }
         >
           <View
-            class={() =>
-              `flex-row items-center justify-between px-3 py-2 border-b ${palette().border}`
+            class={`flex-row items-center justify-between px-3 py-2 border-b ${palette().border}`
             }
           >
-            <Text class={() => `text-[11px] font-semibold uppercase ${palette().textMuted}`}>
+            <Text class={`text-[11px] font-semibold uppercase ${palette().textMuted}`}>
               Conflicted Files
             </Text>
             <Badge
@@ -374,7 +371,7 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
                     <Text class="text-xs text-emerald-400 font-medium">
                       All conflicts resolved!
                     </Text>
-                    <Text class={() => `text-[11px] text-center ${palette().textMuted}`}>
+                    <Text class={`text-[11px] text-center ${palette().textMuted}`}>
                       Use Continue below to finish the Git operation.
                     </Text>
                   </View>
@@ -384,22 +381,19 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
                 const active = p === selectedPath();
                 return (
                   <View
-                    key={p}
                     onPress={() => requestSelectFile(p)}
-                    class={() =>
-                      `px-3 py-2 border-b cursor-pointer ${palette().border} ${
+                    class={`px-3 py-2 border-b cursor-pointer ${palette().border} ${
                         active ? palette().surfaceRaised : ""
                       }`
                     }
                   >
                     <Text
-                      class={() =>
-                        `text-xs font-mono ${active ? palette().accentText : palette().text}`
+                      class={`text-xs font-mono ${active ? palette().accentText : palette().text}`
                       }
                     >
                       {p.split("/").pop() || p}
                     </Text>
-                    <Text class={() => `text-[10px] font-mono ${palette().textMuted}`}>
+                    <Text class={`text-[10px] font-mono ${palette().textMuted}`}>
                       {p}
                     </Text>
                   </View>
@@ -416,7 +410,7 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
             if (!current) {
               return (
                 <View class="flex-1 items-center justify-center p-6 gap-2">
-                  <Text class={() => `text-sm font-medium ${palette().text}`}>
+                  <Text class={`text-sm font-medium ${palette().text}`}>
                     {conflictedPaths().length === 0
                       ? "All conflicts in this workflow are resolved."
                       : "Select a conflicted file from the left sidebar."}
@@ -436,20 +430,19 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
               return (
                 <View class="flex-1 items-center justify-center p-8">
                   <View
-                    class={() =>
-                      `w-[460px] p-6 rounded-xl border ${palette().border} ${palette().surface} flex-col gap-4`
+                    class={`w-[460px] p-6 rounded-xl border ${palette().border} ${palette().surface} flex-col gap-4`
                     }
                   >
                     <View class="flex-row items-center justify-between">
-                      <Text class={() => `text-sm font-semibold ${palette().text}`}>
+                      <Text class={`text-sm font-semibold ${palette().text}`}>
                         Binary / Non-Text Conflict
                       </Text>
                       <Badge label="Binary" tone="warning" />
                     </View>
-                    <Text class={() => `text-xs font-mono ${palette().textSecondary}`}>
+                    <Text class={`text-xs font-mono ${palette().textSecondary}`}>
                       {current.path}
                     </Text>
-                    <Text class={() => `text-xs ${palette().textMuted}`}>
+                    <Text class={`text-xs ${palette().textMuted}`}>
                       Binary files cannot be merged line-by-line. Choose which version to keep and
                       stage as resolved:
                     </Text>
@@ -481,8 +474,7 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
               <View class="flex-1 flex-col min-h-0">
                 {/* Text Conflict Action Toolbar */}
                 <View
-                  class={() =>
-                    `flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surfaceSoft} gap-2`
+                  class={`flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surfaceSoft} gap-2`
                   }
                 >
                   <View class="flex-row items-center gap-1.5">
@@ -549,8 +541,8 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
 
                 <NativeConflictView
                   class="flex-1 min-h-0"
-                  sessionId={() => current.sessionId}
-                  revision={() => revision()}
+                  sessionId={current.sessionId}
+                  revision={revision()}
                   onDirtyChange={(ev: { dirty: boolean; remainingBlocks: number }) => {
                     dirty.set(ev.dirty);
                     remainingBlocks.set(ev.remainingBlocks);
@@ -578,11 +570,10 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
 
       {/* Footer Workflow Recovery Bar */}
       <View
-        class={() =>
-          `flex-row items-center justify-between px-3 py-2 border-t ${palette().border} ${palette().surface}`
+        class={`flex-row items-center justify-between px-3 py-2 border-t ${palette().border} ${palette().surface}`
         }
       >
-        <Text class={() => `text-[11px] font-mono ${palette().textMuted}`}>
+        <Text class={`text-[11px] font-mono ${palette().textMuted}`}>
           {() =>
             recovery()
               ? `HEAD ${recovery()!.headOid.slice(0, 7) || "unborn"} · ${recovery()!.conflictedPaths.length} remaining`
@@ -656,7 +647,7 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
           </View>
         }
       >
-        <Text class={() => `text-xs ${palette().textSecondary}`}>
+        <Text class={`text-xs ${palette().textSecondary}`}>
           Switching to{" "}
           <Text class="font-mono">{() => pendingSwitchPath() ?? ""}</Text> without saving will
           discard your local merge edits for{" "}

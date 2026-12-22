@@ -32,7 +32,7 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
   const contextTarget = signal<{ oid: string; subject: string } | null>(null);
 
   function runSearch() {
-    void props.scope.loadHistory(0, 250);
+    void props.scope.loadHistory(0, 100);
   }
 
   function clearFilters() {
@@ -40,7 +40,7 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
     props.scope.historyAuthorFilter.set("");
     props.scope.historyPathFilter.set("");
     props.scope.historyBranchFilter.set("");
-    void props.scope.loadHistory(0, 250);
+    void props.scope.loadHistory(0, 100);
   }
 
   function commitActionItems(target: { oid: string; subject: string }): MenuActionItem[] {
@@ -225,33 +225,29 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
       <View class="flex-1 flex-col min-w-0 min-h-0">
         {/* Multi-Field SQLite FTS Search & History Tools */}
         <View
-          class={() =>
-            `flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surfaceSoft} gap-1.5`
+          class={`flex-col px-3 py-1.5 border-b ${palette().border} ${palette().surfaceSoft} gap-1.5`
           }
         >
-          <View class="flex-row items-center gap-1.5 flex-1 min-w-0">
+          <View class="flex-row items-center gap-1.5 min-w-0">
             <Input
-              class={() =>
-                `w-44 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
+              class={`flex-1 min-w-[100px] px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
               }
               placeholder="Search message (FTS)..."
-              value={() => props.scope.historySearchQuery()}
+              value={props.scope.historySearchQuery()}
               onChange={({ value }: { value: string }) => props.scope.historySearchQuery.set(value)}
             />
             <Input
-              class={() =>
-                `w-32 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
+              class={`w-28 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
               }
               placeholder="Author..."
-              value={() => props.scope.historyAuthorFilter()}
+              value={props.scope.historyAuthorFilter()}
               onChange={({ value }: { value: string }) => props.scope.historyAuthorFilter.set(value)}
             />
             <Input
-              class={() =>
-                `w-36 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
+              class={`w-28 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
               }
               placeholder="Path..."
-              value={() => props.scope.historyPathFilter()}
+              value={props.scope.historyPathFilter()}
               onChange={({ value }: { value: string }) => props.scope.historyPathFilter.set(value)}
             />
             <Button label="Search" size="xs" variant="primary" onPress={runSearch} />
@@ -270,36 +266,38 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
             }
           </View>
 
-          <View class="flex-row items-center gap-1">
-            <Button
-              label="Compare"
-              size="xs"
-              onPress={() =>
-                openDialog({
-                  kind: "compare",
-                  repoId: props.scope.repoId,
-                  base: activeRepository()?.branch || "HEAD",
-                  head: "HEAD",
-                })
-              }
-            />
-            <Button
-              label="Reflog"
-              size="xs"
-              onPress={() => openDialog({ kind: "reflog", repoId: props.scope.repoId })}
-            />
-            <Button
-              label="Submodules"
-              size="xs"
-              onPress={() => openDialog({ kind: "submodules", repoId: props.scope.repoId })}
-            />
+          <View class="flex-row items-center justify-between gap-1">
+            <View class="flex-row items-center gap-1">
+              <Button
+                label="Compare"
+                size="xs"
+                onPress={() =>
+                  openDialog({
+                    kind: "compare",
+                    repoId: props.scope.repoId,
+                    base: activeRepository()?.branch || "HEAD",
+                    head: "HEAD",
+                  })
+                }
+              />
+              <Button
+                label="Reflog"
+                size="xs"
+                onPress={() => openDialog({ kind: "reflog", repoId: props.scope.repoId })}
+              />
+              <Button
+                label="Submodules"
+                size="xs"
+                onPress={() => openDialog({ kind: "submodules", repoId: props.scope.repoId })}
+              />
+            </View>
             {() =>
               props.scope.historyNextOffset() >= 0 ? (
                 <Button
                   label="Load More"
                   size="xs"
                   variant="secondary"
-                  onPress={() => void props.scope.loadHistory(props.scope.historyNextOffset(), 250)}
+                  onPress={() => void props.scope.loadHistory(props.scope.historyNextOffset(), 100)}
                 />
               ) : null
             }
@@ -313,11 +311,10 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
           return (
             <View class="relative z-40">
               <View
-                class={() =>
-                  `px-3 py-1 border-b ${palette().border} ${palette().accentSoftBg} flex-row items-center justify-between`
+                class={`px-3 py-1 border-b ${palette().border} ${palette().accentSoftBg} flex-row items-center justify-between`
                 }
               >
-                <Text class={() => `text-[11px] font-medium ${palette().accentText}`}>
+                <Text class={`text-[11px] font-medium ${palette().accentText}`}>
                   Commit Actions · {target.oid.slice(0, 7)} — {target.subject}
                 </Text>
                 <Button
@@ -340,8 +337,8 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
         <View class="flex-1 min-h-0 flex-col">
           <NativeCommitGraph
             class="flex-1 min-h-0"
-            graphId={() => props.scope.graphId()}
-            selectedOid={() => props.scope.selectedCommitOid()}
+            graphId={props.scope.graphId()}
+            selectedOid={props.scope.selectedCommitOid()}
             onSelectCommit={(e: { oid: string; subject: string }) => {
               contextTarget.set(null);
               void props.scope.inspectCommit(e.oid);
@@ -360,18 +357,16 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
           if (!filePath || !oid) return null;
           return (
             <View
-              class={() =>
-                `h-72 border-t ${palette().borderStrong} flex-col min-h-0 ${palette().canvas}`
+              class={`h-72 border-t ${palette().borderStrong} flex-col min-h-0 ${palette().canvas}`
               }
             >
               <View
-                class={() =>
-                  `flex-row items-center justify-between px-3 py-1 border-b ${palette().border} ${palette().surfaceSoft}`
+                class={`flex-row items-center justify-between px-3 py-1 border-b ${palette().border} ${palette().surfaceSoft}`
                 }
               >
                 <View class="flex-row items-center gap-2">
                   <Badge label={oid.slice(0, 7)} tone="accent" />
-                  <Text class={() => `text-xs font-mono ${palette().text}`}>{filePath}</Text>
+                  <Text class={`text-xs font-mono ${palette().text}`}>{filePath}</Text>
                 </View>
                 <View class="flex-row items-center gap-1">
                   <Button
@@ -406,8 +401,8 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
                   ) : (
                     <NativeDiffView
                       class="flex-1 min-h-0"
-                      sessionId={() => props.scope.commitDiffSessionId()}
-                      layout={() => diffLayout()}
+                      sessionId={props.scope.commitDiffSessionId()}
+                      layout={diffLayout()}
                       interactiveStaging={false}
                     />
                   )

@@ -197,79 +197,82 @@ export function DiffWindowApp(props: { initial: DiffWindowParams }) {
   effect(() => {
     const tab = activeTab();
     const full = fullFileDiffMode();
-    if (!tab || !repoId) {
-      sessionId.set("");
+    queueMicrotask(() => {
+      if (!tab || !repoId) {
+        sessionId.set("");
+        imageDiff.set(null);
+        outline.set([]);
+        return;
+      }
+
+      errorText.set("");
+      scrollToLine.set(0);
+
+      if (isComparableImagePath(tab.path) && tab.scope !== "range") {
+        void GitCrest.readImageDiff(repoId, tab.path, tab.scope, tab.commitOid, true)
+          .then((img) => {
+            imageDiff.set(img);
+            sessionId.set("");
+            outline.set([]);
+          })
+          .catch((err) => {
+            imageDiff.set(null);
+            errorText.set(formatCoreError(err));
+          });
+        return;
+      }
+
       imageDiff.set(null);
-      outline.set([]);
-      return;
-    }
+      const loader =
+        tab.scope === "commit" && tab.commitOid
+          ? GitCrest.openCommitFileDiff(repoId, tab.commitOid, tab.path, full, true)
+          : tab.scope === "range" && tab.fromOid
+            ? GitCrest.openRangeFileDiff(repoId, tab.fromOid, tab.toOid, tab.path, full, true)
+            : GitCrest.openScopedFileDiff(
+                repoId,
+                tab.path,
+                tab.scope === "index" ? "index" : "workingTree",
+                full,
+                true,
+              );
 
-    errorText.set("");
-    scrollToLine.set(0);
-
-    if (isComparableImagePath(tab.path) && tab.scope !== "range") {
-      void GitCrest.readImageDiff(repoId, tab.path, tab.scope, tab.commitOid, true)
-        .then((img) => {
-          imageDiff.set(img);
-          sessionId.set("");
-          outline.set([]);
+      void loader
+        .then((res) => {
+          sessionId.set(res.sessionId);
+          diffStats.set({
+            rows: res.rows,
+            added: res.addedCount,
+            removed: res.removedCount,
+            buildMs: res.buildMs,
+          });
+          outline.set(GitCrest.readDiffOutline(res.sessionId));
         })
         .catch((err) => {
-          imageDiff.set(null);
           errorText.set(formatCoreError(err));
         });
-      return;
-    }
-
-    imageDiff.set(null);
-    const loader =
-      tab.scope === "commit" && tab.commitOid
-        ? GitCrest.openCommitFileDiff(repoId, tab.commitOid, tab.path, full, true)
-        : tab.scope === "range" && tab.fromOid
-          ? GitCrest.openRangeFileDiff(repoId, tab.fromOid, tab.toOid, tab.path, full, true)
-          : GitCrest.openScopedFileDiff(
-              repoId,
-              tab.path,
-              tab.scope === "index" ? "index" : "workingTree",
-              full,
-              true,
-            );
-
-    void loader
-      .then((res) => {
-        sessionId.set(res.sessionId);
-        diffStats.set({
-          rows: res.rows,
-          added: res.addedCount,
-          removed: res.removedCount,
-          buildMs: res.buildMs,
-        });
-        outline.set(GitCrest.readDiffOutline(res.sessionId));
-      })
-      .catch((err) => {
-        errorText.set(formatCoreError(err));
-      });
+    });
   });
 
   // Load Blame when toggled on.
   effect(() => {
     const enabled = blameOn();
     const tab = activeTab();
-    if (!enabled || !tab || tab.scope === "range") {
-      blameLines.set([]);
-      return;
-    }
-    void GitCrest.readFileBlame(repoId, tab.path, tab.commitOid, true)
-      .then((lines) => blameLines.set(lines))
-      .catch(() => blameLines.set([]));
+    queueMicrotask(() => {
+      if (!enabled || !tab || tab.scope === "range") {
+        blameLines.set([]);
+        return;
+      }
+      void GitCrest.readFileBlame(repoId, tab.path, tab.commitOid, true)
+        .then((lines) => blameLines.set(lines))
+        .catch(() => blameLines.set([]));
+    });
   });
 
   return (
-    <View class={() => `flex-1 flex-col min-h-0 ${palette().canvas} ${palette().text}`}>
+    <View class={`flex-1 flex-col min-h-0 ${palette().canvas} ${palette().text}`}>
       {/* DiffWindow Top Tab Bar */}
       <View
-        class={() =>
-          `flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surface} gap-2`
+        class={`flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surface} gap-2`
         }
       >
         <View class="flex-row items-center gap-2 flex-1 min-w-0">
@@ -331,21 +334,20 @@ export function DiffWindowApp(props: { initial: DiffWindowParams }) {
 
       {/* Active File Path & Telemetry Sub-bar */}
       <View
-        class={() =>
-          `flex-row items-center justify-between px-3 py-1 border-b ${palette().border} ${palette().surfaceSoft}`
+        class={`flex-row items-center justify-between px-3 py-1 border-b ${palette().border} ${palette().surfaceSoft}`
         }
       >
-        <Text class={() => `text-xs font-mono ${palette().textSecondary}`}>
+        <Text class={`text-xs font-mono ${palette().textSecondary}`}>
           {() => activeTab()?.path ?? "No file selected"}
         </Text>
         <View class="flex-row items-center gap-2">
           {() =>
             !imageDiff() && sessionId() ? (
               <View class="flex-row items-center gap-1.5">
-                <Text class={() => `text-[11px] font-mono ${palette().successText}`}>
+                <Text class={`text-[11px] font-mono ${palette().successText}`}>
                   +{diffStats().added}
                 </Text>
-                <Text class={() => `text-[11px] font-mono ${palette().dangerText}`}>
+                <Text class={`text-[11px] font-mono ${palette().dangerText}`}>
                   -{diffStats().removed}
                 </Text>
                 <Badge label={`${diffStats().rows} rows · ${diffStats().buildMs.toFixed(1)}ms`} />
@@ -362,11 +364,10 @@ export function DiffWindowApp(props: { initial: DiffWindowParams }) {
         const first = lines[0];
         return (
           <View
-            class={() =>
-              `px-3 py-1 border-b ${palette().border} ${palette().surface} flex-row items-center justify-between`
+            class={`px-3 py-1 border-b ${palette().border} ${palette().surface} flex-row items-center justify-between`
             }
           >
-            <Text class={() => `text-[11px] font-mono ${palette().textSecondary}`}>
+            <Text class={`text-[11px] font-mono ${palette().textSecondary}`}>
               {first
                 ? `Blame (${lines.length} lines): L${first.lineNumber} ${first.shortOid} · ${first.authorName} — ${first.summary}`
                 : "No blame metadata for this file."}
@@ -379,7 +380,7 @@ export function DiffWindowApp(props: { initial: DiffWindowParams }) {
       {() =>
         errorText() ? (
           <View class="px-3 py-2 bg-[#d98787]/15 border-b border-[#d98787]">
-            <Text class={() => `text-xs ${palette().dangerText}`}>{() => errorText()}</Text>
+            <Text class={`text-xs ${palette().dangerText}`}>{() => errorText()}</Text>
           </View>
         ) : null
       }
@@ -393,10 +394,10 @@ export function DiffWindowApp(props: { initial: DiffWindowParams }) {
             ) : (
               <NativeDiffView
                 class="flex-1 min-h-0"
-                sessionId={() => sessionId()}
-                layout={() => diffLayout()}
+                sessionId={sessionId()}
+                layout={diffLayout()}
                 interactiveStaging={false}
-                scrollToLine={() => scrollToLine()}
+                scrollToLine={scrollToLine()}
               />
             )
           }
