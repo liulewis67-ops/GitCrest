@@ -21,6 +21,25 @@ export const externalEditor = signal("code");
 export const externalTerminal = signal("wt");
 export const taskRetentionDays = signal(14);
 export const shortcutPreferences = signal<ShortcutPreferences>({ ...defaultShortcutPreferences });
+export const aiConfigured = signal(false);
+
+export async function refreshAiConfigured(): Promise<boolean> {
+  try {
+    const cfg = await GitCrest.getAiSettings();
+    const enabled = Boolean(
+      cfg &&
+        Array.isArray(cfg.providers) &&
+        cfg.providers.length > 0 &&
+        cfg.activeProviderId &&
+        cfg.providers.some((p) => p.id === cfg.activeProviderId),
+    );
+    aiConfigured.set(enabled);
+    return enabled;
+  } catch {
+    aiConfigured.set(false);
+    return false;
+  }
+}
 
 export function setThemeMode(mode: ThemeMode) {
   themeMode.set(mode);

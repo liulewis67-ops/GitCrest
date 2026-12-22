@@ -10,6 +10,8 @@ GitCrest.on("change", (next) => desktopState.set(next));
 
 export const activePage = signal<ShellPage>("workspace");
 export const commandPaletteOpen = signal(false);
+export const quickSettingsOpen = signal(false);
+export const newRepoMenuOpen = signal(false);
 export const sidebarVisible = signal(true);
 export const inspectorVisible = signal(true);
 export const focusMode = signal(false);
@@ -18,7 +20,26 @@ export const leftRailWidth = signal(280);
 export const inspectorWidth = signal(340);
 
 export function setActivePage(page: ShellPage) {
+  quickSettingsOpen.set(false);
+  newRepoMenuOpen.set(false);
   activePage.set(page);
+}
+
+export function closeTitlebarMenus() {
+  quickSettingsOpen.set(false);
+  newRepoMenuOpen.set(false);
+}
+
+export function toggleQuickSettings(force?: boolean) {
+  const next = force ?? !quickSettingsOpen();
+  newRepoMenuOpen.set(false);
+  quickSettingsOpen.set(next);
+}
+
+export function toggleNewRepoMenu(force?: boolean) {
+  const next = force ?? !newRepoMenuOpen();
+  quickSettingsOpen.set(false);
+  newRepoMenuOpen.set(next);
 }
 
 export function toggleCommandPalette(force?: boolean) {

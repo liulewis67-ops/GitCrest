@@ -1,8 +1,8 @@
-// Modal Dialog & ConfirmDialog primitives with backdrop overlay and keyboard/button dismissal.
+// Modal Dialog primitive faithfully matching v0.1.13 `.sharedDialog` anatomy.
 
 import { Text, View } from "nsh";
 import { palette } from "../theme/tokens";
-import { Button } from "./Button";
+import { IconButton } from "./Button";
 
 export interface DialogProps {
   open: () => boolean;
@@ -19,23 +19,23 @@ export function Dialog(props: DialogProps) {
     <>
       {() =>
         props.open() ? (
-          <View class="absolute inset-0 z-50 items-center justify-center bg-black/60 p-6">
+          <View class="absolute inset-0 z-50 items-center justify-center bg-black/52 p-6">
             <View
               class={(() => {
                 const p = palette();
-                return `${props.widthClass ?? "w-[460px]"} max-w-full rounded-lg border ${p.borderStrong} ${p.surface} flex-col`;
+                return `${props.widthClass ?? "w-[480px]"} max-w-full rounded-[8px] border ${p.borderStrong} ${p.surfaceRaised} shadow-2xl flex-col overflow-hidden`;
               })()}
             >
+              {/* DialogHeader */}
               <View
-                class={`flex-row items-center justify-between px-4 py-3 border-b ${palette().border}`
-                }
+                class={`flex-row items-start justify-between gap-3 px-4 py-3.5 border-b ${palette().border} ${palette().surfaceRaised}`}
               >
-                <View class="flex-col gap-0.5 flex-1">
-                  <Text class={`text-sm font-semibold ${palette().text}`}>
+                <View class="flex-col gap-1 flex-1 min-w-0">
+                  <Text class={`text-[16px] font-semibold leading-tight ${palette().text}`}>
                     {() => (typeof props.title === "function" ? props.title() : props.title)}
                   </Text>
                   {props.subtitle ? (
-                    <Text class={`text-xs ${palette().textMuted}`}>
+                    <Text class={`text-[13px] ${palette().textSecondary}`}>
                       {() =>
                         typeof props.subtitle === "function"
                           ? props.subtitle()
@@ -44,15 +44,16 @@ export function Dialog(props: DialogProps) {
                     </Text>
                   ) : null}
                 </View>
-                <Button label="✕" variant="ghost" size="xs" onPress={props.onClose} />
+                <IconButton svgIcon="close" iconSize={15} size="sm" onPress={props.onClose} />
               </View>
 
-              <View class="p-4 flex-col gap-3">{props.children}</View>
+              {/* DialogBody */}
+              <View class={`p-4 flex-col gap-3 ${palette().surface}`}>{props.children}</View>
 
+              {/* DialogFooter */}
               {props.footer ? (
                 <View
-                  class={`flex-row items-center justify-end gap-2 px-4 py-2.5 border-t ${palette().border}`
-                  }
+                  class={`flex-row items-center justify-end gap-2 px-4 py-3 border-t ${palette().border} ${palette().surfaceRaised}`}
                 >
                   {props.footer}
                 </View>

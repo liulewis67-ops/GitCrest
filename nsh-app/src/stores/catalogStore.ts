@@ -2,7 +2,7 @@
 
 import { computed, signal } from "nsh";
 import { GitCrest, type RepositoryDto } from "../api/native";
-import { formatCoreError } from "../domain/i18n";
+import { formatCoreError, uiText } from "../domain/i18n";
 import { pushNotice } from "./dialogStore";
 import { disposeRepoScope, getOrCreateRepoScope } from "./repoWorkspaceStore";
 import { setActivePage } from "./shellStore";
@@ -77,7 +77,8 @@ export async function openRepository(path: string): Promise<string | null> {
       void scope.openFileDiff(firstFile.path, openScope);
     }
 
-    pushNotice("success", `Opened ${trimmed}`, `${state.totalFiles} files · ${state.openMs.toFixed(1)}ms`);
+    const displayName = trimmed.split(/[\\/]/).filter(Boolean).pop() || trimmed;
+    pushNotice("success", uiText(`已打开 ${displayName}`, `Opened ${displayName}`));
     return repoId;
   } catch (err) {
     pushNotice("error", formatCoreError(err));
@@ -117,7 +118,11 @@ export function closeRepoTab(repoId: string) {
   openRepoIds.set(remaining);
   disposeRepoScope(repoId);
   if (activeRepoId() === repoId) {
-    activeRepoId.set(remaining[remaining.length - 1] ?? "");
+    const nextId = remaining[remaining.length - 1] ?? "";
+    activeRepoId.set(nextId);
+    if (!nextId) {
+      setActivePage("welcome");
+    }
   }
 }
 

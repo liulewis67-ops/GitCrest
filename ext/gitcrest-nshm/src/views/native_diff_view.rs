@@ -77,23 +77,27 @@ impl NativeComponent for NativeDiffView {
     fn render(&mut self, _: &mut Window, cx: &mut App) -> Option<AnyElement> {
         let focus = self.focus.get_or_insert_with(|| cx.focus_handle()).clone();
         let is_dark = cx.theme().is_dark();
-        let bg = if is_dark { rgb(0x111318) } else { rgb(0xfbfbfc) };
-        let header_bg = if is_dark { rgb(0x1a1f2b) } else { rgb(0xeef2f7) };
-        let border_col = if is_dark { rgb(0x262b36) } else { rgb(0xe2e8f0) };
-        let muted = if is_dark { rgb(0x7c8599) } else { rgb(0x64748b) };
-        let fg = if is_dark { rgb(0xe6ebf5) } else { rgb(0x0f172a) };
+        // Exact GitCrest v0.1.13 diff palette from `src/styles/tokens.css`.
+        let bg = if is_dark { rgb(0x1d232b) } else { rgb(0xfafbfc) };
+        let canvas_sep = if is_dark { rgb(0x171b21) } else { rgb(0xf1f3f5) };
+        let header_bg = if is_dark { rgba(0x6db6d821) } else { rgba(0x147ba517) };
+        let header_fg = if is_dark { rgb(0x81c8e8) } else { rgb(0x086d98) };
+        let border_col = if is_dark { rgb(0x333b46) } else { rgb(0xdfe4e9) };
+        let muted = if is_dark { rgb(0x8693a2) } else { rgb(0x646f7d) };
+        let fg = if is_dark { rgb(0xe6eaf0) } else { rgb(0x1d2732) };
 
         let Some(session_arc) = SESSIONS.get_diff(&self.session_id) else {
             return Some(
                 div()
                     .id("native-diff-empty")
                     .size_full()
-                    .bg(bg)
+                    .bg(canvas_sep)
+                    .text_size(px(13.0))
                     .text_color(muted)
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child("Select a file or load a 10k-line benchmark diff")
+                    .child("Select a file to inspect diff")
                     .into_any_element(),
             );
         };
@@ -113,7 +117,7 @@ impl NativeComponent for NativeDiffView {
                     if row.is_hunk_header {
                         return div()
                             .id(("diff-hdr", row_idx))
-                            .h(px(24.0))
+                            .h(px(26.0))
                             .w_full()
                             .px(px(12.0))
                             .bg(header_bg)
@@ -121,8 +125,8 @@ impl NativeComponent for NativeDiffView {
                             .border_color(border_col)
                             .flex()
                             .items_center()
-                            .text_xs()
-                            .text_color(muted)
+                            .text_size(px(12.0))
+                            .text_color(header_fg)
                             .child(SharedString::from(row.old_text.clone()))
                             .into_any_element();
                     }
@@ -130,7 +134,7 @@ impl NativeComponent for NativeDiffView {
                     let session_click = Arc::clone(&session_for_list);
                     let ctx_click = context.clone();
                     let row_el = if split_layout {
-                        render_split_row(row, is_dark, is_selected, fg, muted, border_col)
+                        render_split_row(row, is_dark, is_selected, fg, muted, border_col, canvas_sep)
                     } else {
                         render_unified_row(row, is_dark, is_selected, fg, muted)
                     };
@@ -174,7 +178,7 @@ impl NativeComponent for NativeDiffView {
                 .size_full()
                 .bg(bg)
                 .font_family("Consolas")
-                .text_size(px(12.5))
+                .text_size(px(13.0))
                 .child(list)
                 .into_any_element(),
         )
@@ -188,10 +192,11 @@ fn render_split_row(
     fg: gpui_kit::Rgba,
     muted: gpui_kit::Rgba,
     border_col: gpui_kit::Rgba,
+    canvas_sep: gpui_kit::Rgba,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
-    let del_bg = if is_dark { rgba(0xef444424) } else { rgba(0xfee2e2cc) };
-    let add_bg = if is_dark { rgba(0x22c55e24) } else { rgba(0xdcfce7cc) };
-    let sel_ring = if is_dark { rgba(0x3b82f644) } else { rgba(0x3b82f628) };
+    let del_bg = if is_dark { rgba(0xd987871c) } else { rgba(0xab4d4d18) };
+    let add_bg = if is_dark { rgba(0x8fcba01c) } else { rgba(0x287b4618) };
+    let sel_ring = if is_dark { rgba(0x6db6d834) } else { rgba(0x147ba524) };
 
     let left_bg = if is_selected {
         sel_ring
@@ -234,7 +239,7 @@ fn render_split_row(
 
     div()
         .id(("diff-split", row.index))
-        .h(px(22.0))
+        .h(px(21.0))
         .w_full()
         .flex()
         .flex_row()
@@ -244,15 +249,13 @@ fn render_split_row(
                 .w_1_2()
                 .h_full()
                 .bg(left_bg)
-                .border_r_1()
-                .border_color(border_col)
                 .flex()
                 .flex_row()
                 .items_center()
                 .overflow_hidden()
                 .child(
                     div()
-                        .w(px(46.0))
+                        .w(px(50.0))
                         .px(px(6.0))
                         .text_color(muted)
                         .child(SharedString::from(old_no)),
@@ -268,6 +271,14 @@ fn render_split_row(
         )
         .child(
             div()
+                .w(px(6.0))
+                .h_full()
+                .bg(canvas_sep)
+                .border_x_1()
+                .border_color(border_col),
+        )
+        .child(
+            div()
                 .w_1_2()
                 .h_full()
                 .bg(right_bg)
@@ -277,7 +288,7 @@ fn render_split_row(
                 .overflow_hidden()
                 .child(
                     div()
-                        .w(px(46.0))
+                        .w(px(50.0))
                         .px(px(6.0))
                         .text_color(muted)
                         .child(SharedString::from(new_no)),
@@ -300,43 +311,48 @@ fn render_unified_row(
     fg: gpui_kit::Rgba,
     muted: gpui_kit::Rgba,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let is_deletion = row.is_change && row.old_line.is_some() && row.new_line.is_none();
+    let is_addition = row.is_change && row.new_line.is_some();
     let row_bg = if is_selected {
-        rgba(0x3b82f636)
-    } else if row.is_change {
-        if is_dark {
-            rgba(0x22c55e22)
-        } else {
-            rgba(0xdcfce7cc)
-        }
+        if is_dark { rgba(0x6db6d834) } else { rgba(0x147ba524) }
+    } else if is_deletion {
+        if is_dark { rgba(0xd987871c) } else { rgba(0xab4d4d18) }
+    } else if is_addition {
+        if is_dark { rgba(0x8fcba01c) } else { rgba(0x287b4618) }
     } else {
         rgba(0x00000000)
     };
-    let text = if !row.new_text.is_empty() {
-        &row.new_text
+    let use_new = !is_deletion && (!row.new_text.is_empty() || row.new_line.is_some());
+    let text = if use_new { &row.new_text } else { &row.old_text };
+    let spans = if use_new { &row.new_spans } else { &row.old_spans };
+    let inline = if use_new { &row.new_inline_diff } else { &row.old_inline_diff };
+    let styled = build_styled_code(text, spans, inline, is_dark, is_deletion);
+    let prefix = if is_deletion {
+        "-"
+    } else if is_addition {
+        "+"
     } else {
-        &row.old_text
+        " "
     };
-    let spans = if !row.new_text.is_empty() {
-        &row.new_spans
+    let prefix_color = if is_deletion {
+        if is_dark { rgb(0xd98787) } else { rgb(0xab4d4d) }
+    } else if is_addition {
+        if is_dark { rgb(0x8fcba0) } else { rgb(0x287b46) }
     } else {
-        &row.old_spans
+        muted
     };
-    let inline = if !row.new_text.is_empty() {
-        &row.new_inline_diff
-    } else {
-        &row.old_inline_diff
-    };
-    let styled = build_styled_code(text, spans, inline, is_dark, false);
-    let prefix = if row.is_change { "+" } else { " " };
-    let line_no = row
+    let old_no = row
+        .old_line
+        .map(|n| format!("{n:>5}"))
+        .unwrap_or_else(|| "     ".to_owned());
+    let new_no = row
         .new_line
-        .or(row.old_line)
         .map(|n| format!("{n:>5}"))
         .unwrap_or_else(|| "     ".to_owned());
 
     div()
         .id(("diff-uni", row.index))
-        .h(px(22.0))
+        .h(px(21.0))
         .w_full()
         .bg(row_bg)
         .flex()
@@ -345,10 +361,23 @@ fn render_unified_row(
         .overflow_hidden()
         .child(
             div()
-                .w(px(54.0))
-                .px(px(6.0))
+                .w(px(48.0))
+                .px(px(4.0))
                 .text_color(muted)
-                .child(SharedString::from(format!("{line_no} {prefix}"))),
+                .child(SharedString::from(old_no)),
+        )
+        .child(
+            div()
+                .w(px(48.0))
+                .px(px(4.0))
+                .text_color(muted)
+                .child(SharedString::from(new_no)),
+        )
+        .child(
+            div()
+                .w(px(16.0))
+                .text_color(prefix_color)
+                .child(SharedString::from(prefix)),
         )
         .child(
             div()
@@ -381,11 +410,11 @@ fn build_styled_code(
         }
     }
     let inline_bg = if is_old {
-        if is_dark { rgba(0xef444455) } else { rgba(0xfca5a5aa) }
+        if is_dark { rgba(0xd987874d) } else { rgba(0xab4d4d3e) }
     } else if is_dark {
-        rgba(0x22c55e55)
+        rgba(0x8fcba04d)
     } else {
-        rgba(0x86efacaa)
+        rgba(0x287b463e)
     };
     for &(s, e) in inline_ranges {
         if s < e && e <= text.len() && text.is_char_boundary(s) && text.is_char_boundary(e) {
@@ -402,36 +431,37 @@ fn build_styled_code(
     StyledText::new(SharedString::from(text.to_owned())).with_highlights(highlights)
 }
 
+// Exact GitCrest v0.1.13 `--syntax-*` palette from `src/styles/tokens.css`.
 fn token_color(kind: HighlightTokenKind, is_dark: bool) -> gpui_kit::Rgba {
     if is_dark {
         match kind {
-            HighlightTokenKind::Comment => rgb(0x6b7280),
-            HighlightTokenKind::Keyword => rgb(0xc084fc),
-            HighlightTokenKind::String => rgb(0x86efac),
-            HighlightTokenKind::Number => rgb(0xfbbf24),
-            HighlightTokenKind::Type => rgb(0x67e8f9),
-            HighlightTokenKind::Function => rgb(0x60a5fa),
-            HighlightTokenKind::Property => rgb(0xf9a8d4),
-            HighlightTokenKind::Constant => rgb(0xfb923c),
-            HighlightTokenKind::Attribute => rgb(0xfde047),
-            HighlightTokenKind::Tag => rgb(0xf87171),
-            HighlightTokenKind::Operator => rgb(0x94a3b8),
-            HighlightTokenKind::Punctuation => rgb(0x94a3b8),
+            HighlightTokenKind::Comment => rgb(0x8693a2),
+            HighlightTokenKind::Keyword => rgb(0xbd6dd8),
+            HighlightTokenKind::String => rgb(0x8fcba0),
+            HighlightTokenKind::Number => rgb(0xd4b477),
+            HighlightTokenKind::Type => rgb(0x6dd8d4),
+            HighlightTokenKind::Function => rgb(0x81c8e8),
+            HighlightTokenKind::Property => rgb(0xd8a0c4),
+            HighlightTokenKind::Constant => rgb(0xe3a06f),
+            HighlightTokenKind::Attribute => rgb(0xd4b477),
+            HighlightTokenKind::Tag => rgb(0xd79981),
+            HighlightTokenKind::Operator => rgb(0xa4afbd),
+            HighlightTokenKind::Punctuation => rgb(0xa4afbd),
         }
     } else {
         match kind {
-            HighlightTokenKind::Comment => rgb(0x64748b),
-            HighlightTokenKind::Keyword => rgb(0x7c3aed),
-            HighlightTokenKind::String => rgb(0x15803d),
-            HighlightTokenKind::Number => rgb(0xb45309),
-            HighlightTokenKind::Type => rgb(0x0e7490),
-            HighlightTokenKind::Function => rgb(0x1d4ed8),
-            HighlightTokenKind::Property => rgb(0xbe185d),
-            HighlightTokenKind::Constant => rgb(0xc2410c),
-            HighlightTokenKind::Attribute => rgb(0xa16207),
-            HighlightTokenKind::Tag => rgb(0xdc2626),
-            HighlightTokenKind::Operator => rgb(0x475569),
-            HighlightTokenKind::Punctuation => rgb(0x475569),
+            HighlightTokenKind::Comment => rgb(0x646f7d),
+            HighlightTokenKind::Keyword => rgb(0x8114a5),
+            HighlightTokenKind::String => rgb(0x287b46),
+            HighlightTokenKind::Number => rgb(0x8a641f),
+            HighlightTokenKind::Type => rgb(0x0f7c78),
+            HighlightTokenKind::Function => rgb(0x086d98),
+            HighlightTokenKind::Property => rgb(0x8e2a63),
+            HighlightTokenKind::Constant => rgb(0xa8561a),
+            HighlightTokenKind::Attribute => rgb(0x8a641f),
+            HighlightTokenKind::Tag => rgb(0x9e563b),
+            HighlightTokenKind::Operator => rgb(0x505c6a),
+            HighlightTokenKind::Punctuation => rgb(0x505c6a),
         }
     }
 }

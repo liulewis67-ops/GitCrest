@@ -1,28 +1,39 @@
-// Changes Workbench: Zero-copy viewport-sliced status file tree (O(1) pure-memory commit selection,
-// group/folder selection, file context menu), CommitWorkbench, 120Hz NativeDiffView / ImageDiffView,
-// interactive line staging, Blame strip, standalone DiffWindow pop-out, and AST StructureOutline.
+// Changes Workbench faithfully restored from v0.1.13 (`CommitPanel.tsx` + `WorkspaceDiffPanel.tsx`):
+// Left Commit panel with TOP Commit|Shelves|Stash tabs (2px bottom accent indicator), compact icon toolbar,
+// borderless change tree with 18x18 soft status chips + filename/directory hierarchy, and CommitWorkbench below;
+// Right Diff stage with 36px header, segmented Unstaged/Staged & Split/Unified switches, grouped Diff Options
+// popover, Focus toggle, Blame strip, 120Hz NativeDiffView / ImageDiffView, and AST StructureOutline.
 
 import { Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { GitCrest, NativeDiffView, type VirtualStatusRow } from "../../api/native";
-import { Badge, Button, ContextMenu, IconButton, type MenuActionItem } from "../../components";
+import {
+  Button,
+  ContextMenu,
+  Icon,
+  IconButton,
+  Popover,
+  type MenuActionItem,
+} from "../../components";
+import { t, uiText } from "../../domain/i18n";
 import {
   activeRepository,
   collapseUnchanged,
   diffLayout,
+  focusMode,
   fullFileDiffMode,
   ignoreWhitespace,
-  inspectorVisible,
   openDialog,
   pushNotice,
+  setDiffLayout,
   sidebarVisible,
   toggleCollapseUnchanged,
-  toggleDiffLayout,
+  toggleFocusMode,
   toggleFullFileDiffMode,
   toggleIgnoreWhitespace,
   type RepoWorkspaceScope,
 } from "../../stores";
-import { gitStatusTextColor, palette } from "../../theme/tokens";
+import { gitStatusChipClasses, gitStatusTextColor, palette } from "../../theme/tokens";
 import { ImageDiffView } from "../diff/ImageDiffView";
 import { StructureOutline } from "../diff/StructureOutline";
 import { ShelfCenter, StashList } from "../shelves/ShelvesStashPanel";
@@ -34,13 +45,22 @@ function joinRepoPath(repoPath: string, relPath: string): string {
   return isWin ? `${root}\\${relPath.replace(/\//g, "\\")}` : `${root}/${relPath}`;
 }
 
+function splitPathParts(relPath: string): { name: string; dir: string } {
+  const slash = relPath.lastIndexOf("/");
+  if (slash < 0) return { name: relPath, dir: "" };
+  return { name: relPath.slice(slash + 1), dir: relPath.slice(0, slash) };
+}
+
 export interface ChangesWorkbenchProps {
   scope: RepoWorkspaceScope;
 }
 
 export function ChangesWorkbench(props: ChangesWorkbenchProps) {
   const contextRow = signal<VirtualStatusRow | null>(null);
-  const railFooterTab = signal<"commit" | "shelves" | "stash">("commit");
+  const moreMenuOpen = signal(false);
+  const diffOptionsOpen = signal(false);
+  const outlineVisible = signal(false);
+  const panelTab = signal<"commit" | "shelves" | "stash">("commit");
 
   function fileMenuItems(row: VirtualStatusRow): MenuActionItem[] {
     const repo = activeRepository();
@@ -49,19 +69,22 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
     return [
       {
         id: "open-diff",
-        label: "Open Diff",
+        label: t("ctx.showDiff"),
+        icon: "changes",
         onSelect: () => void props.scope.openFileDiff(row.path, scopeName),
       },
       {
         id: "open-diff-window",
-        label: "Open in Standalone Diff Window ↗",
+        label: t("ctx.openDiffWindow"),
+        icon: "external",
         onSelect: () => {
           GitCrest.openDiffWindow(props.scope.repoId, row.path, scopeName, "", "", "");
         },
       },
       {
         id: "stage-toggle",
-        label: row.staged && !row.unstaged ? "Unstage File" : "Stage File",
+        label: row.staged && !row.unstaged ? t("ctx.unstage") : t("ctx.stage"),
+        icon: row.staged && !row.unstaged ? "minus" : "plus",
         separatorBefore: true,
         onSelect: () => {
           if (row.staged && !row.unstaged) {
@@ -73,20 +96,23 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
       },
       {
         id: "shelve",
-        label: "Shelve File Changes...",
+        label: t("ctx.shelve"),
+        icon: "shelve",
         disabled: row.untracked && !row.staged && !row.unstaged,
         onSelect: () =>
           openDialog({ kind: "quickShelve", repoId: props.scope.repoId, paths: [row.path] }),
       },
       {
         id: "ignore",
-        label: "Add to Ignore Rules (.gitignore)...",
+        label: t("ctx.ignoreFile"),
+        icon: "minus",
         onSelect: () =>
           openDialog({ kind: "ignoreRule", repoId: props.scope.repoId, path: row.path }),
       },
       {
         id: "discard",
-        label: row.untracked ? "Delete Untracked File..." : "Discard Changes...",
+        label: row.untracked ? "Delete untracked file…" : t("ctx.rollback"),
+        icon: "undo",
         danger: true,
         separatorBefore: true,
         onSelect: () =>
@@ -94,16 +120,18 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
       },
       {
         id: "copy-rel",
-        label: "Copy Relative Path",
+        label: t("ctx.copyRelativePath"),
+        icon: "copy",
         separatorBefore: true,
         onSelect: () => {
           GitCrest.copyToClipboard(row.path);
-          pushNotice("info", "Copied path", row.path);
+          pushNotice("info", "Copied relative path", row.path);
         },
       },
       {
         id: "copy-full",
-        label: "Copy Full Path",
+        label: t("ctx.copyPath"),
+        icon: "copy",
         onSelect: () => {
           GitCrest.copyToClipboard(fullPath);
           pushNotice("info", "Copied full path", fullPath);
@@ -111,7 +139,8 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
       },
       {
         id: "reveal",
-        label: "Reveal in File Explorer",
+        label: t("ctx.revealExplorer"),
+        icon: "folder",
         onSelect: () => {
           GitCrest.revealInFolder(fullPath);
         },
@@ -121,502 +150,810 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
 
   return (
     <View class="flex-1 flex-row min-h-0 min-w-0">
-      {/* Left Rail: Zero-Copy Virtual Status Tree + CommitWorkbench */}
+      {/* Left Commit Panel (`w-[300px]`, v0.1.13 `.commitPanel`) */}
       {() =>
         sidebarVisible() ? (
           <View
-            class={`w-80 border-r ${palette().border} ${palette().surface} flex-col min-h-0`
-            }
+            class={`w-[300px] border-r ${palette().border} ${palette().surface} flex-col min-h-0`}
           >
-            {/* Filter & View Controls */}
+            {/* Top Tool-Window Tabs: Commit | Shelves | Stash (v0.1.13 `.commitPanelTabs`) */}
             <View
-              class={`flex-row items-center justify-between px-2.5 py-2 border-b ${palette().border} gap-1`
-              }
+              class={`h-[38px] flex-row items-stretch gap-1 px-2 border-b ${palette().border}`}
             >
-              <Input
-                class={`flex-1 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
-                }
-                placeholder="Filter changed files..."
-                value={props.scope.statusSummary().filterQuery}
-                onChange={({ value }: { value: string }) => props.scope.setFilter(value)}
-              />
-              <Button
-                label={() => (props.scope.statusSummary().treeMode ? "Tree" : "Flat")}
-                size="xs"
-                onPress={() =>
-                  props.scope.setFilter(
-                    props.scope.statusSummary().filterQuery,
-                    !props.scope.statusSummary().treeMode,
-                  )
-                }
-              />
-              <IconButton icon="↻" onPress={() => void props.scope.refreshStatus(true)} />
-              <IconButton icon="↩" onPress={() => void props.scope.undoRecent()} />
-            </View>
-
-            {/* Selection & Bulk Staging Bar */}
-            <View
-              class={`flex-row items-center justify-between px-2.5 py-1 border-b ${palette().border} ${palette().surfaceSoft}`
-              }
-            >
-              <Text class={`text-[11px] ${palette().textMuted}`}>
-                {() =>
-                  `${props.scope.statusSummary().selectedCount}/${props.scope.statusSummary().totalFiles} sel`
-                }
-              </Text>
-              <View class="flex-row items-center gap-1">
-                <Button
-                  label="All"
-                  size="xs"
-                  variant="ghost"
-                  onPress={() => props.scope.selectAllForCommit(true)}
-                />
-                <Button
-                  label="None"
-                  size="xs"
-                  variant="ghost"
-                  onPress={() => props.scope.selectAllForCommit(false)}
-                />
-                <Button
-                  label="Stage"
-                  size="xs"
-                  variant="ghost"
-                  onPress={() => void props.scope.stageAll()}
-                />
-                <Button
-                  label="Shelve"
-                  size="xs"
-                  variant="ghost"
-                  onPress={() =>
-                    openDialog({ kind: "quickShelve", repoId: props.scope.repoId, paths: [] })
-                  }
-                />
-              </View>
-            </View>
-
-            {/* File Context Menu Overlay (if open) */}
-            {() => {
-              const target = contextRow();
-              if (!target) return null;
-              return (
-                <View class="relative z-40">
-                  <View
-                    class={`px-2.5 py-1 border-b ${palette().border} ${palette().accentSoftBg} flex-row items-center justify-between`
-                    }
+              {(
+                [
+                  { id: "commit", labelKey: "cp.commitTab" },
+                  { id: "shelves", labelKey: "nav.shelves" },
+                  { id: "stash", labelKey: "stash.title" },
+                ] as const
+              ).map((tab) => (
+                <View
+                  onPress={() => panelTab.set(tab.id)}
+                  class="relative flex-row items-center px-2.5 cursor-pointer"
+                >
+                  <Text
+                    class={`text-[12px] font-semibold ${
+                      panelTab() === tab.id ? palette().text : palette().textMuted
+                    }`}
                   >
-                    <Text class={`text-[11px] font-medium ${palette().accentText}`}>
-                      Actions: {target.label}
-                    </Text>
-                    <Button
-                      label="✕"
-                      size="xs"
-                      variant="ghost"
-                      onPress={() => contextRow.set(null)}
+                    {() => t(tab.labelKey)}
+                  </Text>
+                  {panelTab() === tab.id ? (
+                    <View
+                      class={`absolute left-2 right-2 bottom-0 h-[2px] rounded-t-[2px] ${palette().accentBg}`}
                     />
-                  </View>
-                  <ContextMenu
-                    open={() => Boolean(contextRow())}
-                    items={() => fileMenuItems(target)}
-                    onClose={() => contextRow.set(null)}
-                  />
+                  ) : null}
                 </View>
-              );
-            }}
+              ))}
+            </View>
 
-            {/* Viewport-Sliced Status Rows */}
-            <Scroll class="flex-1 min-h-0">
-              {() => {
-                const rows = props.scope.visibleStatusRows();
-                if (rows.length === 0) {
-                  return (
-                    <View class="p-6 items-center flex-col gap-1">
-                      <Text class={`text-xs font-medium ${palette().textSecondary}`}>
-                        Working tree clean
-                      </Text>
-                      <Text class={`text-[11px] ${palette().textMuted}`}>
-                        No uncommitted changes match the current filter.
-                      </Text>
-                    </View>
-                  );
-                }
-                return rows.map((row) => {
-                  const indentPx = Math.min(row.depth, 6) * 12 + 8;
+            {/* Tab Panel Body */}
+            {() => {
+              const tab = panelTab();
+              if (tab === "shelves") {
+                return <ShelfCenter scope={props.scope} />;
+              }
+              if (tab === "stash") {
+                return <StashList scope={props.scope} />;
+              }
 
-                  if (row.kind === "group") {
-                    const groupLabel =
-                      row.group === "conflicted"
-                        ? "Conflicts"
-                        : row.group === "staged"
-                          ? "Staged Changes"
-                          : row.group === "unstaged"
-                            ? "Unstaged Changes"
-                            : "Untracked Files";
-                    return (
-                      <View
-                        class={`flex-row items-center justify-between px-2.5 py-1.5 border-b ${palette().border} ${palette().surfaceSoft}`
+              return (
+                <View class="flex-1 flex-col min-h-0">
+                  {/* Compact Commit Panel Icon Toolbar (v0.1.13 `.commitPanelToolbar`) */}
+                  <View
+                    class={`relative z-20 flex-row items-center justify-between px-2 py-1 border-b ${palette().border} ${palette().surfaceSoft} gap-1`}
+                  >
+                    <View class="flex-row items-center gap-0.5">
+                      <IconButton
+                        svgIcon="refresh"
+                        iconSize={14}
+                        size="xs"
+                        onPress={() => void props.scope.refreshStatus(true)}
+                      />
+                      <IconButton
+                        svgIcon="shelve"
+                        iconSize={14}
+                        size="xs"
+                        onPress={() =>
+                          openDialog({ kind: "quickShelve", repoId: props.scope.repoId, paths: [] })
                         }
-                      >
+                      />
+                      <View class={`h-3.5 mx-1 border-l ${palette().border}`} />
+                      <IconButton
+                        svgIcon="undo"
+                        iconSize={14}
+                        size="xs"
+                        onPress={() => void props.scope.undoRecent()}
+                      />
+                      <Button
+                        label={() =>
+                          props.scope.statusSummary().treeMode
+                            ? uiText("树形", "Tree")
+                            : uiText("列表", "Flat")
+                        }
+                        size="xs"
+                        variant="ghost"
+                        onPress={() =>
+                          props.scope.setFilter(
+                            props.scope.statusSummary().filterQuery,
+                            !props.scope.statusSummary().treeMode,
+                          )
+                        }
+                      />
+                    </View>
+
+                    <View class="relative flex-row items-center gap-1">
+                      <Text class={`text-[12px] ${palette().textMuted}`}>
+                        {() =>
+                          `${props.scope.statusSummary().selectedCount}/${props.scope.statusSummary().totalFiles}`
+                        }
+                      </Text>
+                      <IconButton
+                        svgIcon="more"
+                        iconSize={14}
+                        size="xs"
+                        active={() => moreMenuOpen()}
+                        onPress={() => moreMenuOpen.set(!moreMenuOpen())}
+                      />
+                      <ContextMenu
+                        open={() => moreMenuOpen()}
+                        onClose={() => moreMenuOpen.set(false)}
+                        widthClass="w-52"
+                        items={() => [
+                          {
+                            id: "select-all",
+                            label: "Select all for commit",
+                            icon: "check",
+                            onSelect: () => props.scope.selectAllForCommit(true),
+                          },
+                          {
+                            id: "select-none",
+                            label: "Unselect all",
+                            icon: "minus",
+                            onSelect: () => props.scope.selectAllForCommit(false),
+                          },
+                          {
+                            id: "stage-all",
+                            label: t("nav.stageAll"),
+                            icon: "plus",
+                            separatorBefore: true,
+                            onSelect: () => void props.scope.stageAll(),
+                          },
+                          {
+                            id: "unstage-all",
+                            label: t("nav.unstageAll"),
+                            icon: "minus",
+                            onSelect: () => void props.scope.unstageAll(),
+                          },
+                          {
+                            id: "create-stash",
+                            label: t("stash.create"),
+                            icon: "shelve",
+                            separatorBefore: true,
+                            onSelect: () =>
+                              openDialog({ kind: "createStash", repoId: props.scope.repoId }),
+                          },
+                        ]}
+                      />
+                    </View>
+                  </View>
+
+                  {/* Filter Input Row */}
+                  <View class="px-2.5 pt-2 pb-1.5">
+                    <View class="flex-row items-center gap-1.5">
+                      <Input
+                        class={`flex-1 h-[28px] px-2 ${palette().inputClass}`}
+                        placeholder={uiText("筛选变更文件…", "Filter changed files…")}
+                        value={props.scope.statusSummary().filterQuery}
+                        onChange={({ value }: { value: string }) => props.scope.setFilter(value)}
+                      />
+                    </View>
+                  </View>
+
+                  {/* File Context Menu Overlay */}
+                  {() => {
+                    const target = contextRow();
+                    if (!target) return null;
+                    return (
+                      <View class="relative z-40">
                         <View
-                          onPress={() => props.scope.toggleRowExpanded(row.rowId)}
-                          class="flex-row items-center gap-1.5 flex-1"
+                          class={`px-2.5 py-1 border-y ${palette().border} ${palette().accentSoftBg} flex-row items-center justify-between`}
                         >
-                          <Text class={`text-[11px] font-semibold ${palette().textSecondary}`}>
-                            {`${row.expanded ? "▾" : "▸"} ${groupLabel}`}
+                          <Text class={`text-[12px] font-medium truncate ${palette().accentStrongText}`}>
+                            {target.label}
                           </Text>
-                          <Badge
-                            label={String(row.fileCount)}
-                            tone={row.group === "conflicted" ? "danger" : "default"}
+                          <IconButton
+                            svgIcon="close"
+                            iconSize={12}
+                            size="xs"
+                            onPress={() => contextRow.set(null)}
                           />
                         </View>
-                        {row.group !== "conflicted" ? (
-                          <View class="flex-row items-center gap-1">
-                            <Button
-                              label="✓"
-                              size="xs"
-                              variant="ghost"
-                              onPress={() => props.scope.toggleGroupSelection(row.group, "", true)}
-                            />
-                            <Button
-                              label="○"
-                              size="xs"
-                              variant="ghost"
-                              onPress={() => props.scope.toggleGroupSelection(row.group, "", false)}
-                            />
-                          </View>
-                        ) : null}
+                        <ContextMenu
+                          open={() => Boolean(contextRow())}
+                          items={() => fileMenuItems(target)}
+                          onClose={() => contextRow.set(null)}
+                        />
                       </View>
                     );
-                  }
+                  }}
 
-                  if (row.kind === "dir") {
+                  {/* Borderless Change Tree (v0.1.13 `.changeTree`) */}
+                  <Scroll class="flex-1 min-h-0 px-1.5 pb-2">
+                    {() => {
+                      const rows = props.scope.visibleStatusRows();
+                      if (rows.length === 0) {
+                        return (
+                          <View class="px-3 py-6 flex-col gap-1">
+                            <Text class={`text-[12px] ${palette().textMuted}`}>
+                              {() => t("cp.noChanges")}
+                            </Text>
+                          </View>
+                        );
+                      }
+                      return rows.map((row) => {
+                        const indentPx = Math.min(row.depth, 6) * 12 + 6;
+
+                        if (row.kind === "group") {
+                          const isConflict = row.group === "conflicted";
+                          const groupLabel =
+                            row.group === "conflicted"
+                              ? t("cp.conflicts")
+                              : row.group === "staged"
+                                ? t("grp.staged")
+                                : row.group === "unstaged"
+                                  ? t("cp.changes")
+                                  : t("cp.unversioned");
+                          return (
+                            <View class="flex-row items-center justify-between min-h-[30px] px-1.5 mt-1 rounded-[5px]">
+                              <View
+                                onPress={() => props.scope.toggleRowExpanded(row.rowId)}
+                                class="flex-row items-center gap-1.5 flex-1 min-w-0 cursor-pointer"
+                              >
+                                <Icon
+                                  name={row.expanded ? "chevronDown" : "chevronRight"}
+                                  size={12}
+                                  tone="muted"
+                                />
+                                <Text
+                                  class={`text-[13px] font-semibold truncate ${
+                                    isConflict ? palette().conflictedText : palette().text
+                                  }`}
+                                >
+                                  {groupLabel}
+                                </Text>
+                                <View
+                                  class={`px-1.5 py-0.5 rounded-full ml-auto ${
+                                    isConflict
+                                      ? palette().conflictedBg
+                                      : row.group === "untracked"
+                                        ? palette().mutedChipBg
+                                        : palette().accentSoftBg
+                                  }`}
+                                >
+                                  <Text
+                                    class={`text-[12px] leading-none font-semibold ${
+                                      isConflict
+                                        ? palette().conflictedText
+                                        : row.group === "untracked"
+                                          ? palette().textSecondary
+                                          : palette().accentStrongText
+                                    }`}
+                                  >
+                                    {String(row.fileCount)}
+                                  </Text>
+                                </View>
+                              </View>
+                              {!isConflict ? (
+                                <View class="flex-row items-center gap-0.5 ml-1">
+                                  <IconButton
+                                    svgIcon="check"
+                                    iconSize={12}
+                                    size="xs"
+                                    onPress={() =>
+                                      props.scope.toggleGroupSelection(row.group, "", true)
+                                    }
+                                  />
+                                  <IconButton
+                                    svgIcon="minus"
+                                    iconSize={12}
+                                    size="xs"
+                                    onPress={() =>
+                                      props.scope.toggleGroupSelection(row.group, "", false)
+                                    }
+                                  />
+                                </View>
+                              ) : null}
+                            </View>
+                          );
+                        }
+
+                        if (row.kind === "dir") {
+                          return (
+                            <View
+                              style={{ paddingLeft: indentPx }}
+                              class={`flex-row items-center justify-between pr-1.5 min-h-[26px] rounded-[5px] ${palette().hoverSoft}`}
+                            >
+                              <View
+                                onPress={() => props.scope.toggleRowExpanded(row.rowId)}
+                                class="flex-row items-center gap-1.5 flex-1 min-w-0 cursor-pointer"
+                              >
+                                <Icon
+                                  name={row.expanded ? "chevronDown" : "chevronRight"}
+                                  size={11}
+                                  tone="muted"
+                                />
+                                <Text class={`text-[12px] truncate ${palette().textSecondary}`}>
+                                  {row.label}
+                                </Text>
+                                <Text class={`text-[12px] ${palette().textMuted}`}>
+                                  {String(row.fileCount)}
+                                </Text>
+                              </View>
+                              {row.group !== "conflicted" ? (
+                                <IconButton
+                                  svgIcon="check"
+                                  iconSize={11}
+                                  size="xs"
+                                  onPress={() =>
+                                    props.scope.toggleGroupSelection(row.group, row.path, true)
+                                  }
+                                />
+                              ) : null}
+                            </View>
+                          );
+                        }
+
+                        const isSelectedFile = () => props.scope.selectedFilePath() === row.path;
+                        const openScope = row.staged && !row.unstaged ? "index" : "workingTree";
+                        const parts = splitPathParts(row.path);
+                        const showDir = !props.scope.statusSummary().treeMode && parts.dir;
+
+                        return (
+                          <View
+                            style={{ paddingLeft: indentPx }}
+                            onPress={() => void props.scope.openFileDiff(row.path, openScope)}
+                            onContextMenu={() => contextRow.set(row)}
+                            class={`flex-row items-center gap-2 pr-1.5 min-h-[28px] rounded-[5px] cursor-pointer ${
+                              isSelectedFile()
+                                ? palette().accentSoftBg
+                                : palette().hoverAccentSoft
+                            }`}
+                          >
+                            {/* 14x14 Commit Selection Checkbox */}
+                            {!row.conflicted ? (
+                              <View
+                                onPress={() => props.scope.toggleCommitSelection(row.path)}
+                                class={`w-[14px] h-[14px] rounded-[3px] border items-center justify-center ${
+                                  row.selectedForCommit
+                                    ? `${palette().accentBg} ${palette().accentBorder}`
+                                    : `${palette().borderStrong} ${palette().canvas}`
+                                }`}
+                              >
+                                {row.selectedForCommit ? (
+                                  <Icon name="check" size={10} tone="onAccent" />
+                                ) : null}
+                              </View>
+                            ) : (
+                              <View class="w-[14px] h-[14px]" />
+                            )}
+
+                            {/* 18x18 Soft Status Letter Chip */}
+                            <View
+                              class={`w-[18px] h-[18px] rounded-[4px] items-center justify-center ${gitStatusChipClasses(row.statusCode)}`}
+                            >
+                              <Text
+                                class={`text-[12px] leading-none font-bold ${gitStatusTextColor(row.statusCode)}`}
+                              >
+                                {row.statusCode}
+                              </Text>
+                            </View>
+
+                            {/* Filename + optional muted directory */}
+                            <View class="flex-row items-baseline gap-1.5 flex-1 min-w-0">
+                              <Text
+                                class={`text-[13px] truncate ${
+                                  isSelectedFile() ? "font-semibold" : "font-normal"
+                                } ${
+                                  row.statusCode === "D"
+                                    ? `line-through ${palette().dangerText}`
+                                    : isSelectedFile()
+                                      ? palette().text
+                                      : palette().textSecondary
+                                }`}
+                              >
+                                {row.label}
+                              </Text>
+                              {showDir ? (
+                                <Text class={`text-[12px] truncate ${palette().textMuted}`}>
+                                  {parts.dir}
+                                </Text>
+                              ) : null}
+                            </View>
+
+                            {row.staged && row.unstaged ? (
+                              <View class={`px-1.5 py-0.5 rounded-full ${palette().surfaceSoft}`}>
+                                <Text class={`text-[12px] leading-none ${palette().textMuted}`}>
+                                  part
+                                </Text>
+                              </View>
+                            ) : row.staged ? (
+                              <View class={`px-1.5 py-0.5 rounded-full ${palette().surfaceSoft}`}>
+                                <Text class={`text-[12px] leading-none ${palette().textMuted}`}>
+                                  {() => t("cp.stagedTag")}
+                                </Text>
+                              </View>
+                            ) : null}
+
+                            <View
+                              onPress={() => contextRow.set(row)}
+                              class={`w-[20px] h-[20px] items-center justify-center rounded-[4px] ${palette().hoverSurface}`}
+                            >
+                              <Icon name="more" size={12} tone="muted" />
+                            </View>
+                          </View>
+                        );
+                      });
+                    }}
+                  </Scroll>
+
+                  {/* Zero-Copy Viewport Pager for massive >100-row repos */}
+                  {() => {
+                    const total = props.scope.statusSummary().visibleRows;
+                    if (total <= 100) return null;
+                    const off = props.scope.viewportOffset();
+                    const end = Math.min(total, off + 100);
                     return (
                       <View
-                        style={{ paddingLeft: indentPx }}
-                        class={`flex-row items-center justify-between pr-2.5 py-1 border-b ${palette().border}`
-                        }
+                        class={`flex-row items-center justify-between px-2.5 py-1 border-t ${palette().border} ${palette().surfaceSoft}`}
                       >
-                        <View
-                          onPress={() => props.scope.toggleRowExpanded(row.rowId)}
-                          class="flex-row items-center gap-1 flex-1 min-w-0"
-                        >
-                          <Text class={`text-[11px] ${palette().textSecondary}`}>
-                            {`${row.expanded ? "▾" : "▸"} ${row.label}`}
-                          </Text>
-                          <Text class={`text-[10px] ${palette().textMuted}`}>
-                            ({row.fileCount})
-                          </Text>
-                        </View>
-                        {row.group !== "conflicted" ? (
+                        <Text class={`text-[12px] font-mono ${palette().textMuted}`}>
+                          {`${off + 1}–${end} / ${total}`}
+                        </Text>
+                        <View class="flex-row items-center gap-1">
                           <Button
-                            label="✓"
+                            label="Prev"
                             size="xs"
                             variant="ghost"
-                            onPress={() =>
-                              props.scope.toggleGroupSelection(row.group, row.path, true)
-                            }
+                            disabled={() => off === 0}
+                            onPress={() => props.scope.setViewportOffset(off - 100)}
                           />
-                        ) : null}
+                          <Button
+                            label="Next"
+                            size="xs"
+                            variant="ghost"
+                            disabled={() => end >= total}
+                            onPress={() => props.scope.setViewportOffset(off + 100)}
+                          />
+                        </View>
                       </View>
                     );
-                  }
+                  }}
 
-                  const isSelectedFile = () => props.scope.selectedFilePath() === row.path;
-                  const openScope = row.staged && !row.unstaged ? "index" : "workingTree";
-                  return (
-                    <View
-                      style={{ paddingLeft: indentPx }}
-                      onPress={() => void props.scope.openFileDiff(row.path, openScope)}
-                      onContextMenu={() => contextRow.set(row)}
-                      class={`flex-row items-center gap-1.5 pr-2 py-1 border-b cursor-pointer ${palette().border} ${
-                          isSelectedFile() ? palette().accentSoftBg : ""
-                        }`
-                      }
-                    >
-                      {!row.conflicted ? (
-                        <View
-                          onPress={() => props.scope.toggleCommitSelection(row.path)}
-                          class={`w-4 h-4 rounded border items-center justify-center ${
-                              row.selectedForCommit
-                                ? `${palette().accentBg} border-[#6db6d8]`
-                                : palette().borderStrong
-                            }`
-                          }
-                        >
-                          <Text class="text-[10px] font-bold text-[#10232c]">
-                            {row.selectedForCommit ? "✓" : ""}
-                          </Text>
-                        </View>
-                      ) : (
-                        <View class="w-4 h-4" />
-                      )}
-
-                      <Text
-                        class={`text-[11px] font-mono font-semibold w-4 ${gitStatusTextColor(row.statusCode)}`
-                        }
-                      >
-                        {row.statusCode}
-                      </Text>
-
-                      <View
-                        onPress={() => void props.scope.openFileDiff(row.path, openScope)}
-                        class="flex-1 min-w-0"
-                      >
-                        <Text class={`text-xs ${palette().text}`}>{row.label}</Text>
-                      </View>
-
-                      <View
-                        onPress={() => contextRow.set(row)}
-                        class="px-1 py-0.5 rounded"
-                      >
-                        <Text class={`text-[11px] ${palette().textMuted}`}>⋯</Text>
-                      </View>
-                    </View>
-                  );
-                });
-              }}
-            </Scroll>
-
-            {/* Zero-Copy Viewport Pager for massive >100-row repos */}
-            {() => {
-              const total = props.scope.statusSummary().visibleRows;
-              if (total <= 100) return null;
-              const off = props.scope.viewportOffset();
-              const end = Math.min(total, off + 100);
-              return (
-                <View
-                  class={`flex-row items-center justify-between px-2.5 py-1 border-t ${palette().border} ${palette().surfaceSoft}`
-                  }
-                >
-                  <Text class={`text-[10px] font-mono ${palette().textMuted}`}>
-                    Rows {off + 1}–{end} / {total}
-                  </Text>
-                  <View class="flex-row items-center gap-1">
-                    <Button
-                      label="Prev"
-                      size="xs"
-                      disabled={() => off === 0}
-                      onPress={() => props.scope.setViewportOffset(off - 100)}
-                    />
-                    <Button
-                      label="Next"
-                      size="xs"
-                      disabled={() => end >= total}
-                      onPress={() => props.scope.setViewportOffset(off + 100)}
-                    />
-                  </View>
+                  {/* Commit Composer anchored inside left panel */}
+                  <CommitWorkbench scope={props.scope} />
                 </View>
               );
-            }}
-
-            {/* Tabbed Left-Rail Footer: Commit | Shelves | Stash */}
-            <View
-              class={`flex-row items-center gap-1 px-2 py-1 border-t ${palette().border} ${palette().surfaceSoft}`
-              }
-            >
-              <Button
-                label="Commit"
-                size="xs"
-                active={() => railFooterTab() === "commit"}
-                onPress={() => railFooterTab.set("commit")}
-              />
-              <Button
-                label="Shelves"
-                size="xs"
-                active={() => railFooterTab() === "shelves"}
-                onPress={() => railFooterTab.set("shelves")}
-              />
-              <Button
-                label="Stash"
-                size="xs"
-                active={() => railFooterTab() === "stash"}
-                onPress={() => railFooterTab.set("stash")}
-              />
-            </View>
-            {() => {
-              const tab = railFooterTab();
-              if (tab === "shelves") return <ShelfCenter scope={props.scope} />;
-              if (tab === "stash") return <StashList scope={props.scope} />;
-              return <CommitWorkbench scope={props.scope} />;
             }}
           </View>
         ) : null
       }
 
-      {/* Center Diff Stage */}
-      <View class="flex-1 flex-col min-w-0 min-h-0">
-        {/* Diff Toolbar */}
-        <View
-          class={`flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surfaceSoft} gap-2`
-          }
-        >
-          <View class="flex-row items-center gap-2 flex-1 min-w-0">
-            <Text class={`text-xs font-mono font-medium ${palette().text}`}>
-              {() => props.scope.selectedFilePath() || "Select a file to inspect diff"}
-            </Text>
-            {() => {
-              const st = props.scope.diffStats();
-              if (!props.scope.selectedFilePath() || props.scope.imageDiff()) return null;
-              return (
-                <View class="flex-row items-center gap-1">
-                  <Text class={`text-[11px] font-mono ${palette().successText}`}>
-                    +{st.added}
-                  </Text>
-                  <Text class={`text-[11px] font-mono ${palette().dangerText}`}>
-                    -{st.removed}
-                  </Text>
-                  <Badge label={`${st.rows} rows · ${st.buildMs.toFixed(1)}ms`} />
-                </View>
-              );
-            }}
-          </View>
-
-          <View class="flex-row items-center gap-1">
-            {() =>
-              props.scope.selectedDiffLineCount() > 0 ? (
-                <Button
-                  label={() =>
-                    props.scope.diffScope() === "index"
-                      ? `Unstage ${props.scope.selectedDiffLineCount()} Line(s)`
-                      : `Stage ${props.scope.selectedDiffLineCount()} Line(s)`
-                  }
-                  variant="primary"
-                  size="xs"
-                  onPress={() =>
-                    void props.scope.stageSelectedLines(props.scope.diffScope() === "index")
-                  }
-                />
-              ) : null
-            }
-
-            <Button
-              label="Worktree"
-              size="xs"
-              active={() => props.scope.diffScope() === "workingTree"}
-              onPress={() => {
-                const p = props.scope.selectedFilePath();
-                if (p) void props.scope.openFileDiff(p, "workingTree");
-              }}
-            />
-            <Button
-              label="Staged"
-              size="xs"
-              active={() => props.scope.diffScope() === "index"}
-              onPress={() => {
-                const p = props.scope.selectedFilePath();
-                if (p) void props.scope.openFileDiff(p, "index");
-              }}
-            />
-            <Button
-              label={() => (diffLayout() === "split" ? "Split" : "Unified")}
-              size="xs"
-              onPress={toggleDiffLayout}
-            />
-            <Button
-              label={() => (fullFileDiffMode() ? "Full" : "Hunks")}
-              size="xs"
-              active={() => fullFileDiffMode()}
-              onPress={() => {
-                toggleFullFileDiffMode();
-                const p = props.scope.selectedFilePath();
-                if (p) void props.scope.openFileDiff(p);
-              }}
-            />
-            <Button
-              label="WS"
-              size="xs"
-              active={() => ignoreWhitespace()}
-              onPress={toggleIgnoreWhitespace}
-            />
-            <Button
-              label="Fold"
-              size="xs"
-              active={() => collapseUnchanged()}
-              onPress={toggleCollapseUnchanged}
-            />
-            <Button
-              label="Blame"
-              size="xs"
-              active={() => props.scope.blameEnabled()}
-              onPress={() => void props.scope.toggleBlame()}
-            />
-            <Button
-              label="Diff Window ↗"
-              size="xs"
-              variant="secondary"
-              disabled={() => !props.scope.selectedFilePath()}
-              onPress={() => {
-                const p = props.scope.selectedFilePath();
-                if (p) {
-                  GitCrest.openDiffWindow(
-                    props.scope.repoId,
-                    p,
-                    props.scope.diffScope(),
-                    "",
-                    "",
-                    "",
-                  );
-                }
-              }}
-            />
-          </View>
-        </View>
-
-        {/* Optional Blame Summary Strip */}
+      {/* Main Diff Panel (`flex-1`, v0.1.13 `.diffPanel`) */}
+      <View class={`flex-1 flex-col min-w-0 min-h-0 ${palette().canvas}`}>
         {() => {
-          if (!props.scope.blameEnabled()) return null;
-          const lines = props.scope.blameLines();
-          const latest = lines[0];
+          const selPath = props.scope.selectedFilePath();
+          if (!selPath) {
+            const clean = props.scope.statusSummary().totalFiles === 0;
+            return (
+              <View class="flex-1 items-center justify-center p-8 flex-col gap-2">
+                <View
+                  class={`w-[38px] h-[38px] rounded-full items-center justify-center mb-1 ${
+                    clean ? palette().successBg : palette().accentSoftBg
+                  }`}
+                >
+                  <Icon
+                    name={clean ? "circleCheck" : "changes"}
+                    size={18}
+                    tone={clean ? "success" : "accentStrong"}
+                  />
+                </View>
+                <Text class={`text-[14px] font-semibold ${palette().text}`}>
+                  {clean
+                    ? t("cp.noChanges")
+                    : uiText("选择一个文件以查看差异", "Select a file to review")}
+                </Text>
+                <Text class={`text-[13px] ${palette().textMuted}`}>
+                  {clean
+                    ? uiText(
+                        "工作区当前没有未提交的变更。",
+                        "Your working tree has no uncommitted changes.",
+                      )
+                    : uiText(
+                        "在左侧提交面板中选择任意变更文件查看差异。",
+                        "Choose any changed file in the Commit panel to inspect its diff.",
+                      )}
+                </Text>
+              </View>
+            );
+          }
+
+          const parts = splitPathParts(selPath);
+          const st = props.scope.diffStats();
+
           return (
-            <View
-              class={`px-3 py-1 border-b ${palette().border} ${palette().surface} flex-row items-center justify-between`
-              }
-            >
-              <Text class={`text-[11px] font-mono ${palette().textSecondary}`}>
-                {latest
-                  ? `Blame (${lines.length} lines): L${latest.lineNumber} ${latest.shortOid} · ${latest.authorName} — ${latest.summary}`
-                  : "Blame enabled (no committed blame history for this file yet)"}
-              </Text>
-              <Button
-                label="Hide"
-                size="xs"
-                variant="ghost"
-                onPress={() => void props.scope.toggleBlame()}
-              />
+            <View class="flex-1 flex-col min-w-0 min-h-0">
+              {/* 36px Diff Panel Header (v0.1.13 `.diffPanelHeader`) */}
+              <View
+                class={`relative z-20 h-[36px] flex-row items-center justify-between pl-3 pr-2 border-b ${palette().border} ${palette().surface} gap-2`}
+              >
+                {/* File Identity + Scope Switch + +/- Stats */}
+                <View class="flex-row items-center gap-2 flex-1 min-w-0">
+                  <View class="flex-row items-baseline gap-2 min-w-0">
+                    <Text class={`text-[13px] font-mono font-semibold truncate ${palette().text}`}>
+                      {parts.name}
+                    </Text>
+                    {parts.dir ? (
+                      <Text class={`text-[12px] font-mono truncate ${palette().textMuted}`}>
+                        {parts.dir}
+                      </Text>
+                    ) : null}
+                  </View>
+
+                  {/* Segmented Unstaged | Staged Scope Switch */}
+                  <View
+                    class={`flex-row items-stretch rounded-[5px] border overflow-hidden ${palette().border}`}
+                  >
+                    <View
+                      onPress={() => void props.scope.openFileDiff(selPath, "workingTree")}
+                      class={`px-2 py-0.5 cursor-pointer ${
+                        props.scope.diffScope() === "workingTree"
+                          ? palette().accentSoftBg
+                          : palette().hoverSoft
+                      }`}
+                    >
+                      <Text
+                        class={`text-[12px] ${
+                          props.scope.diffScope() === "workingTree"
+                            ? `font-medium ${palette().accentStrongText}`
+                            : palette().textMuted
+                        }`}
+                      >
+                        {() => t("grp.unstaged")}
+                      </Text>
+                    </View>
+                    <View
+                      onPress={() => void props.scope.openFileDiff(selPath, "index")}
+                      class={`px-2 py-0.5 border-l cursor-pointer ${palette().border} ${
+                        props.scope.diffScope() === "index"
+                          ? palette().accentSoftBg
+                          : palette().hoverSoft
+                      }`}
+                    >
+                      <Text
+                        class={`text-[12px] ${
+                          props.scope.diffScope() === "index"
+                            ? `font-medium ${palette().accentStrongText}`
+                            : palette().textMuted
+                        }`}
+                      >
+                        {() => t("grp.staged")}
+                      </Text>
+                    </View>
+                  </View>
+
+                  {!props.scope.imageDiff() ? (
+                    <View class="flex-row items-center gap-1.5">
+                      <Text class={`text-[12px] font-mono ${palette().successText}`}>
+                        +{st.added}
+                      </Text>
+                      <Text class={`text-[12px] font-mono ${palette().dangerText}`}>
+                        -{st.removed}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+
+                {/* Right Controls: Line Staging + Split/Unified + Grouped Diff Options + Pop-out + Focus */}
+                <View class="flex-row items-center gap-1.5">
+                  {() =>
+                    props.scope.selectedDiffLineCount() > 0 ? (
+                      <Button
+                        label={() =>
+                          props.scope.diffScope() === "index"
+                            ? `Unstage ${props.scope.selectedDiffLineCount()}`
+                            : `Stage ${props.scope.selectedDiffLineCount()}`
+                        }
+                        variant="primary"
+                        size="xs"
+                        onPress={() =>
+                          void props.scope.stageSelectedLines(props.scope.diffScope() === "index")
+                        }
+                      />
+                    ) : null
+                  }
+
+                  {/* Segmented Split | Unified Toggle */}
+                  <View
+                    class={`flex-row items-stretch rounded-[5px] border overflow-hidden ${palette().border}`}
+                  >
+                    <View
+                      onPress={() => setDiffLayout("split")}
+                      class={`px-2 py-0.5 cursor-pointer ${
+                        diffLayout() === "split" ? palette().accentSoftBg : palette().hoverSoft
+                      }`}
+                    >
+                      <Text
+                        class={`text-[12px] ${
+                          diffLayout() === "split"
+                            ? `font-medium ${palette().accentStrongText}`
+                            : palette().textMuted
+                        }`}
+                      >
+                        {() => t("dw.split")}
+                      </Text>
+                    </View>
+                    <View
+                      onPress={() => setDiffLayout("unified")}
+                      class={`px-2 py-0.5 border-l cursor-pointer ${palette().border} ${
+                        diffLayout() === "unified" ? palette().accentSoftBg : palette().hoverSoft
+                      }`}
+                    >
+                      <Text
+                        class={`text-[12px] ${
+                          diffLayout() === "unified"
+                            ? `font-medium ${palette().accentStrongText}`
+                            : palette().textMuted
+                        }`}
+                      >
+                        {() => t("dw.unified")}
+                      </Text>
+                    </View>
+                  </View>
+
+                  {/* Grouped Secondary Diff Options Popover (DESIGN.md: Diff options group secondary settings) */}
+                  <View class="relative">
+                    <Button
+                      label={() => t("select.options")}
+                      icon="sliders"
+                      size="xs"
+                      variant="ghost"
+                      active={() => diffOptionsOpen()}
+                      onPress={() => diffOptionsOpen.set(!diffOptionsOpen())}
+                    />
+                    <Popover
+                      open={() => diffOptionsOpen()}
+                      onClose={() => diffOptionsOpen.set(false)}
+                      widthClass="w-56"
+                    >
+                      <View class="flex-col gap-0.5 p-1">
+                        <View
+                          onPress={() => {
+                            toggleFullFileDiffMode();
+                            void props.scope.openFileDiff(selPath);
+                          }}
+                          class={`flex-row items-center justify-between px-2.5 py-1.5 rounded-[4px] cursor-pointer ${palette().hoverAccentSoft}`}
+                        >
+                          <Text class={`text-[13px] ${palette().text}`}>Full-file view</Text>
+                          <Text
+                            class={`text-[12px] font-medium ${
+                              fullFileDiffMode() ? palette().accentStrongText : palette().textMuted
+                            }`}
+                          >
+                            {fullFileDiffMode() ? "On" : "Off"}
+                          </Text>
+                        </View>
+                        <View
+                          onPress={toggleIgnoreWhitespace}
+                          class={`flex-row items-center justify-between px-2.5 py-1.5 rounded-[4px] cursor-pointer ${palette().hoverAccentSoft}`}
+                        >
+                          <Text class={`text-[13px] ${palette().text}`}>Ignore whitespace</Text>
+                          <Text
+                            class={`text-[12px] font-medium ${
+                              ignoreWhitespace() ? palette().accentStrongText : palette().textMuted
+                            }`}
+                          >
+                            {ignoreWhitespace() ? "On" : "Off"}
+                          </Text>
+                        </View>
+                        <View
+                          onPress={toggleCollapseUnchanged}
+                          class={`flex-row items-center justify-between px-2.5 py-1.5 rounded-[4px] cursor-pointer ${palette().hoverAccentSoft}`}
+                        >
+                          <Text class={`text-[13px] ${palette().text}`}>Collapse unchanged</Text>
+                          <Text
+                            class={`text-[12px] font-medium ${
+                              collapseUnchanged() ? palette().accentStrongText : palette().textMuted
+                            }`}
+                          >
+                            {collapseUnchanged() ? "On" : "Off"}
+                          </Text>
+                        </View>
+                        <View class={`my-1 border-b ${palette().border}`} />
+                        <View
+                          onPress={() => {
+                            diffOptionsOpen.set(false);
+                            void props.scope.toggleBlame();
+                          }}
+                          class={`flex-row items-center justify-between px-2.5 py-1.5 rounded-[4px] cursor-pointer ${palette().hoverAccentSoft}`}
+                        >
+                          <Text class={`text-[13px] ${palette().text}`}>Blame annotations</Text>
+                          <Text
+                            class={`text-[12px] font-medium ${
+                              props.scope.blameEnabled()
+                                ? palette().accentStrongText
+                                : palette().textMuted
+                            }`}
+                          >
+                            {props.scope.blameEnabled() ? "On" : "Off"}
+                          </Text>
+                        </View>
+                        <View
+                          onPress={() => {
+                            outlineVisible.set(!outlineVisible());
+                            diffOptionsOpen.set(false);
+                          }}
+                          class={`flex-row items-center justify-between px-2.5 py-1.5 rounded-[4px] cursor-pointer ${palette().hoverAccentSoft}`}
+                        >
+                          <Text class={`text-[13px] ${palette().text}`}>Code structure</Text>
+                          <Text
+                            class={`text-[12px] font-medium ${
+                              outlineVisible() ? palette().accentStrongText : palette().textMuted
+                            }`}
+                          >
+                            {outlineVisible() ? "On" : "Off"}
+                          </Text>
+                        </View>
+                      </View>
+                    </Popover>
+                  </View>
+
+                  <IconButton
+                    svgIcon="external"
+                    iconSize={14}
+                    size="xs"
+                    onPress={() => {
+                      GitCrest.openDiffWindow(
+                        props.scope.repoId,
+                        selPath,
+                        props.scope.diffScope(),
+                        "",
+                        "",
+                        "",
+                      );
+                    }}
+                  />
+
+                  <Button
+                    label={() => (focusMode() ? t("panel.exitFocus") : t("panel.focus"))}
+                    icon={() => (focusMode() ? "minimize" : "maximize")}
+                    size="xs"
+                    variant="ghost"
+                    active={() => focusMode()}
+                    onPress={toggleFocusMode}
+                  />
+                </View>
+              </View>
+
+              {/* Optional Blame Summary Strip */}
+              {() => {
+                if (!props.scope.blameEnabled()) return null;
+                const lines = props.scope.blameLines();
+                const latest = lines[0];
+                return (
+                  <View
+                    class={`px-3 py-1 border-b ${palette().border} ${palette().surfaceSoft} flex-row items-center justify-between`}
+                  >
+                    <Text class={`text-[12px] font-mono ${palette().textSecondary}`}>
+                      {latest
+                        ? `Blame (${lines.length} lines): L${latest.lineNumber} ${latest.shortOid} · ${latest.authorName} — ${latest.summary}`
+                        : "No committed blame history for this file yet."}
+                    </Text>
+                    <IconButton
+                      svgIcon="close"
+                      iconSize={12}
+                      size="xs"
+                      onPress={() => void props.scope.toggleBlame()}
+                    />
+                  </View>
+                );
+              }}
+
+              {/* Primary Diff Surface */}
+              <View class="flex-1 flex-row min-h-0 min-w-0">
+                {/* Optional Code Structure Rail (in flow on left of diff like v0.1.13 `.structureOutline`) */}
+                {() =>
+                  outlineVisible() && props.scope.diffOutline().length > 0 ? (
+                    <StructureOutline
+                      items={() => props.scope.diffOutline()}
+                      onClose={() => outlineVisible.set(false)}
+                      onSelectLine={(line) => props.scope.jumpToDiffLine(line)}
+                    />
+                  ) : null
+                }
+
+                <View class="flex-1 min-w-0 min-h-0 flex-col">
+                  {() =>
+                    props.scope.imageDiff() ? (
+                      <ImageDiffView diff={() => props.scope.imageDiff()} />
+                    ) : (
+                      <NativeDiffView
+                        class="flex-1 min-h-0"
+                        sessionId={props.scope.diffSessionId()}
+                        layout={diffLayout()}
+                        interactiveStaging={true}
+                        scrollToLine={props.scope.diffScrollLine()}
+                        onSelectLine={(e: { selectedCount: number }) => {
+                          props.scope.selectedDiffLineCount.set(e.selectedCount);
+                        }}
+                      />
+                    )
+                  }
+                </View>
+              </View>
             </View>
           );
         }}
-
-        {/* Primary Diff Surface (ImageDiffView OR 120Hz NativeDiffView) */}
-        <View class="flex-1 flex-row min-h-0 min-w-0">
-          <View class="flex-1 min-w-0 min-h-0 flex-col">
-            {() =>
-              props.scope.imageDiff() ? (
-                <ImageDiffView diff={() => props.scope.imageDiff()} />
-              ) : (
-                <NativeDiffView
-                  class="flex-1 min-h-0"
-                  sessionId={props.scope.diffSessionId()}
-                  layout={diffLayout()}
-                  interactiveStaging={true}
-                  scrollToLine={props.scope.diffScrollLine()}
-                  onSelectLine={(e: { selectedCount: number }) => {
-                    props.scope.selectedDiffLineCount.set(e.selectedCount);
-                  }}
-                />
-              )
-            }
-          </View>
-
-          {/* Right AST Structure Outline */}
-          {() =>
-            inspectorVisible() && props.scope.diffOutline().length > 0 ? (
-              <StructureOutline
-                items={() => props.scope.diffOutline()}
-                onSelectLine={(line) => props.scope.jumpToDiffLine(line)}
-              />
-            ) : null
-          }
-        </View>
       </View>
     </View>
   );

@@ -54,8 +54,8 @@ export function ConflictSuggestionPanel(props: {
           const err = props.error();
           if (err) {
             return (
-              <View class="p-2.5 rounded-md border border-red-500/40 bg-red-500/10">
-                <Text class="text-xs text-red-400">{err}</Text>
+              <View class={`p-2.5 rounded-md border ${palette().dangerBorder} ${palette().dangerBg}`}>
+                <Text class={`text-[12px] ${palette().dangerText}`}>{err}</Text>
               </View>
             );
           }

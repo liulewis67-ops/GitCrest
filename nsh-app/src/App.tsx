@@ -1,23 +1,10 @@
-// GitCrest NSH Desktop Shell (Phase 3 — WelcomePage, AppTitlebar, ChangesWorkbench,
-// HistoryWorkbench, Global Keymap Shortcuts, Folder Drag-and-Drop, and Standalone DiffWindow)
+// GitCrest NSH Desktop Shell faithfully aligned to v0.1.13 UI/UX:
+// 40px AppTitlebar + 44px WorkspaceToolbar + OperationRecovery/Detached Banners
+// + strictly two repository views (Changes & History) + WelcomePage + SettingsPage + Task Center.
 
-import { computed, effect, host, mount, Scroll, signal, Text, View } from "nsh";
-import {
-  fileUriToLocalPath,
-  GitCrest,
-  NativeCommitGraph,
-  NativeConflictView,
-  NativeDiffView,
-  NativeLogConsole,
-} from "./api/native";
-import {
-  Badge,
-  Button,
-  Dialog,
-  MenuButton,
-  ShortcutRecorder,
-  ToastHost,
-} from "./components";
+import { effect, host, mount, Scroll, signal, Text, View } from "nsh";
+import { fileUriToLocalPath, GitCrest, NativeLogConsole } from "./api/native";
+import { Badge, Button, Dialog, Icon, ShortcutRecorder, TitlebarOverlays, ToastHost } from "./components";
 import { t } from "./domain/i18n";
 import { shortcutActions } from "./domain/shortcuts";
 import { ChangesWorkbench } from "./features/changes/ChangesWorkbench";
@@ -30,12 +17,14 @@ import { OperationRecoveryBanner } from "./features/operations/OperationRecovery
 import { SettingsPage } from "./features/settings/SettingsPage";
 import { AppTitlebar } from "./features/titlebar/AppTitlebar";
 import { CommandPalette } from "./features/titlebar/CommandPalette";
+import { QuickGuideAndBranchDialogs } from "./features/titlebar/QuickGuideAndBranchDialogs";
 import {
   promptAndInitializeRepository,
   promptAndOpenLocalRepository,
   registerGlobalShortcuts,
 } from "./features/titlebar/useGlobalShortcuts";
 import { WelcomePage } from "./features/welcome/WelcomePage";
+import { WorkspaceToolbar } from "./features/workspace/WorkspaceToolbar";
 import {
   activateRepoTab,
   activeDialog,
@@ -44,29 +33,23 @@ import {
   activeRepository,
   closeDialog,
   desktopState,
-  diffLayout,
   focusMode,
   getOrCreateRepoScope,
   highlightedTaskId,
-  inspectorVisible,
   isOpeningRepository,
+  openDialog,
   openRepoIds,
   openRepository,
   openTaskCenterForTask,
   pushNotice,
+  refreshAiConfigured,
   refreshCatalog,
   refreshTasks,
   resetShortcutBindings,
   setActivePage,
-  sidebarVisible,
   taskDrawerOpen,
   tasks,
-  toggleDiffLayout,
-  toggleFocusMode,
-  toggleInspector,
-  toggleSidebar,
   toggleTaskDrawer,
-  waitingConflictTasks,
   type WorkspaceMode,
 } from "./stores";
 import { palette } from "./theme/tokens";
@@ -74,7 +57,6 @@ import { palette } from "./theme/tokens";
 function MainWindowApp() {
   const dragOver = signal(false);
   const fallbackMode = signal<WorkspaceMode>("changes");
-  const fallbackSelectedOid = signal("");
   const selectedTaskId = signal<string | null>(null);
   const taskLogRevision = signal(1);
 
@@ -114,12 +96,12 @@ function MainWindowApp() {
     setActivePage("welcome");
   }
 
-  // Hydrate catalog & background tasks asynchronously after mount.
+  // Hydrate catalog, AI provider state & background tasks asynchronously after mount.
   void refreshCatalog();
   void refreshTasks();
+  void refreshAiConfigured();
 
-  // If the binary was launched with a CLI repository path, auto-attach it ONCE outside any reactive `effect()`
-  // so RepoWorkspaceScope signals are never owned/disposed by an effect and never race with UI-initiated `openRepository()`.
+  // If the binary was launched with a CLI repository path, auto-attach it ONCE outside any reactive `effect()`.
   let cliRepoAttached = false;
   function attachCliRepoOnce(cliRepoId: string) {
     if (cliRepoAttached || !cliRepoId || isOpeningRepository()) return;
@@ -162,21 +144,23 @@ function MainWindowApp() {
 
   const activeMode = (): WorkspaceMode => {
     const scope = currentScope();
-    return scope ? scope.mode() : fallbackMode();
+    const m = scope ? scope.mode() : fallbackMode();
+    return m === "history" ? "history" : "changes";
   };
 
   function setActiveMode(next: WorkspaceMode) {
+    const normalized: WorkspaceMode = next === "history" ? "history" : "changes";
     const scope = currentScope();
     if (scope) {
-      scope.mode.set(next);
-      if (next === "history") {
+      scope.mode.set(normalized);
+      if (normalized === "history") {
         if (!scope.graphId()) void scope.loadHistory(0, 100);
         void scope.refreshWorktrees();
         void scope.refreshTags();
         void scope.refreshSubmodules();
       }
     } else {
-      fallbackMode.set(next);
+      fallbackMode.set(normalized);
     }
   }
 
@@ -187,16 +171,6 @@ function MainWindowApp() {
     initLocalFolder: () => void promptAndInitializeRepository(),
   });
 
-  const headerStats = computed(() => {
-    const s = desktopState();
-    const cold = s.coldStartMs > 0 ? `Cold ${s.coldStartMs.toFixed(0)}ms` : "Ready";
-    const repo = activeRepository();
-    if (repo) {
-      return `${cold} · ${repo.name} · ${s.totalFiles} files · ${s.totalBranches} branches · open ${s.openMs.toFixed(1)}ms`;
-    }
-    return `${cold} · Benchmark & Sandbox Mode`;
-  });
-
   async function handleFileDrop(payload: { files?: string[] } | string[]) {
     dragOver.set(false);
     const uris = Array.isArray(payload) ? payload : (payload?.files ?? []);
@@ -204,7 +178,7 @@ function MainWindowApp() {
     if (!first) return;
     const localPath = fileUriToLocalPath(first);
     if (!localPath) return;
-    pushNotice("info", "Opening dropped folder...", localPath);
+    pushNotice("info", "Opening dropped folder…", localPath);
     await openRepository(localPath);
   }
 
@@ -215,105 +189,56 @@ function MainWindowApp() {
       onFileDrop={(ev: { files?: string[] } | string[]) => void handleFileDrop(ev)}
       class={`relative w-full h-full flex-1 flex-col min-h-0 ${palette().canvas} ${palette().text}`}
     >
-      {/* 1. Application Titlebar (Brand + Multi-Repo Tabs + New Tab Menu + Quick Sync + Controls) */}
+      {/* 1. 40px Application Titlebar (v0.1.13) */}
       <AppTitlebar
         onOpenLocalFolder={() => void promptAndOpenLocalRepository()}
         onInitLocalFolder={() => void promptAndInitializeRepository()}
       />
 
-      {/* 2. Workspace Mode Sub-Header (shown when in Workspace page) */}
+      {/* 2. 44px Workspace Toolbar (shown in Workspace when not in Focus mode) */}
       {() =>
         activePage() === "workspace" ? (
-          <View
-            class={`flex-row items-center justify-between px-3 py-1 border-b ${palette().border} ${palette().surfaceSoft} gap-2`
-            }
-          >
-            <View class="flex-row items-center gap-1.5">
-              <Button
-                label={t("sc.viewChanges")}
-                size="xs"
-                active={() => activeMode() === "changes"}
-                onPress={() => setActiveMode("changes")}
-              />
-              <Button
-                label={t("sc.viewHistory")}
-                size="xs"
-                active={() => activeMode() === "history"}
-                onPress={() => setActiveMode("history")}
-              />
-              <Button
-                label="Conflicts"
-                size="xs"
-                active={() => activeMode() === "conflicts"}
-                onPress={() => setActiveMode("conflicts")}
-              />
-              <Text class={`text-[11px] ml-2 ${palette().textMuted}`}>
-                {() => headerStats()}
-              </Text>
-            </View>
-
-            <View class="flex-row items-center gap-1.5">
-              <Button
-                label="Sidebar"
-                size="xs"
-                variant="ghost"
-                active={() => sidebarVisible()}
-                onPress={toggleSidebar}
-              />
-              <Button
-                label="Inspector"
-                size="xs"
-                variant="ghost"
-                active={() => inspectorVisible()}
-                onPress={toggleInspector}
-              />
-              <Button
-                label="Focus"
-                size="xs"
-                variant="ghost"
-                active={() => focusMode()}
-                onPress={toggleFocusMode}
-              />
-              <MenuButton
-                label="Bench"
-                variant="ghost"
-                items={() => [
-                  {
-                    id: "b10k",
-                    label: "10,000-Line Rust Diff",
-                    onSelect: () => {
-                      GitCrest.loadBenchmarkDiff(10_000);
-                      setActiveMode("changes");
-                    },
-                  },
-                  {
-                    id: "b50k",
-                    label: "50,000-Line Rust Diff",
-                    onSelect: () => {
-                      GitCrest.loadBenchmarkDiff(50_000);
-                      setActiveMode("changes");
-                    },
-                  },
-                  {
-                    id: "b100k",
-                    label: "100,000-Commit DAG Graph",
-                    separatorBefore: true,
-                    onSelect: () => {
-                      GitCrest.loadBenchmarkGraph(100_000);
-                      setActiveMode("history");
-                    },
-                  },
-                ]}
-              />
-            </View>
-          </View>
+          <WorkspaceToolbar
+            scope={currentScope()}
+            activeMode={activeMode}
+            onChangeMode={setActiveMode}
+          />
         ) : null
       }
 
       {/* 2b. Active Conflict & Durable Operation Recovery Banner */}
       {() => (activePage() === "workspace" ? <OperationRecoveryBanner /> : null)}
 
-      {/* 3. Main Content Surface — STRICTLY ONE active page/workbench mounted at a time */}
+      {/* 2c. Detached HEAD subtle banner in Changes mode (v0.1.13 WorkspacePage) */}
+      {() => {
+        if (activePage() !== "workspace" || focusMode() || activeMode() !== "changes") return null;
+        const repo = activeRepository();
+        if (!repo || !repo.detached || repo.state !== "normal") return null;
+        return (
+          <View
+            class={`flex-row items-center justify-between gap-3 px-4 py-1.5 border-b ${palette().warningBorder} ${palette().warningBg}`}
+          >
+            <View class="flex-row items-center gap-2 flex-1 min-w-0">
+              <Text class={`text-[13px] font-semibold ${palette().warningText}`}>
+                {() => t("state.detached", { oid: repo.head ? repo.head.slice(0, 7) : "" })}
+              </Text>
+              <Text class={`text-[13px] truncate ${palette().textSecondary}`}>
+                {() => t("state.detachedHint")}
+              </Text>
+            </View>
+            <Button
+              label={() => t("state.createBranch")}
+              size="xs"
+              variant="secondary"
+              onPress={() =>
+                openDialog({ kind: "createBranch", repoId: repo.repoId, startPoint: repo.head })
+              }
+            />
+          </View>
+        );
+      }}
+
+      {/* 3. Main Content Surface */}
       <View class="flex-1 flex-row min-h-0 min-w-0">
         {() => {
           if (activePage() === "welcome") {
@@ -330,127 +255,70 @@ function MainWindowApp() {
           }
 
           const scope = currentScope();
-
-          if (activeMode() === "changes") {
-            if (scope) {
-              return <ChangesWorkbench scope={scope} />;
-            }
-            // Benchmark / no-repo sandbox fallback
+          if (!scope) {
             return (
-              <View class="flex-1 flex-col min-h-0">
-                <View
-                  class={`flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surface}`
-                  }
-                >
-                  <Text class={`text-xs font-mono ${palette().textSecondary}`}>
-                    {() => desktopState().activeDiffPath || "Benchmark Diff"}
-                  </Text>
-                  <View class="flex-row items-center gap-1.5">
-                    <Button
-                      label={() => (diffLayout() === "split" ? "Split" : "Unified")}
-                      size="xs"
-                      onPress={toggleDiffLayout}
-                    />
-                    <Badge
-                      label={() =>
-                        `${desktopState().activeDiffRows} rows · ${desktopState().activeDiffBuildMs.toFixed(1)}ms`
-                      }
-                      tone="accent"
-                    />
-                  </View>
+              <View class="flex-1 items-center justify-center p-6 flex-col gap-2">
+                <Text class={`text-[14px] font-semibold ${palette().text}`}>
+                  {() => t("main.graphStartsHere")}
+                </Text>
+                <Text class={`text-[13px] ${palette().textMuted}`}>
+                  {() => t("main.openToExplore")}
+                </Text>
+                <View class="mt-2">
+                  <Button
+                    label={() => t("main.openRepository")}
+                    rightIcon="arrowRight"
+                    variant="secondary"
+                    size="md"
+                    onPress={() => void promptAndOpenLocalRepository()}
+                  />
                 </View>
-                <NativeDiffView
-                  class="flex-1 min-h-0"
-                  sessionId={desktopState().activeDiffSession}
-                  layout={diffLayout()}
-                  interactiveStaging={true}
-                />
               </View>
             );
           }
 
           if (activeMode() === "history") {
-            if (scope) {
-              return <HistoryWorkbench scope={scope} />;
-            }
-            return (
-              <View class="flex-1 flex-col min-h-0">
-                <View
-                  class={`flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surface}`
-                  }
-                >
-                  <Text class={`text-xs ${palette().textSecondary}`}>
-                    Benchmark 120Hz Commit Graph
-                  </Text>
-                  <Badge
-                    label={() =>
-                      `${desktopState().activeGraphCommits} commits · ${desktopState().activeGraphLayoutMs.toFixed(1)}ms`
-                    }
-                    tone="accent"
-                  />
-                </View>
-                <NativeCommitGraph
-                  class="flex-1 min-h-0"
-                  graphId={desktopState().activeGraphId}
-                  selectedOid={fallbackSelectedOid()}
-                  onSelectCommit={(e: { oid: string }) => fallbackSelectedOid.set(e.oid)}
-                />
-              </View>
-            );
+            return <HistoryWorkbench scope={scope} />;
           }
 
-          return (
-            <View class="flex-1 flex-col min-h-0">
-              <View
-                class={`flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surface}`
-                }
-              >
-                <View class="flex-row items-center gap-1.5">
-                  <Button label="Ours" size="xs" onPress={() => GitCrest.conflictAction("ours", 1)} />
-                  <Button label="Theirs" size="xs" onPress={() => GitCrest.conflictAction("theirs", 1)} />
-                  <Button
-                    label="Smart Merge"
-                    variant="primary"
-                    size="xs"
-                    onPress={() => GitCrest.conflictAction("smartMerge", 1)}
-                  />
-                  <Button label="Undo" size="xs" onPress={() => GitCrest.conflictAction("undo", 1)} />
-                </View>
-                <Badge
-                  tone="warning"
-                  label={() =>
-                    `${desktopState().activeConflictBlocks} conflicts · ${desktopState().activeConflictEol}`
-                  }
-                />
-              </View>
-              <NativeConflictView
-                class="flex-1 min-h-0"
-                sessionId={desktopState().activeConflictSession}
-                revision={desktopState().revision}
-              />
-            </View>
-          );
+          return <ChangesWorkbench scope={scope} />;
         }}
       </View>
 
-      {/* Drag-and-Drop Repository Overlay */}
+      {/* Drag-and-Drop Repository Overlay (v0.1.13 `.folderDropOverlay`) */}
       {() =>
         dragOver() ? (
-          <View class="absolute inset-0 z-50 bg-black/50 items-center justify-center">
+          <View
+            class={`absolute inset-0 z-50 items-center justify-center border-2 border-dashed ${palette().accentBorder} ${palette().accentSoftBg}`}
+          >
             <View
-              class={`px-8 py-6 rounded-xl border-2 border-[#6db6d8] ${palette().surfaceRaised} items-center gap-1`
-              }
+              class={`px-6 py-4 rounded-[6px] border ${palette().borderStrong} ${palette().surfaceRaised} shadow-xl items-center gap-1`}
             >
-              <Text class={`text-base font-semibold ${palette().accentText}`}>
-                Drop Git Repository Folder to Open
+              <Text class={`text-[14px] font-semibold ${palette().text}`}>
+                Drop Git repository folder to open
               </Text>
-              <Text class={`text-xs ${palette().textMuted}`}>
-                Opens directly in-process with zero network overhead
+              <Text class={`text-[12px] ${palette().textSecondary}`}>
+                Release to open in a new repository tab
               </Text>
             </View>
           </View>
         ) : null
       }
+
+      {/* Root-level Titlebar Popover Overlays (Quick Settings & New Repository Menu) */}
+      <TitlebarOverlays
+        onOpenLocalFolder={() => void promptAndOpenLocalRepository()}
+        onInitLocalFolder={() => void promptAndInitializeRepository()}
+        onOpenSettings={() =>
+          setActivePage(
+            activePage() === "settings"
+              ? activeRepository()
+                ? "workspace"
+                : "welcome"
+              : "settings",
+          )
+        }
+      />
 
       {/* Command Palette */}
       <CommandPalette
@@ -459,21 +327,34 @@ function MainWindowApp() {
         onInitLocalFolder={() => void promptAndInitializeRepository()}
       />
 
-      {/* Phase 3 & Phase 4 Repository / Changes / History / Workflow / Remote / Clone Dialogs */}
+      {/* Branch Switcher & Quick Guide Dialogs */}
+      <QuickGuideAndBranchDialogs />
+
+      {/* Repository / Changes / History / Workflow / Remote / Clone Dialogs */}
       <Phase3Dialogs />
       <Phase4Dialogs />
 
-      {/* Keyboard Shortcuts Settings Dialog */}
+      {/* Keyboard Shortcuts Dialog */}
       <Dialog
         open={() => activeDialog()?.kind === "shortcuts"}
-        title={() => t("titlebar.settings")}
-        subtitle="Customize keyboard shortcuts with live native keymap conflict validation"
+        title={() => t("settings.shortcuts")}
+        subtitle={() => t("settings.shortcutsHelp")}
         widthClass="w-[540px]"
         onClose={closeDialog}
         footer={
           <View class="flex-row items-center gap-2">
-            <Button label="Reset Defaults" variant="ghost" onPress={resetShortcutBindings} />
-            <Button label="Done" variant="primary" onPress={closeDialog} />
+            <Button
+              label={() => t("settings.restoreDefaults")}
+              variant="ghost"
+              size="sm"
+              onPress={resetShortcutBindings}
+            />
+            <Button
+              label={() => t("common.close")}
+              variant="primary"
+              size="sm"
+              onPress={closeDialog}
+            />
           </View>
         }
       >
@@ -486,86 +367,126 @@ function MainWindowApp() {
         </Scroll>
       </Dialog>
 
-      {/* Task Center Drawer Dialog with 120Hz NativeLogConsole */}
+      {/* Task Center Dialog (v0.1.13 `.taskCenter` + `.taskLedger` + NativeLogConsole) */}
       <Dialog
         open={() => taskDrawerOpen()}
         title={() => t("titlebar.tasks")}
-        subtitle="Inspect running/completed Git tasks, stream execution logs, or jump into Conflict Resolver"
-        widthClass="w-[720px]"
+        widthClass="w-[740px]"
         onClose={() => toggleTaskDrawer(false)}
+        footer={
+          <Button
+            label={() => t("common.close")}
+            variant="secondary"
+            size="sm"
+            onPress={() => toggleTaskDrawer(false)}
+          />
+        }
       >
         <View class="flex-col gap-3">
-          <Scroll class="max-h-56">
+          <Scroll class="max-h-60">
             {() => {
               const list = tasks();
               if (list.length === 0) {
                 return (
-                  <View class="py-5 items-center">
-                    <Text class={`text-xs ${palette().textMuted}`}>
+                  <View
+                    class={`py-9 px-4 rounded-[8px] border border-dashed ${palette().border} ${palette().surfaceRaised} items-center`}
+                  >
+                    <Text class={`text-[13px] ${palette().textMuted}`}>
                       No background Git tasks yet.
                     </Text>
                   </View>
                 );
               }
-              return list.map((task) => {
-                const isSelected = (selectedTaskId() || highlightedTaskId()) === task.taskId;
-                return (
-                  <View
-                    onPress={() => {
-                      selectedTaskId.set(task.taskId);
-                      highlightedTaskId.set(task.taskId);
-                    }}
-                    class={`flex-row items-center justify-between px-2.5 py-2 border-b cursor-pointer gap-2 ${palette().border} ${
-                        isSelected ? palette().surfaceRaised : ""
-                      }`
-                    }
-                  >
-                    <View class="flex-col gap-0.5 flex-1">
-                      <Text class={`text-xs font-medium ${palette().text}`}>
-                        {task.operation}
-                      </Text>
-                      <Text class={`text-[11px] ${palette().textMuted}`}>
-                        {task.message || task.phase}
-                      </Text>
-                    </View>
-                    <View class="flex-row items-center gap-1.5">
-                      {task.status === "waitingForInput" && task.repoId ? (
-                        <Button
-                          label="Resolve Conflicts ↗"
-                          size="xs"
-                          variant="primary"
-                          onPress={() => {
-                            GitCrest.openConflictWindow(task.repoId, task.taskId, "");
-                            toggleTaskDrawer(false);
-                          }}
-                        />
-                      ) : null}
-                      {task.status === "queued" || task.status === "running" ? (
-                        <Button
-                          label="Cancel"
-                          size="xs"
-                          variant="danger"
-                          onPress={() =>
-                            void GitCrest.cancelTask(task.taskId).then(() => refreshTasks())
-                          }
-                        />
-                      ) : null}
-                      <Badge
-                        label={task.status}
-                        tone={
-                          task.status === "failed"
-                            ? "danger"
-                            : task.status === "succeeded"
-                              ? "success"
-                              : task.status === "waitingForInput"
-                                ? "warning"
-                                : "accent"
-                        }
-                      />
-                    </View>
-                  </View>
-                );
-              });
+              return (
+                <View
+                  class={`rounded-[8px] border ${palette().border} ${palette().surfaceRaised} overflow-hidden flex-col`}
+                >
+                  {list.map((task, idx) => {
+                    const isSelected = (selectedTaskId() || highlightedTaskId()) === task.taskId;
+                    const glyph =
+                      task.status === "succeeded"
+                        ? "circleCheck"
+                        : task.status === "failed"
+                          ? "error"
+                          : task.status === "waitingForInput"
+                            ? "warning"
+                            : "circle";
+                    const glyphTone =
+                      task.status === "succeeded"
+                        ? "success"
+                        : task.status === "failed"
+                          ? "danger"
+                          : task.status === "waitingForInput"
+                            ? "warning"
+                            : task.status === "running"
+                              ? "accentStrong"
+                              : "muted";
+                    return (
+                      <View
+                        onPress={() => {
+                          selectedTaskId.set(task.taskId);
+                          highlightedTaskId.set(task.taskId);
+                        }}
+                        class={`flex-row items-center justify-between px-3.5 py-2.5 cursor-pointer gap-2.5 ${
+                          idx > 0 ? `border-t ${palette().border}` : ""
+                        } ${isSelected ? palette().accentSoftBg : palette().hoverSoft}`}
+                      >
+                        <View class="flex-row items-start gap-2.5 flex-1 min-w-0">
+                          <View class="pt-0.5">
+                            <Icon name={glyph} size={14} tone={glyphTone} />
+                          </View>
+                          <View class="flex-col gap-0.5 flex-1 min-w-0">
+                            <Text class={`text-[13px] font-semibold ${palette().text}`}>
+                              {task.operation}
+                            </Text>
+                            <Text class={`text-[12px] truncate ${palette().textSecondary}`}>
+                              {task.message || task.phase}
+                            </Text>
+                          </View>
+                        </View>
+                        <View class="flex-row items-center gap-2">
+                          {task.status === "waitingForInput" && task.repoId ? (
+                            <Button
+                              label={() => t("cf.title")}
+                              icon="external"
+                              size="xs"
+                              variant="primary"
+                              onPress={() => {
+                                GitCrest.openConflictWindow(task.repoId, task.taskId, "");
+                                toggleTaskDrawer(false);
+                              }}
+                            />
+                          ) : null}
+                          {task.status === "queued" || task.status === "running" ? (
+                            <Button
+                              label="Cancel"
+                              size="xs"
+                              variant="danger"
+                              onPress={() =>
+                                void GitCrest.cancelTask(task.taskId).then(() => refreshTasks())
+                              }
+                            />
+                          ) : null}
+                          <Badge
+                            label={task.status}
+                            tone={
+                              task.status === "failed"
+                                ? "danger"
+                                : task.status === "succeeded"
+                                  ? "success"
+                                  : task.status === "waitingForInput"
+                                    ? "warning"
+                                    : task.status === "running"
+                                      ? "accent"
+                                      : "neutral"
+                            }
+                          />
+                        </View>
+                      </View>
+                    );
+                  })}
+                </View>
+              );
             }}
           </Scroll>
 
@@ -573,7 +494,7 @@ function MainWindowApp() {
             const tid = selectedTaskId() || highlightedTaskId() || tasks()[0]?.taskId;
             if (!tid) return null;
             return (
-              <View class="h-[190px] w-full">
+              <View class="h-[200px] w-full">
                 <NativeLogConsole
                   class="flex-1 min-h-0"
                   consoleId={`task:${tid}`}
@@ -586,7 +507,7 @@ function MainWindowApp() {
         </View>
       </Dialog>
 
-      {/* Floating Toast Notification Stack */}
+      {/* Bottom-center Floating Toast Notices */}
       <ToastHost />
     </View>
   );
@@ -598,7 +519,7 @@ function RootRouter() {
     const initial: DiffWindowParams = {
       repoId: String(params.repoId ?? ""),
       path: String(params.path ?? ""),
-      scope: (String(params.scope ?? "workingTree") as DiffWindowParams["scope"]),
+      scope: String(params.scope ?? "workingTree") as DiffWindowParams["scope"],
       commitOid: String(params.commitOid ?? ""),
       fromOid: String(params.fromOid ?? ""),
       toOid: String(params.toOid ?? ""),

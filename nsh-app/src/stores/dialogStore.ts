@@ -33,6 +33,8 @@ export type ActiveDialog =
   | { kind: "remotes"; repoId: string }
   | { kind: "clone" }
   | { kind: "createStash"; repoId: string; paths?: string[] }
+  | { kind: "branchSwitcher"; repoId: string }
+  | { kind: "quickGuide" }
   | { kind: "shortcuts" }
   | null;
 
@@ -40,6 +42,7 @@ export const activeDialog = signal<ActiveDialog>(null);
 export const notices = signal<ToastNotice[]>([]);
 
 let nextNoticeSeq = 1;
+const noticeTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 export function openDialog(dialog: NonNullable<ActiveDialog>) {
   activeDialog.set(dialog);
@@ -49,17 +52,52 @@ export function closeDialog() {
   activeDialog.set(null);
 }
 
-export function pushNotice(tone: NoticeTone, title: string, detail?: string): string {
+export function pushNotice(
+  tone: NoticeTone,
+  title: string,
+  detail?: string,
+  durationMs?: number,
+): string {
   const id = `notice-${nextNoticeSeq++}`;
-  const next = [{ id, tone, title, detail }, ...notices()].slice(0, 6);
+  const current = notices();
+  const next = [{ id, tone, title, detail }, ...current].slice(0, 6);
+  // Clear timers for any evicted notices beyond the cap of 6.
+  const keptIds = new Set(next.map((n) => n.id));
+  for (const existing of current) {
+    if (!keptIds.has(existing.id)) {
+      const t = noticeTimers.get(existing.id);
+      if (t !== undefined) {
+        clearTimeout(t);
+        noticeTimers.delete(existing.id);
+      }
+    }
+  }
   notices.set(next);
+
+  const ms = durationMs ?? (tone === "error" || tone === "warning" ? 6000 : 3500);
+  if (ms > 0) {
+    const handle = setTimeout(() => {
+      noticeTimers.delete(id);
+      dismissNotice(id);
+    }, ms);
+    noticeTimers.set(id, handle);
+  }
   return id;
 }
 
 export function dismissNotice(id: string) {
+  const handle = noticeTimers.get(id);
+  if (handle !== undefined) {
+    clearTimeout(handle);
+    noticeTimers.delete(id);
+  }
   notices.set(notices().filter((item) => item.id !== id));
 }
 
 export function clearNotices() {
+  for (const handle of noticeTimers.values()) {
+    clearTimeout(handle);
+  }
+  noticeTimers.clear();
   notices.set([]);
 }

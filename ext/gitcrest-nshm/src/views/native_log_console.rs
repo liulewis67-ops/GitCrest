@@ -1,7 +1,7 @@
 use gpui_kit::{
     AnyElement, App, FocusHandle, IntoElement, ParentElement, ScrollStrategy,
     SharedString, Styled, UniformListScrollHandle, Window, component::ActiveTheme, div, px, rgb,
-    rgba, uniform_list,
+    uniform_list,
 };
 use nsh_platform_gpui::{ComponentContext, NativeComponent};
 use serde_json::Value;
@@ -73,15 +73,15 @@ impl NativeComponent for NativeLogConsole {
             self.focus = Some(cx.focus_handle());
         }
         let is_dark = cx.theme().mode.is_dark();
-        let bg = if is_dark { rgb(0x111214) } else { rgb(0xfafafa) };
-        let header_bg = if is_dark { rgb(0x181a1f) } else { rgb(0xf1f3f5) };
-        let border = if is_dark { rgba(0xffffff16) } else { rgba(0x00000016) };
-        let fg_muted = if is_dark { rgb(0x71717a) } else { rgb(0x71717a) };
-        let fg_text = if is_dark { rgb(0xd4d4d8) } else { rgb(0x27272a) };
-        let fg_err = if is_dark { rgb(0xf87171) } else { rgb(0xdc2626) };
-        let fg_warn = if is_dark { rgb(0xfbbf24) } else { rgb(0xd97706) };
-        let fg_ok = if is_dark { rgb(0x4ade80) } else { rgb(0x16a34a) };
-        let fg_cmd = if is_dark { rgb(0x60a5fa) } else { rgb(0x2563eb) };
+        let bg = if is_dark { rgb(0x171b21) } else { rgb(0xf1f3f5) };
+        let header_bg = if is_dark { rgb(0x20262e) } else { rgb(0xf4f6f8) };
+        let border = if is_dark { rgb(0x333b46) } else { rgb(0xdfe4e9) };
+        let fg_muted = if is_dark { rgb(0x8693a2) } else { rgb(0x646f7d) };
+        let fg_text = if is_dark { rgb(0xa4afbd) } else { rgb(0x505c6a) };
+        let fg_err = if is_dark { rgb(0xd98787) } else { rgb(0xab4d4d) };
+        let fg_warn = if is_dark { rgb(0xd4b477) } else { rgb(0x8a641f) };
+        let fg_ok = if is_dark { rgb(0x8fcba0) } else { rgb(0x287b46) };
+        let fg_cmd = if is_dark { rgb(0xe6eaf0) } else { rgb(0x1d2732) };
 
         let Some(console_arc) = SESSIONS.get_log_console(&self.console_id) else {
             return Some(

@@ -248,10 +248,7 @@ fn main() {
 
         let window_options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(None, size(px(1240.), px(760.)), cx)),
-            titlebar: Some(TitlebarOptions {
-                title: Some("GitCrest".into()),
-                ..Default::default()
-            }),
+            titlebar: Some(nsh_platform_gpui::titlebar_options("GitCrest")),
             // Keep 120Hz full-speed rendering without 30fps unfocused throttling.
             inactive_frame_interval: None,
             ..Default::default()

@@ -1,22 +1,32 @@
-// History Workbench: BranchesSidebar + FTS Multi-field Search Toolbar + 120Hz NativeCommitGraph
-// + Right-Click CommitActionsMenu (policy-driven) + Inline Commit File Diff + CommitInspector.
+// History Workbench faithfully restored from v0.1.13 (`HistorySplit` + compact search bar +
+// dismissible advanced filter popover + removable filter chips + 120Hz NativeCommitGraph +
+// inline selected commit file diff + CommitInspector).
 
 import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { GitCrest, NativeCommitGraph, NativeDiffView } from "../../api/native";
-import { Badge, Button, ContextMenu, type MenuActionItem } from "../../components";
+import {
+  Badge,
+  Button,
+  ContextMenu,
+  Icon,
+  IconButton,
+  Popover,
+  type MenuActionItem,
+} from "../../components";
 import {
   buildHeadIdentity,
   resolveCommitActionAvailability,
 } from "../../domain/commit-action-policy";
+import { t } from "../../domain/i18n";
 import {
   activeRepository,
   diffLayout,
   inspectorVisible,
   openDialog,
   pushNotice,
+  setDiffLayout,
   sidebarVisible,
-  toggleDiffLayout,
   type RepoWorkspaceScope,
 } from "../../stores";
 import { palette } from "../../theme/tokens";
@@ -30,8 +40,10 @@ export interface HistoryWorkbenchProps {
 
 export function HistoryWorkbench(props: HistoryWorkbenchProps) {
   const contextTarget = signal<{ oid: string; subject: string } | null>(null);
+  const filtersOpen = signal(false);
 
   function runSearch() {
+    filtersOpen.set(false);
     void props.scope.loadHistory(0, 100);
   }
 
@@ -69,7 +81,8 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
     return [
       {
         id: "copy-sha",
-        label: `Copy Commit SHA (${target.oid.slice(0, 7)})`,
+        label: `Copy commit SHA (${target.oid.slice(0, 7)})`,
+        icon: "copy",
         onSelect: () => {
           GitCrest.copyToClipboard(target.oid);
           pushNotice("info", "Copied commit SHA", target.oid.slice(0, 7));
@@ -77,7 +90,8 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
       },
       {
         id: "copy-subject",
-        label: "Copy Commit Subject",
+        label: "Copy commit subject",
+        icon: "copy",
         onSelect: () => {
           GitCrest.copyToClipboard(target.subject);
           pushNotice("info", "Copied commit message");
@@ -85,7 +99,8 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
       },
       {
         id: "create-branch",
-        label: "Create Branch Here...",
+        label: "Create branch here…",
+        icon: "branch",
         separatorBefore: true,
         onSelect: () =>
           openDialog({
@@ -96,7 +111,8 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
       },
       {
         id: "create-tag",
-        label: "Create Tag Here...",
+        label: "Create tag here…",
+        icon: "tag",
         onSelect: () =>
           openDialog({
             kind: "createTag",
@@ -106,13 +122,15 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
       },
       {
         id: "checkout-commit",
-        label: "Checkout Commit (Detached HEAD)",
+        label: "Checkout commit (detached HEAD)",
+        icon: "cornerDownRight",
         disabled: !availability.checkoutCommit.enabled,
         onSelect: () => void props.scope.switchBranch(target.oid, false, true),
       },
       {
         id: "cherry-pick",
-        label: "Cherry-pick Commit...",
+        label: "Cherry-pick commit…",
+        icon: "commit",
         separatorBefore: true,
         disabled: !availability.cherryPick.enabled,
         onSelect: () =>
@@ -125,7 +143,8 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
       },
       {
         id: "revert",
-        label: "Revert Commit...",
+        label: "Revert commit…",
+        icon: "undo",
         disabled: !availability.revert.enabled,
         onSelect: () =>
           openDialog({
@@ -137,7 +156,8 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
       },
       {
         id: "merge",
-        label: "Merge Commit into HEAD...",
+        label: "Merge commit into HEAD…",
+        icon: "merge",
         disabled: !availability.merge.enabled,
         onSelect: () =>
           openDialog({
@@ -149,7 +169,8 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
       },
       {
         id: "interactive-rebase",
-        label: "Interactive Rebase onto Here...",
+        label: "Interactive rebase onto here…",
+        icon: "branch",
         disabled: !availability.reset.enabled,
         onSelect: () =>
           openDialog({
@@ -160,7 +181,8 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
       },
       {
         id: "compare-head",
-        label: "Compare with HEAD...",
+        label: "Compare with HEAD…",
+        icon: "changes",
         separatorBefore: true,
         onSelect: () =>
           openDialog({
@@ -172,12 +194,13 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
       },
       {
         id: "create-patch",
-        label: "Create Patch (.patch)...",
+        label: "Export patch (.patch)…",
+        icon: "download",
         onSelect: () => void props.scope.exportCommitPatch(target.oid),
       },
       {
         id: "reset-soft",
-        label: "Reset Current Branch Here (Soft)...",
+        label: "Reset current branch here (Soft)…",
         separatorBefore: true,
         disabled: !availability.reset.enabled,
         onSelect: () =>
@@ -190,7 +213,7 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
       },
       {
         id: "reset-mixed",
-        label: "Reset Current Branch Here (Mixed)...",
+        label: "Reset current branch here (Mixed)…",
         disabled: !availability.reset.enabled,
         onSelect: () =>
           openDialog({
@@ -202,7 +225,7 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
       },
       {
         id: "reset-hard",
-        label: "Reset Current Branch Here (Hard)...",
+        label: "Reset current branch here (Hard)…",
         danger: true,
         disabled: !availability.reset.enabled,
         onSelect: () =>
@@ -218,91 +241,204 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
 
   return (
     <View class="flex-1 flex-row min-h-0 min-w-0">
-      {/* Left Rail: Branches, Worktrees, Tags & Submodules */}
+      {/* Left Rail: Branches, Tags, Worktrees, Submodules */}
       {() => (sidebarVisible() ? <BranchesSidebar scope={props.scope} /> : null)}
 
-      {/* Center Column: FTS Search Bar + 120Hz Commit Graph + Inline Selected Commit Diff */}
-      <View class="flex-1 flex-col min-w-0 min-h-0">
-        {/* Multi-Field SQLite FTS Search & History Tools */}
+      {/* Center Column: Compact Search/Filter Bar + 120Hz Commit Graph + Selected Commit Diff */}
+      <View class={`flex-1 flex-col min-w-0 min-h-0 ${palette().canvas}`}>
+        {/* Compact Single-Row Search Bar + Advanced Filter Popover (DESIGN.md) */}
         <View
-          class={`flex-col px-3 py-1.5 border-b ${palette().border} ${palette().surfaceSoft} gap-1.5`
-          }
+          class={`flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surface} gap-2`}
         >
-          <View class="flex-row items-center gap-1.5 min-w-0">
-            <Input
-              class={`flex-1 min-w-[100px] px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
-              }
-              placeholder="Search message (FTS)..."
-              value={props.scope.historySearchQuery()}
-              onChange={({ value }: { value: string }) => props.scope.historySearchQuery.set(value)}
-            />
-            <Input
-              class={`w-28 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
-              }
-              placeholder="Author..."
-              value={props.scope.historyAuthorFilter()}
-              onChange={({ value }: { value: string }) => props.scope.historyAuthorFilter.set(value)}
-            />
-            <Input
-              class={`w-28 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
-              }
-              placeholder="Path..."
-              value={props.scope.historyPathFilter()}
-              onChange={({ value }: { value: string }) => props.scope.historyPathFilter.set(value)}
-            />
-            <Button label="Search" size="xs" variant="primary" onPress={runSearch} />
-            {() =>
-              props.scope.historySearchQuery() ||
-              props.scope.historyAuthorFilter() ||
-              props.scope.historyPathFilter() ||
-              props.scope.historyBranchFilter() ? (
-                <Button label="Clear" size="xs" variant="ghost" onPress={clearFilters} />
-              ) : null
-            }
+          <View class="flex-row items-center gap-1.5 flex-1 min-w-0">
+            <View class="flex-row items-center gap-1.5 flex-1 max-w-[360px]">
+              <Icon name="search" size={14} tone="muted" />
+              <Input
+                class={`flex-1 h-[28px] px-2 ${palette().inputClass}`}
+                placeholder="Search commits, SHA, or message…"
+                value={props.scope.historySearchQuery()}
+                onChange={({ value }: { value: string }) =>
+                  props.scope.historySearchQuery.set(value)
+                }
+              />
+            </View>
+            <Button label="Search" size="xs" variant="secondary" onPress={runSearch} />
+
+            {/* Dismissible Advanced Filter Popover (Author / Path) */}
+            <View class="relative">
+              <Button
+                label="Filters"
+                icon="sliders"
+                size="xs"
+                variant="ghost"
+                active={() =>
+                  filtersOpen() ||
+                  Boolean(props.scope.historyAuthorFilter() || props.scope.historyPathFilter())
+                }
+                onPress={() => filtersOpen.set(!filtersOpen())}
+              />
+              <Popover
+                open={() => filtersOpen()}
+                onClose={() => filtersOpen.set(false)}
+                align="left"
+                widthClass="w-[300px]"
+              >
+                <View class="flex-col gap-2.5 p-2">
+                  <View class="flex-col gap-1">
+                    <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>Author</Text>
+                    <Input
+                      class={`w-full h-[28px] px-2 ${palette().inputClass}`}
+                      placeholder="Filter by author name or email…"
+                      value={props.scope.historyAuthorFilter()}
+                      onChange={({ value }: { value: string }) =>
+                        props.scope.historyAuthorFilter.set(value)
+                      }
+                    />
+                  </View>
+                  <View class="flex-col gap-1">
+                    <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
+                      File path
+                    </Text>
+                    <Input
+                      class={`w-full h-[28px] px-2 ${palette().inputClass}`}
+                      placeholder="Filter by path (e.g. src/app/)…"
+                      value={props.scope.historyPathFilter()}
+                      onChange={({ value }: { value: string }) =>
+                        props.scope.historyPathFilter.set(value)
+                      }
+                    />
+                  </View>
+                  <View class="flex-row items-center justify-end gap-1.5 pt-1">
+                    <Button
+                      label="Clear"
+                      size="xs"
+                      variant="ghost"
+                      onPress={() => {
+                        props.scope.historyAuthorFilter.set("");
+                        props.scope.historyPathFilter.set("");
+                        runSearch();
+                      }}
+                    />
+                    <Button label="Apply" size="xs" variant="primary" onPress={runSearch} />
+                  </View>
+                </View>
+              </Popover>
+            </View>
+
             {() =>
               props.scope.historySearchPending() ? (
-                <Badge label="FTS indexing..." tone="warning" />
+                <Badge label="Indexing…" tone="warning" />
               ) : null
             }
           </View>
 
-          <View class="flex-row items-center justify-between gap-1">
-            <View class="flex-row items-center gap-1">
-              <Button
-                label="Compare"
-                size="xs"
-                onPress={() =>
-                  openDialog({
-                    kind: "compare",
-                    repoId: props.scope.repoId,
-                    base: activeRepository()?.branch || "HEAD",
-                    head: "HEAD",
-                  })
-                }
-              />
-              <Button
-                label="Reflog"
-                size="xs"
-                onPress={() => openDialog({ kind: "reflog", repoId: props.scope.repoId })}
-              />
-              <Button
-                label="Submodules"
-                size="xs"
-                onPress={() => openDialog({ kind: "submodules", repoId: props.scope.repoId })}
-              />
-            </View>
+          <View class="flex-row items-center gap-1">
+            <Button
+              label="Compare"
+              size="xs"
+              variant="ghost"
+              onPress={() =>
+                openDialog({
+                  kind: "compare",
+                  repoId: props.scope.repoId,
+                  base: activeRepository()?.branch || "HEAD",
+                  head: "HEAD",
+                })
+              }
+            />
+            <Button
+              label="Reflog"
+              size="xs"
+              variant="ghost"
+              onPress={() => openDialog({ kind: "reflog", repoId: props.scope.repoId })}
+            />
             {() =>
               props.scope.historyNextOffset() >= 0 ? (
                 <Button
-                  label="Load More"
+                  label="Load more"
                   size="xs"
                   variant="secondary"
-                  onPress={() => void props.scope.loadHistory(props.scope.historyNextOffset(), 100)}
+                  onPress={() =>
+                    void props.scope.loadHistory(props.scope.historyNextOffset(), 100)
+                  }
                 />
               ) : null
             }
           </View>
         </View>
+
+        {/* Active Filter Chips Bar (v0.1.13 `.historyBranchScope` & removable chips) */}
+        {() => {
+          const branch = props.scope.historyBranchFilter();
+          const author = props.scope.historyAuthorFilter();
+          const path = props.scope.historyPathFilter();
+          const q = props.scope.historySearchQuery();
+          if (!branch && !author && !path && !q) return null;
+          return (
+            <View
+              class={`flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().accentSoftBg} gap-2`}
+            >
+              <View class="flex-row items-center gap-2 flex-wrap flex-1 min-w-0">
+                {branch ? (
+                  <View
+                    class={`flex-row items-center gap-1.5 px-2 py-0.5 rounded-[4px] border ${palette().borderStrong} ${palette().surfaceRaised}`}
+                  >
+                    <Icon name="branch" size={11} tone="accentStrong" />
+                    <Text class={`text-[12px] font-medium ${palette().accentStrongText}`}>
+                      {branch}
+                    </Text>
+                    <View
+                      onPress={() => {
+                        props.scope.historyBranchFilter.set("");
+                        void props.scope.loadHistory(0, 100);
+                      }}
+                      class="cursor-pointer"
+                    >
+                      <Icon name="close" size={11} tone="muted" />
+                    </View>
+                  </View>
+                ) : null}
+                {author ? (
+                  <View
+                    class={`flex-row items-center gap-1.5 px-2 py-0.5 rounded-[4px] border ${palette().borderStrong} ${palette().surfaceRaised}`}
+                  >
+                    <Text class={`text-[12px] ${palette().textSecondary}`}>Author: {author}</Text>
+                    <View
+                      onPress={() => {
+                        props.scope.historyAuthorFilter.set("");
+                        void props.scope.loadHistory(0, 100);
+                      }}
+                      class="cursor-pointer"
+                    >
+                      <Icon name="close" size={11} tone="muted" />
+                    </View>
+                  </View>
+                ) : null}
+                {path ? (
+                  <View
+                    class={`flex-row items-center gap-1.5 px-2 py-0.5 rounded-[4px] border ${palette().borderStrong} ${palette().surfaceRaised}`}
+                  >
+                    <Text class={`text-[12px] font-mono ${palette().textSecondary}`}>
+                      Path: {path}
+                    </Text>
+                    <View
+                      onPress={() => {
+                        props.scope.historyPathFilter.set("");
+                        void props.scope.loadHistory(0, 100);
+                      }}
+                      class="cursor-pointer"
+                    >
+                      <Icon name="close" size={11} tone="muted" />
+                    </View>
+                  </View>
+                ) : null}
+              </View>
+              <View onPress={clearFilters} class="cursor-pointer">
+                <Text class={`text-[12px] ${palette().accentStrongText}`}>Clear all</Text>
+              </View>
+            </View>
+          );
+        }}
 
         {/* Right-Click Commit Actions Context Menu Bar */}
         {() => {
@@ -311,16 +447,15 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
           return (
             <View class="relative z-40">
               <View
-                class={`px-3 py-1 border-b ${palette().border} ${palette().accentSoftBg} flex-row items-center justify-between`
-                }
+                class={`px-3 py-1 border-b ${palette().border} ${palette().accentSoftBg} flex-row items-center justify-between`}
               >
-                <Text class={`text-[11px] font-medium ${palette().accentText}`}>
-                  Commit Actions · {target.oid.slice(0, 7)} — {target.subject}
+                <Text class={`text-[12px] font-medium truncate ${palette().accentStrongText}`}>
+                  {`${target.oid.slice(0, 7)} — ${target.subject}`}
                 </Text>
-                <Button
-                  label="✕"
+                <IconButton
+                  svgIcon="close"
+                  iconSize={12}
                   size="xs"
-                  variant="ghost"
                   onPress={() => contextTarget.set(null)}
                 />
               </View>
@@ -350,42 +485,72 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
           />
         </View>
 
-        {/* Bottom Split: Selected Commit File Diff Preview */}
+        {/* Bottom Split: Selected Commit File Diff */}
         {() => {
           const filePath = props.scope.selectedCommitFilePath();
           const oid = props.scope.selectedCommitOid();
           if (!filePath || !oid) return null;
           return (
             <View
-              class={`h-72 border-t ${palette().borderStrong} flex-col min-h-0 ${palette().canvas}`
-              }
+              class={`h-[300px] border-t ${palette().borderStrong} flex-col min-h-0 ${palette().canvas}`}
             >
               <View
-                class={`flex-row items-center justify-between px-3 py-1 border-b ${palette().border} ${palette().surfaceSoft}`
-                }
+                class={`h-[36px] flex-row items-center justify-between px-3 border-b ${palette().border} ${palette().surface}`}
               >
-                <View class="flex-row items-center gap-2">
+                <View class="flex-row items-center gap-2 flex-1 min-w-0">
                   <Badge label={oid.slice(0, 7)} tone="accent" />
-                  <Text class={`text-xs font-mono ${palette().text}`}>{filePath}</Text>
+                  <Text class={`text-[13px] font-mono truncate ${palette().text}`}>{filePath}</Text>
                 </View>
-                <View class="flex-row items-center gap-1">
-                  <Button
-                    label={() => (diffLayout() === "split" ? "Split" : "Unified")}
+                <View class="flex-row items-center gap-1.5">
+                  <View
+                    class={`flex-row items-stretch rounded-[5px] border overflow-hidden ${palette().border}`}
+                  >
+                    <View
+                      onPress={() => setDiffLayout("split")}
+                      class={`px-2 py-0.5 cursor-pointer ${
+                        diffLayout() === "split" ? palette().accentSoftBg : palette().hoverSoft
+                      }`}
+                    >
+                      <Text
+                        class={`text-[12px] ${
+                          diffLayout() === "split"
+                            ? `font-medium ${palette().accentStrongText}`
+                            : palette().textMuted
+                        }`}
+                      >
+                        {() => t("dw.split")}
+                      </Text>
+                    </View>
+                    <View
+                      onPress={() => setDiffLayout("unified")}
+                      class={`px-2 py-0.5 border-l cursor-pointer ${palette().border} ${
+                        diffLayout() === "unified" ? palette().accentSoftBg : palette().hoverSoft
+                      }`}
+                    >
+                      <Text
+                        class={`text-[12px] ${
+                          diffLayout() === "unified"
+                            ? `font-medium ${palette().accentStrongText}`
+                            : palette().textMuted
+                        }`}
+                      >
+                        {() => t("dw.unified")}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <IconButton
+                    svgIcon="external"
+                    iconSize={14}
                     size="xs"
-                    onPress={toggleDiffLayout}
-                  />
-                  <Button
-                    label="Diff Window ↗"
-                    size="xs"
-                    variant="secondary"
                     onPress={() => {
                       GitCrest.openDiffWindow(props.scope.repoId, filePath, "commit", oid, "", "");
                     }}
                   />
-                  <Button
-                    label="✕"
+                  <IconButton
+                    svgIcon="close"
+                    iconSize={13}
                     size="xs"
-                    variant="ghost"
                     onPress={() => {
                       props.scope.selectedCommitFilePath.set("");
                       props.scope.commitDiffSessionId.set("");

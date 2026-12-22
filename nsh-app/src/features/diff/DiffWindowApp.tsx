@@ -11,12 +11,20 @@ import {
   type ImageDiffDto,
   type StructureOutlineItemDto,
 } from "../../api/native";
-import { Badge, Button, IconButton, Tabs } from "../../components";
+import {
+  Badge,
+  BrandMark,
+  Button,
+  IconButton,
+  Tabs,
+  WindowCaptionControls,
+} from "../../components";
 import { formatCoreError } from "../../domain/i18n";
 import {
   cycleThemeMode,
   diffLayout,
   fullFileDiffMode,
+  setDiffLayout,
   themeMode,
   toggleDiffLayout,
   toggleFullFileDiffMode,
@@ -270,92 +278,140 @@ export function DiffWindowApp(props: { initial: DiffWindowParams }) {
 
   return (
     <View class={`flex-1 flex-col min-h-0 ${palette().canvas} ${palette().text}`}>
-      {/* DiffWindow Top Tab Bar */}
+      {/* DiffWindow Self-Drawn Frameless Header Bar (v0.1.13 `.diffWindowHeader`) */}
       <View
-        class={`flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surface} gap-2`
-        }
+        desktop={{ windowDrag: true }}
+        class={`h-[44px] flex-row items-center justify-between pl-4 pr-0 border-t ${palette().borderStrong} border-b ${palette().border} ${palette().canvas} gap-3`}
       >
-        <View class="flex-row items-center gap-2 flex-1 min-w-0">
-          <Badge label="Read-Only Diff" tone="accent" />
-          <Scroll horizontal class="flex-1 min-w-0">
-            <Tabs
-              items={() =>
-                tabs().map((tab) => ({
-                  id: tab.key,
-                  label: fileBasename(tab.path),
-                  meta:
-                    tab.scope === "commit"
-                      ? tab.commitOid.slice(0, 7)
-                      : tab.scope === "range"
-                        ? "compare"
-                        : tab.scope === "index"
-                          ? "staged"
-                          : undefined,
-                  closable: tabs().length > 1,
-                }))
-              }
-              activeId={() => activeKey()}
-              onSelect={(k) => activeKey.set(k)}
-              onClose={(k) => closeTab(k)}
-            />
-          </Scroll>
+        <View class="flex-row items-center gap-2.5 flex-1 min-w-0">
+          <BrandMark size={18} />
+          <Text class={`text-[13px] font-semibold truncate ${palette().text}`}>
+            {() => (activeTab() ? fileBasename(activeTab()!.path) : "Diff")}
+          </Text>
+          <Text class={`text-[12px] font-mono truncate ${palette().textMuted}`}>
+            {() => {
+              const p = activeTab()?.path ?? "";
+              const slash = p.lastIndexOf("/");
+              return slash > 0 ? p.slice(0, slash) : "";
+            }}
+          </Text>
+          <View
+            class={`px-2 py-0.5 rounded-full border ${palette().borderStrong}`}
+          >
+            <Text class={`text-[12px] leading-none ${palette().textMuted}`}>Read-only</Text>
+          </View>
         </View>
 
-        <View class="flex-row items-center gap-1.5">
-          <Button
-            label={() => (diffLayout() === "split" ? "Split" : "Unified")}
-            size="xs"
-            onPress={toggleDiffLayout}
-          />
+        <View desktop={{ windowDrag: false }} class="flex-row items-center h-full gap-2">
+          {() =>
+            !imageDiff() && sessionId() ? (
+              <View class="flex-row items-center gap-1.5 mr-1">
+                <Text class={`text-[12px] font-mono ${palette().successText}`}>
+                  +{diffStats().added}
+                </Text>
+                <Text class={`text-[12px] font-mono ${palette().dangerText}`}>
+                  -{diffStats().removed}
+                </Text>
+              </View>
+            ) : null
+          }
+
+          <View
+            class={`flex-row items-stretch rounded-[5px] border overflow-hidden ${palette().border}`}
+          >
+            <View
+              onPress={() => setDiffLayout("split")}
+              class={`px-2 py-0.5 cursor-pointer ${
+                diffLayout() === "split" ? palette().accentSoftBg : palette().hoverSoft
+              }`}
+            >
+              <Text
+                class={`text-[12px] ${
+                  diffLayout() === "split"
+                    ? `font-medium ${palette().accentStrongText}`
+                    : palette().textMuted
+                }`}
+              >
+                Split
+              </Text>
+            </View>
+            <View
+              onPress={() => setDiffLayout("unified")}
+              class={`px-2 py-0.5 border-l cursor-pointer ${palette().border} ${
+                diffLayout() === "unified" ? palette().accentSoftBg : palette().hoverSoft
+              }`}
+            >
+              <Text
+                class={`text-[12px] ${
+                  diffLayout() === "unified"
+                    ? `font-medium ${palette().accentStrongText}`
+                    : palette().textMuted
+                }`}
+              >
+                Unified
+              </Text>
+            </View>
+          </View>
+
           <Button
             label={() => (fullFileDiffMode() ? "Full" : "Hunks")}
             size="xs"
+            variant="ghost"
             active={() => fullFileDiffMode()}
             onPress={toggleFullFileDiffMode}
           />
           <Button
             label="Blame"
             size="xs"
+            variant="ghost"
             active={() => blameOn()}
             onPress={() => blameOn.set(!blameOn())}
           />
           <Button
             label="Outline"
             size="xs"
+            variant="ghost"
             active={() => showOutline()}
             onPress={() => showOutline.set(!showOutline())}
           />
           <IconButton
-            icon={() => (themeMode() === "dark" ? "◐" : "☀")}
+            svgIcon={() => (themeMode() === "dark" ? "moon" : "sun")}
+            iconSize={14}
+            size="xs"
             onPress={cycleThemeMode}
           />
+          <WindowCaptionControls />
         </View>
       </View>
 
-      {/* Active File Path & Telemetry Sub-bar */}
-      <View
-        class={`flex-row items-center justify-between px-3 py-1 border-b ${palette().border} ${palette().surfaceSoft}`
-        }
-      >
-        <Text class={`text-xs font-mono ${palette().textSecondary}`}>
-          {() => activeTab()?.path ?? "No file selected"}
-        </Text>
-        <View class="flex-row items-center gap-2">
-          {() =>
-            !imageDiff() && sessionId() ? (
-              <View class="flex-row items-center gap-1.5">
-                <Text class={`text-[11px] font-mono ${palette().successText}`}>
-                  +{diffStats().added}
-                </Text>
-                <Text class={`text-[11px] font-mono ${palette().dangerText}`}>
-                  -{diffStats().removed}
-                </Text>
-                <Badge label={`${diffStats().rows} rows · ${diffStats().buildMs.toFixed(1)}ms`} />
-              </View>
-            ) : null
-          }
-        </View>
-      </View>
+      {/* Document Tabs Strip (v0.1.13 `.diffWindowTabs`) */}
+      {() =>
+        tabs().length > 1 ? (
+          <View class={`h-[36px] flex-row items-end px-2.5 border-b ${palette().border} ${palette().canvas}`}>
+            <Scroll horizontal class="flex-1 min-w-0 h-full">
+              <Tabs
+                variant="document"
+                items={() =>
+                  tabs().map((tab) => ({
+                    id: tab.key,
+                    label: fileBasename(tab.path),
+                    dotColor:
+                      tab.scope === "index"
+                        ? palette().hex.green
+                        : tab.scope === "workingTree"
+                          ? palette().hex.amber
+                          : palette().hex.accentStrong,
+                    closable: tabs().length > 1,
+                  }))
+                }
+                activeId={() => activeKey()}
+                onSelect={(k) => activeKey.set(k)}
+                onClose={(k) => closeTab(k)}
+              />
+            </Scroll>
+          </View>
+        ) : null
+      }
 
       {/* Optional Blame Strip */}
       {() => {
@@ -364,10 +420,9 @@ export function DiffWindowApp(props: { initial: DiffWindowParams }) {
         const first = lines[0];
         return (
           <View
-            class={`px-3 py-1 border-b ${palette().border} ${palette().surface} flex-row items-center justify-between`
-            }
+            class={`px-3 py-1 border-b ${palette().border} ${palette().surfaceSoft} flex-row items-center justify-between`}
           >
-            <Text class={`text-[11px] font-mono ${palette().textSecondary}`}>
+            <Text class={`text-[12px] font-mono ${palette().textSecondary}`}>
               {first
                 ? `Blame (${lines.length} lines): L${first.lineNumber} ${first.shortOid} · ${first.authorName} — ${first.summary}`
                 : "No blame metadata for this file."}
@@ -379,8 +434,8 @@ export function DiffWindowApp(props: { initial: DiffWindowParams }) {
       {/* Error Banner */}
       {() =>
         errorText() ? (
-          <View class="px-3 py-2 bg-[#d98787]/15 border-b border-[#d98787]">
-            <Text class={`text-xs ${palette().dangerText}`}>{() => errorText()}</Text>
+          <View class={`px-3 py-2 border-b ${palette().dangerBg} ${palette().dangerBorder}`}>
+            <Text class={`text-[12px] ${palette().dangerText}`}>{() => errorText()}</Text>
           </View>
         ) : null
       }

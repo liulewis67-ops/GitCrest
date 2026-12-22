@@ -109,12 +109,14 @@ impl NativeComponent for NativeConflictView {
     fn render(&mut self, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
         let focus = self.focus.get_or_insert_with(|| cx.focus_handle()).clone();
         let is_dark = cx.theme().is_dark();
-        let bg = if is_dark { rgb(0x111318) } else { rgb(0xfbfbfc) };
-        let pane_hdr = if is_dark { rgb(0x181c24) } else { rgb(0xf1f5f9) };
-        let gutter_bg = if is_dark { rgb(0x141720) } else { rgb(0xeef2f7) };
-        let border_col = if is_dark { rgb(0x262b36) } else { rgb(0xe2e8f0) };
-        let fg = if is_dark { rgb(0xe6ebf5) } else { rgb(0x0f172a) };
-        let muted = if is_dark { rgb(0x7c8599) } else { rgb(0x64748b) };
+        let bg = if is_dark { rgb(0x171b21) } else { rgb(0xf1f3f5) };
+        let pane_hdr = if is_dark { rgb(0x1d232b) } else { rgb(0xfafbfc) };
+        let gutter_bg = if is_dark { rgb(0x20262e) } else { rgb(0xf4f6f8) };
+        let border_col = if is_dark { rgb(0x333b46) } else { rgb(0xdfe4e9) };
+        let fg = if is_dark { rgb(0xe6eaf0) } else { rgb(0x1d2732) };
+        let muted = if is_dark { rgb(0x8693a2) } else { rgb(0x646f7d) };
+        let ours_tint = if is_dark { rgba(0x6db6d820) } else { rgba(0x147ba516) };
+        let theirs_tint = if is_dark { rgba(0x8fcba020) } else { rgba(0x287b4616) };
 
         let Some(session_arc) = SESSIONS.get_conflict(&self.session_id) else {
             return Some(
@@ -205,8 +207,8 @@ impl NativeComponent for NativeConflictView {
                 })
         };
 
-        let left_pane = render_readonly_pane("Ours (Local)", &ours_lines, pane_hdr, border_col, fg, muted, rgba(0x3b82f620));
-        let right_pane = render_readonly_pane("Theirs (Incoming)", &theirs_lines, pane_hdr, border_col, fg, muted, rgba(0x10b98120));
+        let left_pane = render_readonly_pane("Current version (Ours)", &ours_lines, pane_hdr, border_col, fg, muted, ours_tint);
+        let right_pane = render_readonly_pane("Incoming version (Theirs)", &theirs_lines, pane_hdr, border_col, fg, muted, theirs_tint);
 
         let left_gutter = div()
             .w(px(40.0))
@@ -278,10 +280,10 @@ impl NativeComponent for NativeConflictView {
                     .justify_between()
                     .child(
                         div()
-                            .text_xs()
+                            .text_size(px(12.0))
                             .text_color(fg)
                             .child(SharedString::from(format!(
-                                "Merged Result (Editable Rope + IME) · {blocks_count} conflict(s)"
+                                "Result · {blocks_count} conflict(s)"
                             ))),
                     )
                     .child(

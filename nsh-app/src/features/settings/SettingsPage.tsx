@@ -19,7 +19,7 @@ import {
   type SigningTestDto,
 } from "../../api/native";
 import { Badge, Button, ShortcutRecorder } from "../../components";
-import { formatCoreError, localeSignal, setLocale, t } from "../../domain/i18n";
+import { formatCoreError, localeSignal, setLocale, t, uiText } from "../../domain/i18n";
 import { shortcutActions } from "../../domain/shortcuts";
 import {
   activeRepository,
@@ -31,6 +31,7 @@ import {
   fullFileDiffMode,
   ignoreWhitespace,
   pushNotice,
+  refreshAiConfigured,
   resetShortcutBindings,
   resetZoom,
   setActivePage,
@@ -146,7 +147,9 @@ export function SettingsPage() {
 
   async function loadAiSection() {
     try {
-      aiSettings.set(await GitCrest.getAiSettings());
+      const cfg = await GitCrest.getAiSettings();
+      aiSettings.set(cfg);
+      void refreshAiConfigured();
     } catch (err) {
       pushNotice("error", "Could not load AI settings", formatCoreError(err));
     }
@@ -208,24 +211,28 @@ export function SettingsPage() {
             {() => t("titlebar.settings")}
           </Text>
           <Button
-            label="← Back"
+            label={() => uiText("← 返回", "← Back")}
             size="xs"
             variant="ghost"
             onPress={() => setActivePage(activeRepository() ? "workspace" : "welcome")}
           />
         </View>
-        <View class="flex-col p-2 gap-1">
+        <View class="flex-col p-2 gap-0.5">
           {navItems.map((item) => (
             <View
               onPress={() => section.set(item.id)}
-              class={`px-2.5 py-2 rounded-md cursor-pointer flex-row items-center justify-between ${
-                  section() === item.id ? palette().accentSoftBg : ""
+              class={`px-3 py-2 rounded-[5px] cursor-pointer flex-row items-center justify-between ${
+                  section() === item.id
+                    ? `${palette().accentSoftBg} border-l-2 ${palette().accentBorder}`
+                    : palette().hoverSoft
                 }`
               }
             >
               <Text
-                class={`text-xs font-medium ${
-                    section() === item.id ? palette().accentText : palette().textSecondary
+                class={`text-[13px] ${
+                    section() === item.id
+                      ? `font-semibold ${palette().text}`
+                      : `font-medium ${palette().textSecondary}`
                   }`
                 }
               >
@@ -539,13 +546,13 @@ export function SettingsPage() {
                     )}
                     {testRes ? (
                       <View
-                        class={`p-2 rounded border ${
+                        class={`p-2.5 rounded-[5px] border ${
                           testRes.ok
-                            ? "border-emerald-500/40 bg-emerald-500/10"
-                            : "border-red-500/40 bg-red-500/10"
+                            ? `${palette().successBorder} ${palette().successBg}`
+                            : `${palette().dangerBorder} ${palette().dangerBg}`
                         }`}
                       >
-                        <Text class={`text-xs ${testRes.ok ? "text-emerald-300" : "text-red-300"}`}>
+                        <Text class={`text-[12px] ${testRes.ok ? palette().successText : palette().dangerText}`}>
                           {testRes.message} {testRes.detail ? `— ${testRes.detail}` : ""}
                         </Text>
                       </View>
@@ -783,6 +790,7 @@ export function SettingsPage() {
                                       JSON.stringify(cfg.providers),
                                     );
                                     aiSettings.set(next);
+                                    void refreshAiConfigured();
                                     pushNotice("success", "Active AI provider updated", p.name);
                                   }}
                                 />
@@ -802,6 +810,7 @@ export function SettingsPage() {
                                     JSON.stringify(remaining),
                                   );
                                   aiSettings.set(next);
+                                  void refreshAiConfigured();
                                   pushNotice("info", "Removed AI provider", p.name);
                                 }}
                               />
@@ -891,6 +900,7 @@ export function SettingsPage() {
                                 JSON.stringify(payload),
                               );
                               aiSettings.set(saved);
+                              void refreshAiConfigured();
                               aiName.set("");
                               aiApiKey.set("");
                               pushNotice("success", "Saved AI provider");
@@ -962,13 +972,11 @@ export function SettingsPage() {
                 <View class={`p-4 rounded-lg border ${palette().border} ${palette().surface} flex-col gap-3`}>
                   <View class="flex-row items-center justify-between">
                     <View class="flex-col gap-0.5">
-                      <Text class={`text-xs font-semibold ${palette().text}`}>
-                        GitCrest Native Desktop (NSH + GPUI)
+                      <Text class={`text-[13px] font-semibold ${palette().text}`}>
+                        GitCrest Desktop
                       </Text>
-                      <Text class={`text-[11px] ${palette().textMuted}`}>
-                        {() =>
-                          `v${updateStatus().currentVersion} · ${updateStatus().platform} · In-process gitcrest-core · Zero WebView / Zero HTTP`
-                        }
+                      <Text class={`text-[12px] ${palette().textMuted}`}>
+                        {() => `v${updateStatus().currentVersion} · ${updateStatus().platform}`}
                       </Text>
                     </View>
                     {() => {
@@ -996,9 +1004,9 @@ export function SettingsPage() {
                   }}
                   <View class="flex-row items-center gap-2">
                     <Button
-                      label={checkingUpdates() ? "Checking..." : "Check for Updates"}
+                      label={() => (checkingUpdates() ? "Checking..." : "Check for Updates")}
                       size="sm"
-                      disabled={checkingUpdates()}
+                      disabled={() => checkingUpdates()}
                       onPress={() => void runUpdateCheck()}
                     />
                     {() =>

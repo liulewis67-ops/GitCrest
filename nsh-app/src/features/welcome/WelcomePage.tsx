@@ -1,18 +1,17 @@
-// Welcome Page: Native folder open/init actions, drag-and-drop hint, searchable Recent Repositories
-// (favorites pinned first, availability state, star/unstar, locate missing, remove confirmation).
+// Welcome Page faithfully restored from v0.1.13 (`src/pages/welcome/WelcomePage.tsx` & `DESIGN.md` D4):
+// Leads with "Recent repositories" when populated, single clean action row (Open / Clone / Initialize),
+// borderless scannable repository rows with state icon, parent disambiguation, quiet HEAD/branch,
+// star favorite toggle, locate/remove actions, and minimal privacy footer.
 
 import { computed, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { GitCrest } from "../../api/native";
-import { Badge, Button, IconButton } from "../../components";
+import { Button, Icon, IconButton } from "../../components";
 import { t } from "../../domain/i18n";
-import { displayShortcut } from "../../domain/shortcuts";
 import {
   catalogLoading,
-  desktopState,
   openDialog,
   openRepository,
-  shortcutPreferences,
   sortedRecentRepositories,
   toggleRepositoryFavorite,
 } from "../../stores";
@@ -23,9 +22,26 @@ export interface WelcomePageProps {
   onInitLocalFolder: () => void;
 }
 
+/** Disambiguate duplicate repository names by showing shortest parent folder name (v0.1.13 D4). */
+function computeDuplicateParents(repos: ReadonlyArray<{ name: string; path: string }>): Map<string, string> {
+  const counts = new Map<string, number>();
+  for (const r of repos) {
+    counts.set(r.name, (counts.get(r.name) ?? 0) + 1);
+  }
+  const map = new Map<string, string>();
+  for (const r of repos) {
+    if ((counts.get(r.name) ?? 0) > 1) {
+      const parts = r.path.split(/[\\/]/).filter(Boolean);
+      if (parts.length >= 2) {
+        map.set(r.path, parts[parts.length - 2]);
+      }
+    }
+  }
+  return map;
+}
+
 export function WelcomePage(props: WelcomePageProps) {
   const searchQuery = signal("");
-  const quickPath = signal("");
 
   const filteredRepos = computed(() => {
     const q = searchQuery().trim().toLowerCase();
@@ -39,12 +55,7 @@ export function WelcomePage(props: WelcomePageProps) {
     );
   });
 
-  async function handleQuickOpen() {
-    const path = quickPath().trim();
-    if (!path) return;
-    const id = await openRepository(path);
-    if (id) quickPath.set("");
-  }
+  const duplicateParents = computed(() => computeDuplicateParents(sortedRecentRepositories()));
 
   async function handleLocateRepo() {
     const chosen = await GitCrest.chooseFolder("Locate Repository Folder");
@@ -54,203 +65,250 @@ export function WelcomePage(props: WelcomePageProps) {
   }
 
   return (
-    <View class="flex-1 flex-col items-center justify-between px-8 py-8 min-h-0">
-      <View class="w-[680px] max-w-full flex-1 flex-col gap-5 min-h-0">
-        {/* Hero Intro & Primary Repository Actions */}
-        <View class="flex-col gap-2">
-          <Text class={`text-2xl font-semibold ${palette().text}`}>
-            {() => `${t("welcome.title1")} ${t("welcome.title2")}`}
+    <View class="flex-1 flex-col items-center justify-between px-12 pt-10 pb-6 min-h-0">
+      <View class="w-[960px] max-w-full flex-1 flex-col min-h-0">
+        {/* Heading & Single Action Row (v0.1.13 D4: Recent repositories leads when populated) */}
+        <View class="flex-col">
+          <Text class={`text-[22px] font-semibold tracking-tight ${palette().text}`}>
+            {() =>
+              sortedRecentRepositories().length > 0
+                ? t("welcome.recent")
+                : `${t("welcome.title1")} ${t("welcome.title2")}`
+            }
           </Text>
-          <Text class={`text-xs ${palette().textSecondary}`}>
-            {() => t("welcome.subtitle")}
-          </Text>
-          <View class="flex-row items-center gap-2 mt-2">
+
+          {() =>
+            sortedRecentRepositories().length === 0 ? (
+              <Text class={`text-[13px] mt-2.5 leading-relaxed ${palette().textSecondary}`}>
+                {() => t("welcome.subtitle")}
+              </Text>
+            ) : null
+          }
+
+          <View class="flex-row items-center gap-2 mt-5 mb-6">
             <Button
               label={() => (catalogLoading() ? t("welcome.opening") : t("welcome.openLocal"))}
-              shortcut={displayShortcut(shortcutPreferences().openRepository)}
+              icon="plus"
               variant="primary"
+              size="md"
               disabled={() => catalogLoading()}
               onPress={props.onOpenLocalFolder}
             />
             <Button
-              label={() => t("welcome.init")}
-              shortcut={displayShortcut(shortcutPreferences().initializeRepository)}
+              label={() => t("welcome.clone")}
+              icon="download"
               variant="secondary"
-              disabled={() => catalogLoading()}
-              onPress={props.onInitLocalFolder}
-            />
-            <Button
-              label="Clone..."
-              variant="secondary"
+              size="md"
               disabled={() => catalogLoading()}
               onPress={() => openDialog({ kind: "clone" })}
             />
-            <View class="flex-row items-center gap-1.5 flex-1 ml-2">
-              <Input
-                class={`flex-1 px-2.5 py-1 rounded border ${palette().border} ${palette().surface} text-xs ${palette().text}`
-                }
-                placeholder="Or paste local repository path..."
-                value={quickPath()}
-                onChange={({ value }: { value: string }) => quickPath.set(value)}
-              />
-              <Button
-                label={t("welcome.open")}
-                variant="secondary"
-                size="sm"
-                disabled={() => !quickPath().trim() || catalogLoading()}
-                onPress={handleQuickOpen}
-              />
-            </View>
+            <Button
+              label={() => t("welcome.init")}
+              icon="folderPlus"
+              variant="secondary"
+              size="md"
+              disabled={() => catalogLoading()}
+              onPress={props.onInitLocalFolder}
+            />
           </View>
         </View>
 
-        {/* Recent Repositories Section */}
-        <View class="flex-1 flex-col gap-2 min-h-0">
-          <View class="flex-row items-center justify-between gap-2">
-            <View class="flex-row items-center gap-2">
-              <Text class={`text-xs font-semibold ${palette().text}`}>
-                {() => t("welcome.recent")}
-              </Text>
-              <Badge label={() => String(sortedRecentRepositories().length)} />
-            </View>
-            <Input
-              class={`w-64 px-2.5 py-1 rounded border ${palette().border} ${palette().surface} text-xs ${palette().text}`
-              }
-              placeholder={t("welcome.searchRecent")}
-              value={searchQuery()}
-              onChange={({ value }: { value: string }) => searchQuery.set(value)}
-            />
-          </View>
-
-          <Scroll
-            class={`flex-1 min-h-0 rounded-md border ${palette().border} ${palette().surface}`
-            }
-          >
-            {() => {
-              const all = sortedRecentRepositories();
-              if (all.length === 0) {
-                return (
-                  <View class="p-8 items-center justify-center flex-col gap-2">
-                    <Text class={`text-sm font-medium ${palette().text}`}>
+        {/* Recent Repositories List */}
+        <View class="flex-1 flex-col min-h-0">
+          {() => {
+            const all = sortedRecentRepositories();
+            if (all.length === 0) {
+              return (
+                <View class="flex-col gap-2 pt-2">
+                  <Text class={`text-[14px] font-semibold ${palette().text}`}>
+                    {() => t("welcome.recent")}
+                  </Text>
+                  <View class="py-8 flex-col gap-1.5">
+                    <Text class={`text-[14px] font-medium ${palette().text}`}>
                       {() => t("welcome.emptyTitle")}
                     </Text>
-                    <Text class={`text-xs ${palette().textMuted}`}>
-                      Choose a folder above or drag & drop any Git repository folder onto this window.
+                    <Text class={`text-[13px] ${palette().textSecondary}`}>
+                      {() => t("welcome.emptyBody")}
                     </Text>
                   </View>
-                );
-              }
-              const list = filteredRepos();
-              if (list.length === 0) {
-                return (
-                  <View class="p-6 items-center">
-                    <Text class={`text-xs ${palette().textMuted}`}>
-                      {() => t("welcome.noMatches")}
-                    </Text>
-                  </View>
-                );
-              }
-              return list.map((repo) => {
-                const missing = repo.availability === "missing";
-                const stateDot = missing
-                  ? "bg-[#d98787]"
-                  : repo.state !== "normal"
-                    ? "bg-[#d4b477]"
-                    : "bg-[#8fcba0]";
-                const hoverBg =
-                  palette().mode === "light" ? "hover:bg-[#eef2f6]" : "hover:bg-[#232a33]";
-                return (
-                  <View
-                    onPress={() => {
-                      if (missing) {
-                        void handleLocateRepo();
-                      } else {
-                        void openRepository(repo.path);
-                      }
-                    }}
-                    class={`flex-row items-center justify-between px-3 py-2.5 border-b cursor-pointer ${palette().border} ${hoverBg} gap-3`
-                    }
-                  >
-                    <View class="flex-row items-center gap-2.5 flex-1 min-w-0">
-                      <View class={`w-2 h-2 rounded-full ${stateDot}`} />
-                      <View class="flex-col gap-0.5 flex-1 min-w-0">
-                        <View class="flex-row items-center gap-1.5">
-                          <Text class={`text-xs font-semibold ${palette().text}`}>
-                            {repo.name}
-                          </Text>
-                          {repo.isFavorite ? <Badge label="★" tone="warning" /> : null}
-                          {repo.state !== "normal" && !missing ? (
-                            <Badge label={repo.state} tone="warning" />
-                          ) : null}
-                        </View>
-                        <Text
-                          class={`text-[11px] ${missing ? palette().dangerText : palette().textMuted}`
-                          }
-                        >
-                          {missing ? `${t("rr.unavailable")} · ${repo.path}` : repo.path}
-                        </Text>
-                      </View>
-                    </View>
+                </View>
+              );
+            }
 
-                    <View class="flex-row items-center gap-1.5">
-                      <Badge
-                        label={
-                          missing
-                            ? t("rr.unavailable")
-                            : repo.detached
-                              ? "detached"
-                              : repo.branch || "unborn"
-                        }
-                        tone={missing ? "danger" : "accent"}
-                      />
-                      <IconButton
-                        icon={repo.isFavorite ? "★" : "☆"}
-                        onPress={() => void toggleRepositoryFavorite(repo.repoId)}
-                      />
-                      {missing ? (
-                        <Button
-                          label={t("welcome.locate")}
-                          size="xs"
-                          variant="secondary"
-                          onPress={() => void handleLocateRepo()}
-                        />
-                      ) : null}
-                      <Button
-                        label={t("welcome.remove")}
-                        size="xs"
-                        variant="ghost"
-                        onPress={() =>
-                          openDialog({
-                            kind: "confirmRemoveRepo",
-                            repoId: repo.repoId,
-                            repoName: repo.name,
-                          })
-                        }
-                      />
-                    </View>
+            return (
+              <View class="flex-1 flex-col min-h-0">
+                {/* Search Header */}
+                <View
+                  class={`flex-row items-center justify-between gap-3 pb-3 border-b ${palette().border}`}
+                >
+                  <View class="flex-row items-center gap-2 w-[400px] max-w-full">
+                    <Icon name="search" size={15} tone="muted" />
+                    <Input
+                      class={`flex-1 h-[34px] px-2.5 ${palette().inputClass}`}
+                      placeholder={t("welcome.searchRecent")}
+                      value={searchQuery()}
+                      onChange={({ value }: { value: string }) => searchQuery.set(value)}
+                    />
                   </View>
-                );
-              });
-            }}
-          </Scroll>
+                  <Text class={`text-[12px] ${palette().textSecondary}`}>
+                    {() => t("welcome.favoritesFirst")}
+                  </Text>
+                </View>
+
+                <Scroll class="flex-1 min-h-0">
+                  {() => {
+                    const list = filteredRepos();
+                    const parents = duplicateParents();
+                    if (list.length === 0) {
+                      return (
+                        <View class="py-8">
+                          <Text class={`text-[13px] ${palette().textSecondary}`}>
+                            {() => t("welcome.noMatches")}
+                          </Text>
+                        </View>
+                      );
+                    }
+                    return list.map((repo) => {
+                      const missing = repo.availability === "missing";
+                      const state = missing
+                        ? "missing"
+                        : repo.detached
+                          ? "detached"
+                          : repo.state !== "normal"
+                            ? "busy"
+                            : "ready";
+                      const parentSuffix = parents.get(repo.path);
+
+                      return (
+                        <View
+                          class={`flex-row items-center gap-2.5 min-h-[62px] px-2 py-2 border-b ${palette().border} ${palette().hoverSoft}`}
+                        >
+                          {/* State Indicator Icon */}
+                          <View class="w-4 items-center justify-center">
+                            <Icon
+                              name={state === "ready" ? "circle" : "warning"}
+                              size={state === "ready" ? 11 : 15}
+                              tone={state === "ready" ? "success" : "warning"}
+                            />
+                          </View>
+
+                          {/* Main Clickable Repository Identity + Branch */}
+                          <View
+                            onPress={() => {
+                              if (missing) {
+                                void handleLocateRepo();
+                              } else {
+                                void openRepository(repo.path);
+                              }
+                            }}
+                            class="flex-1 flex-row items-center justify-between gap-4 py-1 cursor-pointer min-w-0"
+                          >
+                            <View class="flex-col gap-1 flex-1 min-w-0">
+                              <View class="flex-row items-center gap-2 min-w-0">
+                                <Text class={`text-[13px] font-semibold truncate ${palette().text}`}>
+                                  {repo.name}
+                                </Text>
+                                {repo.isFavorite ? (
+                                  <Text class={`text-[12px] ${palette().textMuted}`}>
+                                    {() => t("welcome.favoriteSuffix")}
+                                  </Text>
+                                ) : null}
+                                {parentSuffix ? (
+                                  <Text class={`text-[12px] ${palette().textSecondary}`}>
+                                    {parentSuffix}
+                                  </Text>
+                                ) : null}
+                              </View>
+                              <Text
+                                class={`text-[12px] truncate ${
+                                  missing ? palette().warningText : palette().textSecondary
+                                }`}
+                              >
+                                {missing
+                                  ? t("welcome.unavailable", { path: repo.path })
+                                  : repo.path}
+                              </Text>
+                            </View>
+
+                            {/* Quiet Branch Label */}
+                            <View class="flex-row items-center gap-1.5 max-w-[240px]">
+                              {!missing && !repo.detached && repo.head ? (
+                                <Text class={`text-[12px] font-semibold ${palette().textMuted}`}>
+                                  HEAD
+                                </Text>
+                              ) : null}
+                              <Text
+                                class={`text-[12px] truncate ${
+                                  missing ? palette().warningText : palette().textSecondary
+                                }`}
+                              >
+                                {missing
+                                  ? t("rr.unavailable")
+                                  : repo.detached
+                                    ? t("welcome.detached")
+                                    : repo.branch || t("welcome.unborn")}
+                              </Text>
+                            </View>
+                          </View>
+
+                          {/* Row Actions */}
+                          <View class="flex-row items-center gap-1">
+                            <View
+                              onPress={() => void toggleRepositoryFavorite(repo.repoId)}
+                              class={`w-[30px] h-[30px] items-center justify-center rounded-[4px] cursor-pointer ${palette().hoverSurface}`}
+                            >
+                              <Icon
+                                name={repo.isFavorite ? "starFilled" : "star"}
+                                size={14}
+                                tone={repo.isFavorite ? "warning" : "muted"}
+                              />
+                            </View>
+                            {missing ? (
+                              <Button
+                                label={() => t("welcome.locate")}
+                                size="xs"
+                                variant="ghost"
+                                onPress={() => void handleLocateRepo()}
+                              />
+                            ) : null}
+                            <Button
+                              label={() => t("welcome.remove")}
+                              size="xs"
+                              variant="ghost"
+                              onPress={() =>
+                                openDialog({
+                                  kind: "confirmRemoveRepo",
+                                  repoId: repo.repoId,
+                                  repoName: repo.name,
+                                })
+                              }
+                            />
+                          </View>
+                        </View>
+                      );
+                    });
+                  }}
+                </Scroll>
+              </View>
+            );
+          }}
         </View>
       </View>
 
-      {/* Footer */}
+      {/* Calm v0.1.13 Footer */}
       <View
-        class={`w-[680px] max-w-full flex-row items-center justify-between pt-3 mt-3 border-t ${palette().border}`
-        }
+        class={`w-[960px] max-w-full flex-row items-center justify-between pt-5 mt-4 border-t ${palette().border}`}
       >
-        <Text class={`text-[11px] ${palette().textMuted}`}>
-          {() => `${t("welcome.private")} · ${t("welcome.onDevice")} · Drop a folder anywhere to open`}
-        </Text>
-        <Text class={`text-[11px] font-mono ${palette().textMuted}`}>
-          {() =>
-            desktopState().coldStartMs > 0
-              ? `GitCrest NSH · Cold ${desktopState().coldStartMs.toFixed(0)}ms`
-              : "GitCrest NSH Native"
-          }
-        </Text>
+        <View class="flex-row items-center gap-2.5">
+          <Text class={`text-[12px] ${palette().textSecondary}`}>
+            {() => t("welcome.private")}
+          </Text>
+          <View class={`w-[1px] h-3 ${palette().borderStrong} border-l`} />
+          <Text class={`text-[12px] ${palette().textSecondary}`}>
+            {() => t("welcome.onDevice")}
+          </Text>
+        </View>
+        <Text class={`text-[12px] ${palette().textMuted}`}>v0.2.0</Text>
       </View>
     </View>
   );

@@ -1,75 +1,81 @@
-// Tree-sitter AST Structure Outline powered by `crates/gitcrest-syntax`.
-// Clicking any changed symbol jumps `<NativeDiffView />` straight to its anchor line.
+// Tree-sitter AST Structure Outline matching v0.1.13 `.structureOutline`.
 
 import { Scroll, Text, View } from "nsh";
 import type { StructureOutlineItemDto } from "../../api/native";
-import { Badge } from "../../components";
+import { Badge, IconButton } from "../../components";
 import { palette } from "../../theme/tokens";
 
 export interface StructureOutlineProps {
   items: () => readonly StructureOutlineItemDto[];
   onSelectLine: (line: number) => void;
+  onClose?: () => void;
 }
 
 export function StructureOutline(props: StructureOutlineProps) {
   return (
     <View
-      class={`w-60 border-l ${palette().border} ${palette().surface} flex-col min-h-0`
-      }
+      class={`w-[260px] border-r ${palette().border} ${palette().surfaceRaised} flex-col min-h-0`}
     >
       <View
-        class={`flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surfaceSoft}`
-        }
+        class={`h-[34px] flex-row items-center justify-between px-3 border-b ${palette().border}`}
       >
-        <Text class={`text-[11px] font-semibold ${palette().textSecondary}`}>
-          Code Structure Outline
-        </Text>
-        <Badge label={() => String(props.items().length)} tone="accent" />
+        <View class="flex-row items-center gap-2">
+          <Text class={`text-[12px] font-semibold ${palette().text}`}>Code structure</Text>
+          <Badge label={() => String(props.items().length)} tone="accent" />
+        </View>
+        {props.onClose ? (
+          <IconButton svgIcon="close" iconSize={13} size="xs" onPress={props.onClose} />
+        ) : null}
       </View>
 
-      <Scroll class="flex-1 min-h-0">
+      <Scroll class="flex-1 min-h-0 p-1.5">
         {() => {
           const list = props.items();
           if (list.length === 0) {
             return (
-              <View class="p-4 items-center">
-                <Text class={`text-[11px] ${palette().textMuted}`}>
-                  No AST symbols detected for this diff.
+              <View class="p-3">
+                <Text class={`text-[12px] ${palette().textMuted}`}>
+                  No changed code symbols detected.
                 </Text>
               </View>
             );
           }
           return list.map((item) => {
-            const padLeft = Math.min(item.depth, 4) * 10 + 10;
-            const tone =
+            const padLeft = Math.min(item.depth, 4) * 10 + 8;
+            const statusColor =
               item.status === "added"
-                ? "success"
+                ? palette().successText
                 : item.status === "removed"
-                  ? "danger"
-                  : "accent";
+                  ? palette().dangerText
+                  : palette().warningText;
+            const statusChar =
+              item.status === "added" ? "+" : item.status === "removed" ? "−" : "•";
             return (
               <View
                 onPress={() => {
                   if (item.anchorLine > 0) props.onSelectLine(item.anchorLine);
                 }}
                 style={{ paddingLeft: padLeft }}
-                class={`flex-row items-center justify-between pr-2.5 py-1.5 border-b ${palette().border} gap-1.5`
-                }
+                class={`flex-row items-center justify-between pr-2 py-1.5 rounded-[4px] gap-1.5 cursor-pointer ${palette().hoverSoft}`}
               >
-                <View class="flex-col flex-1 min-w-0">
-                  <View class="flex-row items-center gap-1">
-                    <Text class={`text-[10px] font-mono ${palette().textMuted}`}>
-                      {item.kind.slice(0, 4)}
-                    </Text>
-                    <Text class={`text-xs font-medium ${palette().text}`}>{item.name}</Text>
-                  </View>
-                  <Text class={`text-[10px] font-mono ${palette().textMuted}`}>
-                    {item.anchorLine > 0
-                      ? `L${item.anchorLine}${item.detail ? ` · ${item.detail}` : ""}`
-                      : item.detail || `${item.atomCount} changes`}
+                <View class="flex-row items-center gap-1.5 flex-1 min-w-0">
+                  <Text class={`text-[12px] font-bold w-3 ${statusColor}`}>{statusChar}</Text>
+                  <Text class={`text-[12px] ${palette().textMuted}`}>
+                    {item.kind.slice(0, 4)}
+                  </Text>
+                  <Text
+                    class={`text-[12px] font-mono truncate flex-1 ${
+                      item.status === "removed" ? `line-through ${palette().textMuted}` : palette().text
+                    }`}
+                  >
+                    {item.name}
                   </Text>
                 </View>
-                <Badge label={item.status[0]?.toUpperCase() ?? "M"} tone={tone} />
+                {item.anchorLine > 0 ? (
+                  <Text class={`text-[12px] font-mono ${palette().textMuted}`}>
+                    L{item.anchorLine}
+                  </Text>
+                ) : null}
               </View>
             );
           });

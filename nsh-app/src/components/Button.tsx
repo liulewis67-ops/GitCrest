@@ -1,18 +1,22 @@
-// Atomic Button, IconButton, and Badge primitives styled with GitCrest semantic tokens.
+// Atomic Button, IconButton, Badge, and Kbd primitives matching v0.1.13 `.gcButton` & `DESIGN.md`.
 
 import { Text, View } from "nsh";
 import { palette } from "../theme/tokens";
+import { Icon, type IconName, type IconTone } from "./Icon";
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 export type ButtonSize = "xs" | "sm" | "md";
 
 export interface ButtonProps {
   label: string | (() => string);
+  icon?: IconName | (() => IconName);
+  rightIcon?: IconName | (() => IconName);
   variant?: ButtonVariant;
   size?: ButtonSize;
   disabled?: boolean | (() => boolean);
   active?: boolean | (() => boolean);
   shortcut?: string;
+  class?: string;
   onPress: () => void;
 }
 
@@ -24,16 +28,38 @@ function readString(value: string | (() => string)): string {
   return typeof value === "function" ? value() : value;
 }
 
+export function Kbd(props: { label: string | (() => string) }) {
+  return (
+    <View
+      class={`px-1.5 py-[2px] rounded-[4px] border ${palette().borderStrong} ${palette().canvas}`}
+    >
+      <Text class={`text-[11px] leading-none font-mono ${palette().textMuted}`}>
+        {() => readString(props.label)}
+      </Text>
+    </View>
+  );
+}
+
 export function Button(props: ButtonProps) {
   const variant = props.variant ?? "secondary";
   const size = props.size ?? "sm";
 
   const sizeClass =
     size === "xs"
-      ? "px-2 py-0.5 rounded"
+      ? "h-[26px] px-2 rounded-[5px] gap-1.5"
       : size === "md"
-        ? "px-3.5 py-1.5 rounded-md"
-        : "px-2.5 py-1 rounded-md";
+        ? "h-[34px] px-3 rounded-[6px] gap-2"
+        : "h-[30px] px-2.5 rounded-[5px] gap-1.5";
+
+  const textSize = size === "xs" ? "text-[12px]" : "text-[13px]";
+  const iconSize = size === "xs" ? 13 : 15;
+
+  const iconTone = (): IconTone => {
+    if (variant === "primary") return "onAccent";
+    if (variant === "danger") return "danger";
+    if (readBool(props.active)) return "accentStrong";
+    return variant === "ghost" ? "secondary" : "text";
+  };
 
   return (
     <View
@@ -44,52 +70,72 @@ export function Button(props: ButtonProps) {
         const p = palette();
         const isDisabled = readBool(props.disabled);
         const isActive = readBool(props.active);
-        const opacity = isDisabled ? "opacity-45" : "cursor-pointer hover:opacity-90";
+        const interact = isDisabled ? "opacity-55" : "cursor-pointer";
+        const extra = props.class ? ` ${props.class}` : "";
+
         if (variant === "primary") {
-          const textTone = p.mode === "light" ? "text-white" : "text-[#10232c]";
-          return `flex-row items-center gap-1.5 ${sizeClass} ${p.accentBg} ${textTone} ${opacity}`;
+          const surface = isDisabled
+            ? `${p.surfaceRaised} ${p.border}`
+            : `${p.accentBg} ${p.accentBorder} ${p.accentHoverBg}`;
+          return `flex-row items-center justify-center border ${sizeClass} ${surface} ${interact}${extra}`;
         }
         if (variant === "danger") {
-          return `flex-row items-center gap-1.5 ${sizeClass} ${p.dangerBg} border ${p.border} ${opacity}`;
+          const hover = isDisabled ? "" : "hover:opacity-90";
+          return `flex-row items-center justify-center border ${sizeClass} ${p.dangerBg} ${p.dangerBorder} ${hover} ${interact}${extra}`;
         }
         if (variant === "ghost") {
-          const bg = isActive ? p.accentSoftBg : "";
-          return `flex-row items-center gap-1.5 ${sizeClass} ${bg} ${opacity}`;
+          const bg = isActive ? p.accentSoftBg : isDisabled ? "" : p.hoverSurface;
+          return `flex-row items-center justify-center ${sizeClass} ${bg} ${interact}${extra}`;
         }
-        const activeStyle = isActive
-          ? `${p.accentSoftBg} border-[#6db6d8]`
-          : `${p.surfaceRaised} ${p.border}`;
-        return `flex-row items-center gap-1.5 ${sizeClass} border ${activeStyle} ${opacity}`;
+        const style = isActive
+          ? `${p.accentSoftBg} ${p.accentBorder}`
+          : `${p.surfaceRaised} ${p.borderStrong} ${isDisabled ? "" : p.hoverSoft}`;
+        return `flex-row items-center justify-center border ${sizeClass} ${style} ${interact}${extra}`;
       })()}
     >
+      {props.icon ? <Icon name={props.icon} size={iconSize} tone={iconTone} /> : null}
       <Text
         class={(() => {
           const p = palette();
-          const weight = variant === "primary" ? "font-semibold" : "font-medium";
+          const isDisabled = readBool(props.disabled);
+          const isActive = readBool(props.active);
+          const weight =
+            variant === "primary"
+              ? "font-semibold"
+              : variant === "ghost"
+                ? isActive
+                  ? "font-semibold"
+                  : "font-medium"
+                : "font-medium";
           const color =
             variant === "primary"
-              ? p.mode === "light"
-                ? "text-white"
-                : "text-[#10232c]"
+              ? isDisabled
+                ? p.textSecondary
+                : p.onAccentText
               : variant === "danger"
                 ? p.dangerText
-                : readBool(props.active)
-                  ? p.accentText
-                  : p.text;
-          return `text-xs ${weight} ${color}`;
+                : isActive
+                  ? p.accentStrongText
+                  : variant === "ghost"
+                    ? p.textSecondary
+                    : p.text;
+          return `${textSize} leading-none ${weight} ${color}`;
         })()}
       >
         {() => readString(props.label)}
       </Text>
-      {props.shortcut ? (
-        <Text class={`text-[11px] ${palette().textMuted}`}>{props.shortcut}</Text>
-      ) : null}
+      {props.rightIcon ? <Icon name={props.rightIcon} size={13} tone="muted" /> : null}
+      {props.shortcut ? <Kbd label={props.shortcut} /> : null}
     </View>
   );
 }
 
 export interface IconButtonProps {
-  icon: string | (() => string);
+  icon?: string | (() => string);
+  svgIcon?: IconName | (() => IconName);
+  iconSize?: number;
+  variant?: "ghost" | "secondary";
+  size?: "xs" | "sm";
   title?: string;
   active?: boolean | (() => boolean);
   disabled?: boolean | (() => boolean);
@@ -97,6 +143,10 @@ export interface IconButtonProps {
 }
 
 export function IconButton(props: IconButtonProps) {
+  const variant = props.variant ?? "ghost";
+  const sz = props.size ?? "sm";
+  const box = sz === "xs" ? "w-[26px] h-[26px]" : "w-[30px] h-[30px]";
+
   return (
     <View
       onPress={() => {
@@ -106,18 +156,39 @@ export function IconButton(props: IconButtonProps) {
         const p = palette();
         const isActive = readBool(props.active);
         const isDisabled = readBool(props.disabled);
-        const bg = isActive ? p.accentSoftBg : p.surfaceRaised;
-        return `px-2 py-1 rounded border ${p.border} ${bg} ${isDisabled ? "opacity-45" : "cursor-pointer hover:opacity-90"}`;
+        const interact = isDisabled ? "opacity-35" : "cursor-pointer";
+        if (variant === "secondary") {
+          const bg = isDisabled
+            ? `${p.surfaceSoft} ${p.border}`
+            : isActive
+              ? `${p.accentSoftBg} ${p.accentBorder}`
+              : `${p.surfaceRaised} ${p.border} ${p.hoverSoft}`;
+          return `${box} items-center justify-center rounded-[5px] border ${bg} ${interact}`;
+        }
+        const bg = isActive && !isDisabled ? p.accentSoftBg : isDisabled ? "" : p.hoverSurface;
+        return `${box} items-center justify-center rounded-[5px] ${bg} ${interact}`;
       })()}
     >
-      <Text class={`text-xs font-medium ${readBool(props.active) ? palette().accentText : palette().text}`}>
-        {() => readString(props.icon)}
-      </Text>
+      {props.svgIcon ? (
+        <Icon
+          name={props.svgIcon}
+          size={props.iconSize ?? 15}
+          tone={() => (readBool(props.active) ? "accentStrong" : "secondary")}
+        />
+      ) : (
+        <Text
+          class={`text-[13px] font-medium ${
+            readBool(props.active) ? palette().accentStrongText : palette().textSecondary
+          }`}
+        >
+          {() => readString(props.icon ?? "")}
+        </Text>
+      )}
     </View>
   );
 }
 
-export type BadgeTone = "neutral" | "accent" | "success" | "warning" | "danger";
+export type BadgeTone = "neutral" | "default" | "accent" | "success" | "warning" | "danger" | "conflicted";
 
 export interface BadgeProps {
   label: string | (() => string);
@@ -135,8 +206,14 @@ export function Badge(props: BadgeProps) {
             ? p.accentSoftBg
             : tone === "danger"
               ? p.dangerBg
-              : p.surfaceSoft;
-        return `px-1.5 py-0.5 rounded border ${p.border} ${bg}`;
+              : tone === "success"
+                ? p.successBg
+                : tone === "warning"
+                  ? p.warningBg
+                  : tone === "conflicted"
+                    ? p.conflictedBg
+                    : p.mutedChipBg;
+        return `px-1.5 py-0.5 rounded-full ${bg}`;
       })()}
     >
       <Text
@@ -144,15 +221,17 @@ export function Badge(props: BadgeProps) {
           const p = palette();
           const color =
             tone === "accent"
-              ? p.accentText
+              ? p.accentStrongText
               : tone === "success"
                 ? p.successText
                 : tone === "warning"
                   ? p.warningText
                   : tone === "danger"
                     ? p.dangerText
-                    : p.textSecondary;
-          return `text-[11px] font-medium ${color}`;
+                    : tone === "conflicted"
+                      ? p.conflictedText
+                      : p.textSecondary;
+          return `text-[12px] leading-none font-medium ${color}`;
         })()}
       >
         {() => readString(props.label)}

@@ -1,9 +1,9 @@
-// Fuzzy Command Palette modal wired to all Phase 3 workspace, repository, diff, and history actions.
+// Fuzzy Command Palette modal faithfully matching v0.1.13 `.commandPalette`.
 
 import { computed, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { GitCrest } from "../../api/native";
-import { Dialog } from "../../components";
+import { Icon, Kbd } from "../../components";
 import { t } from "../../domain/i18n";
 import {
   displayShortcut,
@@ -48,30 +48,31 @@ export function CommandPalette(props: CommandPaletteProps) {
       {
         id: "repo.openLocal",
         title: t("welcome.openLocal"),
-        subtitle: "Choose a local Git repository folder",
+        subtitle: t("welcome.openLocalHint"),
         shortcut: displayShortcut(prefs.openRepository),
         keywords: ["open", "repository", "folder", "local"],
         run: props.onOpenLocalFolder,
       },
       {
+        id: "repo.clone",
+        title: t("welcome.clone"),
+        subtitle: t("welcome.cloneHint"),
+        shortcut: displayShortcut(prefs.cloneRepository),
+        keywords: ["clone", "remote", "github", "gitlab"],
+        run: () => openDialog({ kind: "clone" }),
+      },
+      {
         id: "repo.initLocal",
         title: t("welcome.init"),
-        subtitle: "Initialize a new local Git repository",
+        subtitle: t("welcome.initHint"),
         shortcut: displayShortcut(prefs.initializeRepository),
         keywords: ["init", "new", "repository"],
         run: props.onInitLocalFolder,
       },
       {
-        id: "repo.clone",
-        title: "Clone Remote Repository...",
-        subtitle: "Clone via HTTPS or SSH into a local directory",
-        keywords: ["clone", "remote", "github", "gitlab"],
-        run: () => openDialog({ kind: "clone" }),
-      },
-      {
         id: "nav.settings",
-        title: "Open Settings Page",
-        subtitle: "Appearance, Shortcuts, Identity, Signing, Accounts, AI & Automations",
+        title: t("titlebar.settings"),
+        shortcut: displayShortcut(prefs.settings),
         keywords: ["settings", "preferences", "identity", "signing", "ai", "accounts", "pipelines"],
         run: () => setActivePage("settings"),
       },
@@ -102,15 +103,6 @@ export function CommandPalette(props: CommandPaletteProps) {
         },
       },
       {
-        id: "mode.conflicts",
-        title: "3-Pane Conflict Resolution",
-        keywords: ["conflict", "merge", "resolve"],
-        run: () => {
-          setActivePage("workspace");
-          props.setActiveMode("conflicts");
-        },
-      },
-      {
         id: "diff.toggleLayout",
         title: t("sc.toggleDiffView"),
         shortcut: displayShortcut(prefs.toggleDiffView),
@@ -119,7 +111,7 @@ export function CommandPalette(props: CommandPaletteProps) {
       },
       {
         id: "diff.toggleFullFile",
-        title: "Toggle Full-File / Hunks Diff Context",
+        title: "Toggle full-file / hunks diff view",
         keywords: ["full", "hunks", "context", "diff"],
         run: () => {
           toggleFullFileDiffMode();
@@ -155,17 +147,17 @@ export function CommandPalette(props: CommandPaletteProps) {
         keywords: ["dark", "light", "theme", "appearance"],
         run: () => cycleThemeMode(),
       },
-      {
-        id: "settings.shortcuts",
-        title: t("titlebar.settings"),
-        shortcut: displayShortcut(prefs.settings),
-        keywords: ["shortcuts", "keybindings", "settings"],
-        run: () => openDialog({ kind: "shortcuts" }),
-      },
     ];
 
     if (repoId && scope) {
       list.push(
+        {
+          id: "branch.switcher",
+          title: t("bs.switcher"),
+          shortcut: displayShortcut(prefs.branchSwitcher),
+          keywords: ["branch", "switch", "checkout"],
+          run: () => openDialog({ kind: "branchSwitcher", repoId }),
+        },
         {
           id: "repo.refresh",
           title: t("sc.refreshStatus"),
@@ -188,14 +180,14 @@ export function CommandPalette(props: CommandPaletteProps) {
           title: t("sc.pull"),
           shortcut: displayShortcut(prefs.pull),
           keywords: ["pull", "remote"],
-          run: () => void scope.pullRepo(),
+          run: () => openDialog({ kind: "pull", repoId }),
         },
         {
           id: "repo.push",
           title: t("sc.push"),
           shortcut: displayShortcut(prefs.push),
           keywords: ["push", "remote"],
-          run: () => void scope.pushRepo(),
+          run: () => openDialog({ kind: "push", repoId }),
         },
         {
           id: "changes.stageAll",
@@ -213,7 +205,7 @@ export function CommandPalette(props: CommandPaletteProps) {
         },
         {
           id: "diff.popOutWindow",
-          title: "Open Current File in Standalone Diff Window",
+          title: t("ctx.openDiffWindow"),
           shortcut: displayShortcut(prefs.openDiff),
           keywords: ["diff", "window", "popout", "readonly"],
           run: () => {
@@ -223,25 +215,31 @@ export function CommandPalette(props: CommandPaletteProps) {
         },
         {
           id: "branch.create",
-          title: "Create New Branch...",
+          title: "Create branch…",
           keywords: ["branch", "new", "checkout"],
           run: () => openDialog({ kind: "createBranch", repoId }),
         },
         {
           id: "history.compare",
-          title: "Compare Revisions / Branches...",
+          title: "Compare revisions…",
           keywords: ["compare", "diff", "range", "branch"],
           run: () => openDialog({ kind: "compare", repoId, base: repo?.branch || "HEAD" }),
         },
         {
           id: "history.reflog",
-          title: "Open Reflog & Safety Backups...",
+          title: "Open Reflog…",
           keywords: ["reflog", "recovery", "backup", "head"],
           run: () => openDialog({ kind: "reflog", repoId }),
         },
         {
+          id: "repo.remotes",
+          title: "Manage remotes…",
+          keywords: ["remotes", "origin", "upstream"],
+          run: () => openDialog({ kind: "remotes", repoId }),
+        },
+        {
           id: "repo.submodules",
-          title: "Manage Submodules...",
+          title: "Manage submodules…",
           keywords: ["submodules", "init", "update"],
           run: () => openDialog({ kind: "submodules", repoId }),
         },
@@ -255,86 +253,97 @@ export function CommandPalette(props: CommandPaletteProps) {
       );
     }
 
-    list.push(
-      {
-        id: "bench.diff10k",
-        title: "Benchmark: 10,000-line Rust Diff + Tree-sitter",
-        keywords: ["benchmark", "diff", "10k"],
-        run: () => {
-          GitCrest.loadBenchmarkDiff(10_000);
-          setActivePage("workspace");
-          props.setActiveMode("changes");
-        },
-      },
-      {
-        id: "bench.graph100k",
-        title: "Benchmark: 100,000-commit DAG Graph",
-        keywords: ["benchmark", "history", "100k"],
-        run: () => {
-          GitCrest.loadBenchmarkGraph(100_000);
-          setActivePage("workspace");
-          props.setActiveMode("history");
-        },
-      },
-    );
-
     return list;
   });
 
+  function close() {
+    toggleCommandPalette(false);
+    query.set("");
+  }
+
   return (
-    <Dialog
-      open={() => commandPaletteOpen()}
-      title={() => t("palette.title")}
-      widthClass="w-[560px]"
-      onClose={() => {
-        toggleCommandPalette(false);
-        query.set("");
-      }}
-    >
-      <Input
-        class={`w-full px-3 py-1.5 rounded border ${palette().borderStrong} ${palette().canvas} text-xs ${palette().text}`
-        }
-        placeholder={t("palette.placeholder")}
-        value={query()}
-        onChange={({ value }: { value: string }) => query.set(value)}
-      />
-      <Scroll class="max-h-72 mt-1">
-        {() => {
-          const list = filterPaletteCommands(commands(), query());
-          if (list.length === 0) {
-            return (
-              <View class="py-5 items-center">
-                <Text class={`text-xs ${palette().textMuted}`}>
-                  {() => t("palette.noMatch", { query: query() })}
-                </Text>
-              </View>
-            );
-          }
-          return list.map((cmd) => (
+    <>
+      {() =>
+        commandPaletteOpen() ? (
+          <View
+            onPress={close}
+            class="absolute inset-0 z-50 items-center pt-[120px] px-5 bg-black/48"
+          >
             <View
-              onPress={() => {
-                toggleCommandPalette(false);
-                query.set("");
-                cmd.run();
-              }}
-              class={`flex-row items-center justify-between px-2.5 py-2 rounded border-b ${palette().border}`
-              }
+              onPress={() => {}}
+              class={`w-[540px] max-w-full rounded-[8px] border ${palette().borderStrong} ${palette().surfaceRaised} shadow-2xl overflow-hidden flex-col`}
             >
-              <View class="flex-col gap-0.5 flex-1">
-                <Text class={`text-xs font-medium ${palette().text}`}>{cmd.title}</Text>
-                {cmd.subtitle ? (
-                  <Text class={`text-[11px] ${palette().textMuted}`}>{cmd.subtitle}</Text>
-                ) : null}
+              {/* Search Header matching `.paletteSearch` */}
+              <View
+                class={`h-[48px] flex-row items-center gap-2.5 px-3.5 border-b ${palette().border}`}
+              >
+                <Icon name="search" size={16} tone="secondary" />
+                <Input
+                  class={`flex-1 bg-transparent text-[13px] ${palette().text} placeholder:text-[#8693a2]`}
+                  placeholder={t("palette.placeholder")}
+                  value={query()}
+                  onChange={({ value }: { value: string }) => query.set(value)}
+                />
+                <View onPress={close} class="cursor-pointer">
+                  <Kbd label="Esc" />
+                </View>
               </View>
-              {cmd.shortcut ? (
-                <Text class={`text-[11px] font-mono ${palette().textMuted}`}>
-                  {cmd.shortcut}
+
+              {/* Command List */}
+              <Scroll class="max-h-[340px] p-1.5">
+                {() => {
+                  const list = filterPaletteCommands(commands(), query());
+                  if (list.length === 0) {
+                    return (
+                      <View class="py-6 px-3">
+                        <Text class={`text-[13px] ${palette().textMuted}`}>
+                          {() => t("palette.noMatch", { query: query() })}
+                        </Text>
+                      </View>
+                    );
+                  }
+                  return list.map((cmd) => (
+                    <View
+                      onPress={() => {
+                        close();
+                        cmd.run();
+                      }}
+                      class={`flex-row items-center justify-between gap-3 px-2.5 py-2 rounded-[5px] cursor-pointer ${palette().hoverAccentSoft}`}
+                    >
+                      <View class="flex-col gap-0.5 flex-1 min-w-0">
+                        <Text class={`text-[13px] font-medium truncate ${palette().text}`}>
+                          {cmd.title}
+                        </Text>
+                        {cmd.subtitle ? (
+                          <Text class={`text-[12px] truncate ${palette().textMuted}`}>
+                            {cmd.subtitle}
+                          </Text>
+                        ) : null}
+                      </View>
+                      {cmd.shortcut ? <Kbd label={cmd.shortcut} /> : null}
+                    </View>
+                  ));
+                }}
+              </Scroll>
+
+              {/* Footer Hints matching `.paletteFooter` */}
+              <View
+                class={`flex-row items-center gap-4 px-3 py-2 border-t ${palette().border} ${palette().surface}`}
+              >
+                <Text class={`text-[12px] ${palette().textMuted}`}>
+                  {() => t("palette.navigate")}
                 </Text>
-              ) : null}
+                <Text class={`text-[12px] ${palette().textMuted}`}>
+                  {() => t("palette.run")}
+                </Text>
+                <Text class={`text-[12px] ${palette().textMuted}`}>
+                  {() => t("palette.close")}
+                </Text>
+              </View>
             </View>
-          ));
-        }}
-      </Scroll>
-    </Dialog>
+          </View>
+        ) : null
+      }
+    </>
   );
 }

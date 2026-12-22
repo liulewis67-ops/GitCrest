@@ -1,0 +1,260 @@
+// 44px Repository Workspace Toolbar faithfully restored from v0.1.13 (`src/pages/workspace/WorkspacePage.tsx`):
+// Left: Worktree/Branch context picker + Fetch/Pull/Push segmented sync group + Fetch all
+// Center: Segmented Changes / History view switcher (strictly two repository views per DESIGN.md)
+// Right: Panel toggles (Sidebar & Inspector)
+
+import { Text, View } from "nsh";
+import { Icon, IconButton } from "../../components";
+import { t } from "../../domain/i18n";
+import {
+  activeRepository,
+  focusMode,
+  inspectorVisible,
+  openDialog,
+  sidebarVisible,
+  toggleInspector,
+  toggleSidebar,
+  type RepoWorkspaceScope,
+  type WorkspaceMode,
+} from "../../stores";
+import { palette } from "../../theme/tokens";
+
+export interface WorkspaceToolbarProps {
+  scope: RepoWorkspaceScope | null;
+  activeMode: () => WorkspaceMode;
+  onChangeMode: (mode: WorkspaceMode) => void;
+}
+
+export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
+  return (
+    <>
+      {() => {
+        if (focusMode()) return null;
+        const repo = activeRepository();
+        const scope = props.scope;
+        if (!repo || !scope) return null;
+
+        const currentBranch = scope.branches().find((b) => b.isCurrent);
+        const ahead = currentBranch?.ahead ?? 0;
+        const behind = currentBranch?.behind ?? 0;
+        const status = scope.statusSummary();
+        const changedCount = status.totalFiles;
+        const conflictCount = status.conflictedCount;
+        const worktrees = scope.worktrees();
+        const currentWt = worktrees.find((w) => w.isCurrent);
+        const wtName = currentWt
+          ? currentWt.path.split(/[\\/]/).filter(Boolean).pop() || currentWt.path
+          : "";
+        const mode = props.activeMode();
+
+        return (
+          <View
+            class={`h-[44px] flex-row items-center justify-between px-3 border-b ${palette().border} ${palette().surface} gap-3`}
+          >
+            {/* Left: Repository Context (Worktree + Branch) | Sync Group (Fetch / Pull / Push) + Fetch All */}
+            <View class="flex-row items-center gap-2 flex-1 min-w-0">
+              {/* Context group */}
+              <View class={`flex-row items-center gap-1 pr-2 border-r ${palette().border} min-w-0`}>
+                {worktrees.length > 1 && wtName ? (
+                  <View
+                    onPress={() => openDialog({ kind: "branchSwitcher", repoId: repo.repoId })}
+                    class={`flex-row items-center gap-1.5 h-[30px] px-2 rounded-[5px] cursor-pointer max-w-[150px] ${palette().hoverSurface}`}
+                  >
+                    <Icon name="folder" size={14} tone="muted" />
+                    <Text class={`text-[13px] truncate ${palette().textSecondary}`}>{wtName}</Text>
+                  </View>
+                ) : null}
+
+                {/* Branch Selector Button */}
+                <View
+                  onPress={() => openDialog({ kind: "branchSwitcher", repoId: repo.repoId })}
+                  class={`flex-row items-center gap-1.5 h-[30px] px-2 rounded-[5px] border cursor-pointer max-w-[230px] ${
+                    repo.detached
+                      ? `${palette().warningBorder} ${palette().warningBg}`
+                      : `border-transparent ${palette().hoverSurface}`
+                  }`}
+                >
+                  <Icon
+                    name="branch"
+                    size={14}
+                    tone={repo.detached ? "warning" : "muted"}
+                  />
+                  <Text
+                    class={`text-[13px] font-semibold truncate ${
+                      repo.detached ? palette().warningText : palette().text
+                    }`}
+                  >
+                    {repo.detached
+                      ? t("page.detached", { oid: repo.head ? repo.head.slice(0, 7) : "" })
+                      : repo.branch || t("page.unbornBranch")}
+                  </Text>
+                  {!repo.detached && repo.head ? (
+                    <Text class={`text-[12px] font-semibold ${palette().textMuted}`}>HEAD</Text>
+                  ) : null}
+                  <Icon name="chevronDown" size={12} tone="muted" />
+                </View>
+              </View>
+
+              {/* Segmented Sync Group: Fetch | Pull | Push */}
+              <View
+                class={`flex-row items-stretch h-[30px] rounded-[5px] border overflow-hidden ${palette().border}`}
+              >
+                <View
+                  onPress={() => void scope.fetchRepo(false)}
+                  class={`flex-row items-center px-2.5 cursor-pointer ${palette().hoverSurface}`}
+                >
+                  <Text class={`text-[13px] ${palette().textSecondary}`}>
+                    {() => t("page.fetch")}
+                  </Text>
+                </View>
+
+                <View
+                  onPress={() => openDialog({ kind: "pull", repoId: repo.repoId })}
+                  class={`flex-row items-center gap-1 px-2.5 border-l cursor-pointer ${palette().border} ${palette().hoverSurface}`}
+                >
+                  <Text class={`text-[13px] ${palette().textSecondary}`}>
+                    {() => t("page.pull")}
+                  </Text>
+                  {behind > 0 ? (
+                    <View class="flex-row items-center gap-0.5">
+                      <Icon name="arrowDown" size={11} tone="accentStrong" />
+                      <Text class={`text-[12px] font-semibold ${palette().accentStrongText}`}>
+                        {String(behind)}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+
+                <View
+                  onPress={() => openDialog({ kind: "push", repoId: repo.repoId })}
+                  class={`flex-row items-center gap-1 px-2.5 border-l cursor-pointer ${palette().border} ${
+                    ahead > 0 ? palette().accentSoftBg : palette().hoverSurface
+                  }`}
+                >
+                  <Text
+                    class={`text-[13px] ${
+                      ahead > 0
+                        ? `font-semibold ${palette().accentStrongText}`
+                        : palette().textSecondary
+                    }`}
+                  >
+                    {() => t("page.push")}
+                  </Text>
+                  {ahead > 0 ? (
+                    <View class="flex-row items-center gap-0.5">
+                      <Icon name="arrowUp" size={11} tone="accentStrong" />
+                      <Text class={`text-[12px] font-semibold ${palette().accentStrongText}`}>
+                        {String(ahead)}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+              </View>
+
+              {/* Fetch All compact button right after Push */}
+              <View
+                onPress={() => void scope.fetchRepo(true)}
+                class={`flex-row items-center gap-1.5 h-[30px] px-2 rounded-[5px] cursor-pointer ${palette().hoverSurface}`}
+              >
+                <Icon name="refresh" size={14} tone="secondary" />
+                <Text class={`text-[13px] ${palette().textSecondary}`}>
+                  {() => t("page.fetchAllShort")}
+                </Text>
+              </View>
+            </View>
+
+            {/* Center: Segmented Two-View Switcher (Changes | History) */}
+            <View
+              class={`flex-row items-center gap-0.5 p-[2px] rounded-[6px] border ${palette().border} ${palette().canvas}`}
+            >
+              <View
+                onPress={() => props.onChangeMode("changes")}
+                class={`flex-row items-center gap-1.5 h-[26px] px-3 rounded-[5px] cursor-pointer ${
+                  mode === "changes"
+                    ? `${palette().surfaceRaised} border ${palette().border}`
+                    : palette().hoverSoft
+                }`}
+              >
+                <Icon
+                  name="changes"
+                  size={14}
+                  tone={() => (mode === "changes" ? "accentStrong" : "muted")}
+                />
+                <Text
+                  class={`text-[13px] ${
+                    mode === "changes"
+                      ? `font-semibold ${palette().text}`
+                      : `font-medium ${palette().textMuted}`
+                  }`}
+                >
+                  {() => t("view.changes")}
+                </Text>
+                {changedCount > 0 ? (
+                  <View
+                    class={`px-1.5 py-0.5 rounded-full ${
+                      conflictCount > 0 ? palette().conflictedBg : palette().accentSoftBg
+                    }`}
+                  >
+                    <Text
+                      class={`text-[12px] leading-none font-semibold ${
+                        conflictCount > 0
+                          ? palette().conflictedText
+                          : palette().accentStrongText
+                      }`}
+                    >
+                      {String(changedCount)}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+
+              <View
+                onPress={() => props.onChangeMode("history")}
+                class={`flex-row items-center gap-1.5 h-[26px] px-3 rounded-[5px] cursor-pointer ${
+                  mode === "history"
+                    ? `${palette().surfaceRaised} border ${palette().border}`
+                    : palette().hoverSoft
+                }`}
+              >
+                <Icon
+                  name="history"
+                  size={14}
+                  tone={() => (mode === "history" ? "accentStrong" : "muted")}
+                />
+                <Text
+                  class={`text-[13px] ${
+                    mode === "history"
+                      ? `font-semibold ${palette().text}`
+                      : `font-medium ${palette().textMuted}`
+                  }`}
+                >
+                  {() => t("view.history")}
+                </Text>
+              </View>
+            </View>
+
+            {/* Right: Panel Toggles (Sidebar + Inspector) */}
+            <View class="flex-row items-center justify-end gap-1.5 flex-1">
+              <IconButton
+                svgIcon={() => (sidebarVisible() ? "sidebarActive" : "sidebar")}
+                iconSize={16}
+                size="sm"
+                active={() => sidebarVisible()}
+                onPress={toggleSidebar}
+              />
+              {mode === "history" ? (
+                <IconButton
+                  svgIcon={() => (inspectorVisible() ? "inspectorActive" : "inspector")}
+                  iconSize={16}
+                  size="sm"
+                  active={() => inspectorVisible()}
+                  onPress={toggleInspector}
+                />
+              ) : null}
+            </View>
+          </View>
+        );
+      }}
+    </>
+  );
+}

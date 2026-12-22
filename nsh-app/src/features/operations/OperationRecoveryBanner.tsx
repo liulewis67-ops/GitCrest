@@ -52,22 +52,22 @@ export function OperationRecoveryBanner() {
 
         return (
           <View
-            class={`flex-col gap-1 px-3 py-1.5 border-b border-amber-500/35 bg-amber-500/10`
-            }
+            class={`flex-col gap-1.5 px-4 py-2 border-b ${palette().conflictedBorder} ${palette().conflictedBg}`}
           >
             {/* Waiting Conflict Task -> Open Standalone ConflictWindow */}
             {waitingTask ? (
               <View class="flex-row items-center justify-between gap-2">
-                <View class="flex-row items-center gap-2">
-                  <Badge label="Conflict Waiting" tone="warning" />
-                  <Text class={`text-xs font-medium ${palette().text}`}>
+                <View class="flex-row items-center gap-2 flex-1 min-w-0">
+                  <Badge label="Conflicts" tone="conflicted" />
+                  <Text class={`text-[13px] font-medium truncate ${palette().text}`}>
                     {waitingTask.operation}: {waitingTask.message || "Resolve conflicted files to continue."}
                   </Text>
                 </View>
                 <Button
-                  label="Open Conflict Window ↗"
+                  label="Resolve conflicts"
+                  icon="external"
                   size="xs"
-                  variant="primary"
+                  variant="secondary"
                   onPress={() => GitCrest.openConflictWindow(repoId, waitingTask.taskId, "")}
                 />
               </View>
@@ -76,16 +76,17 @@ export function OperationRecoveryBanner() {
             {/* External / Pre-restart Git Operation Adoption */}
             {hasExternalConflict ? (
               <View class="flex-row items-center justify-between gap-2">
-                <View class="flex-row items-center gap-2">
-                  <Badge label={repo.state} tone="warning" />
-                  <Text class={`text-xs ${palette().text}`}>
+                <View class="flex-row items-center gap-2 flex-1 min-w-0">
+                  <Badge label={repo.state} tone="conflicted" />
+                  <Text class={`text-[13px] truncate ${palette().textSecondary}`}>
                     Repository has an active Git operation ({repo.state}). Adopt it to resolve conflicts in GitCrest.
                   </Text>
                 </View>
                 <Button
-                  label="Adopt & Resolve ↗"
+                  label="Adopt & resolve"
+                  icon="external"
                   size="xs"
-                  variant="primary"
+                  variant="secondary"
                   disabled={() => busy()}
                   onPress={async () => {
                     busy.set(true);
@@ -110,21 +111,22 @@ export function OperationRecoveryBanner() {
             {/* Durable SQLite 0020-0023 Operations Recovery */}
             {activeOps.map((op) => (
               <View class="flex-row items-center justify-between gap-2">
-                <View class="flex-row items-center gap-2">
+                <View class="flex-row items-center gap-2 flex-1 min-w-0">
                   <Badge label={op.status} tone="warning" />
-                  <Text class={`text-xs font-medium ${palette().text}`}>
+                  <Text class={`text-[13px] font-medium ${palette().text}`}>
                     {op.commandLabel}
                   </Text>
-                  <Text class={`text-[11px] ${palette().textMuted}`}>
-                    phase: {op.phase}
+                  <Text class={`text-[12px] truncate ${palette().textSecondary}`}>
+                    {op.phase}
                     {op.waitReason ? ` · ${op.waitReason}` : ""}
                   </Text>
                 </View>
-                <View class="flex-row items-center gap-1">
+                <View class="flex-row items-center gap-1.5">
                   {op.allowedActions.slice(0, 4).map((act) => (
                     <Button
                       label={act}
                       size="xs"
+                      variant="secondary"
                       disabled={() => busy()}
                       onPress={async () => {
                         busy.set(true);

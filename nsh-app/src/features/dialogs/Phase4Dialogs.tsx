@@ -283,7 +283,7 @@ export function Phase4Dialogs() {
             return <Text class={`text-xs ${palette().textMuted}`}>Reading workflow preflight...</Text>;
           }
           if (wfError()) {
-            return <Text class="text-xs text-red-400">{wfError()}</Text>;
+            return <Text class={`text-[12px] ${palette().dangerText}`}>{wfError()}</Text>;
           }
           const p = wfPreview();
           const d = activeDialog();
@@ -331,7 +331,7 @@ export function Phase4Dialogs() {
                       onPress={() => wfMainline.set(parent.mainline)}
                       class={`p-2 rounded border cursor-pointer flex-row items-center justify-between ${
                           wfMainline() === parent.mainline
-                            ? `border-[#6db6d8] ${palette().accentSoftBg}`
+                            ? `${palette().accentBorder} ${palette().accentSoftBg}`
                             : `${palette().border} ${palette().surfaceSoft}`
                         }`
                       }
@@ -351,8 +351,8 @@ export function Phase4Dialogs() {
               ) : null}
 
               {p.dirtyPaths.length > 0 ? (
-                <View class="p-2 rounded border border-amber-500/40 bg-amber-500/10">
-                  <Text class="text-[11px] text-amber-300">
+                <View class={`p-2.5 rounded-[5px] border ${palette().warningBorder} ${palette().warningBg}`}>
+                  <Text class={`text-[12px] ${palette().warningText}`}>
                     Working tree has {p.dirtyPaths.length} modified file(s):{" "}
                     {p.dirtyPaths.slice(0, 4).join(", ")}
                   </Text>
@@ -422,7 +422,7 @@ export function Phase4Dialogs() {
             return <Text class={`text-xs ${palette().textMuted}`}>Loading commits for rebase...</Text>;
           }
           if (rbError()) {
-            return <Text class="text-xs text-red-400">{rbError()}</Text>;
+            return <Text class={`text-[12px] ${palette().dangerText}`}>{rbError()}</Text>;
           }
           const p = rbPreview();
           if (!p) return null;
@@ -483,8 +483,8 @@ export function Phase4Dialogs() {
               </Scroll>
 
               {hasDrop ? (
-                <View class="flex-row items-center justify-between p-2 rounded border border-red-500/40 bg-red-500/10">
-                  <Text class="text-xs text-red-300">
+                <View class={`flex-row items-center justify-between p-2.5 rounded-[5px] border ${palette().dangerBorder} ${palette().dangerBg}`}>
+                  <Text class={`text-[12px] ${palette().dangerText}`}>
                     Confirm dropping selected commit(s) from history
                   </Text>
                   <Button
@@ -497,8 +497,8 @@ export function Phase4Dialogs() {
               ) : null}
 
               {p.publishedCommitOids.length > 0 ? (
-                <View class="flex-row items-center justify-between p-2 rounded border border-amber-500/40 bg-amber-500/10">
-                  <Text class="text-xs text-amber-300">
+                <View class={`flex-row items-center justify-between p-2.5 rounded-[5px] border ${palette().warningBorder} ${palette().warningBg}`}>
+                  <Text class={`text-[12px] ${palette().warningText}`}>
                     {p.publishedCommitOids.length} commit(s) already exist on remote (requires force-with-lease)
                   </Text>
                   <Button
@@ -573,7 +573,7 @@ export function Phase4Dialogs() {
               {rstLoading() ? (
                 <Text class={`text-xs ${palette().textMuted}`}>Computing reset impact...</Text>
               ) : rstError() ? (
-                <Text class="text-xs text-red-400">{rstError()}</Text>
+                <Text class={`text-[12px] ${palette().dangerText}`}>{rstError()}</Text>
               ) : p ? (
                 <View class="flex-col gap-2">
                   <View class={`p-2.5 rounded border ${palette().border} ${palette().surfaceSoft} flex-col gap-1`}>
@@ -600,8 +600,8 @@ export function Phase4Dialogs() {
                   ) : null}
 
                   {rstMode() === "hard" ? (
-                    <View class="flex-row items-center justify-between p-2 rounded border border-red-500/40 bg-red-500/10">
-                      <Text class="text-xs text-red-300">
+                    <View class={`flex-row items-center justify-between p-2.5 rounded-[5px] border ${palette().dangerBorder} ${palette().dangerBg}`}>
+                      <Text class={`text-[12px] ${palette().dangerText}`}>
                         Hard reset permanently discards tracked uncommitted changes.
                       </Text>
                       <Button
@@ -658,7 +658,7 @@ export function Phase4Dialogs() {
       >
         {() => {
           if (pullLoading()) return <Text class={`text-xs ${palette().textMuted}`}>Checking upstream status...</Text>;
-          if (pullError()) return <Text class="text-xs text-red-400">{pullError()}</Text>;
+          if (pullError()) return <Text class={`text-[12px] ${palette().dangerText}`}>{pullError()}</Text>;
           const p = pullPreview();
           if (!p) return null;
           return (
@@ -686,7 +686,7 @@ export function Phase4Dialogs() {
                 />
               </View>
               {!p.isClean ? (
-                <Text class="text-xs text-amber-300">
+                <Text class={`text-[12px] ${palette().warningText}`}>
                   Local changes detected ({p.dirtyPaths.length} file(s)). Rebase requires a clean worktree.
                 </Text>
               ) : null}
@@ -763,7 +763,7 @@ export function Phase4Dialogs() {
               {pushLoading() ? (
                 <Text class={`text-xs ${palette().textMuted}`}>Loading push preflight...</Text>
               ) : pushError() ? (
-                <Text class="text-xs text-red-400">{pushError()}</Text>
+                <Text class={`text-[12px] ${palette().dangerText}`}>{pushError()}</Text>
               ) : p ? (
                 <View class="flex-col gap-2">
                   <View class={`p-2.5 rounded border ${palette().border} ${palette().surfaceSoft} flex-col gap-1`}>
@@ -835,7 +835,7 @@ export function Phase4Dialogs() {
           const list = remList();
           return (
             <View class="flex-col gap-3">
-              {remError() ? <Text class="text-xs text-red-400">{remError()}</Text> : null}
+              {remError() ? <Text class={`text-[12px] ${palette().dangerText}`}>{remError()}</Text> : null}
 
               <Scroll class="max-h-56">
                 <View class="flex-col gap-1.5">

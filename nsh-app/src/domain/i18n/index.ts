@@ -41,13 +41,18 @@ export function t(key: MessageKey, params?: TranslateParams): string {
   return translate(localeSignal(), key, params);
 }
 
+/** Bilingual fallback helper for concise labels not present in core catalog. */
+export function uiText(zhText: string, enText: string): string {
+  return localeSignal() === "zh" ? zhText : enText;
+}
+
 /** Normalize Rust / native bridge errors into user-readable text. */
 export function formatCoreError(error: unknown): string {
-  if (typeof error === "string") {
-    return error.replace(/^Core error \(\d+\):\s*/i, "");
-  }
-  if (error && typeof error === "object" && "message" in error) {
-    return String((error as { message: unknown }).message);
-  }
-  return String(error ?? t("err.unexpected"));
+  const raw =
+    typeof error === "string"
+      ? error
+      : error && typeof error === "object" && "message" in error
+        ? String((error as { message: unknown }).message)
+        : String(error ?? t("err.unexpected"));
+  return raw.replace(/^Core error \(\d+\):\s*/i, "").trim();
 }

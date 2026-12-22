@@ -13,19 +13,27 @@ use crate::sessions::SESSIONS;
 
 pub const NAME: &str = "gitcrest.commitGraph";
 
-const ROW_HEIGHT: f32 = 28.0;
-const LANE_SPACING: f32 = 14.0;
-const LANE_OFFSET_X: f32 = 14.0;
+const ROW_HEIGHT: f32 = 32.0;
+const LANE_SPACING: f32 = 15.0;
+const LANE_OFFSET_X: f32 = 16.0;
 
-const LANE_PALETTE: [u32; 8] = [
-    0x3b82f6, // blue
-    0x10b981, // emerald
-    0xf59e0b, // amber
-    0xec4899, // pink
-    0x8b5cf6, // violet
-    0x06b6d4, // cyan
-    0xf97316, // orange
-    0x84cc16, // lime
+// Exact GitCrest v0.1.13 `--graph-lane-1..6` palette from `src/styles/tokens.css`.
+const DARK_LANE_PALETTE: [u32; 6] = [
+    0x6db6d8, // lane 1 (accent)
+    0xd86db6, // lane 2
+    0xb6d86d, // lane 3
+    0x8f6dd8, // lane 4
+    0xd88f6d, // lane 5
+    0x6dd88f, // lane 6
+];
+
+const LIGHT_LANE_PALETTE: [u32; 6] = [
+    0x147ba5, // lane 1 (accent)
+    0xa5147b, // lane 2
+    0x6f9512, // lane 3
+    0x3e14a5, // lane 4
+    0xa53e14, // lane 5
+    0x139d3b, // lane 6
 ];
 
 pub struct NativeCommitGraph {
@@ -68,12 +76,24 @@ impl NativeComponent for NativeCommitGraph {
     fn render(&mut self, _: &mut Window, cx: &mut App) -> Option<AnyElement> {
         let focus = self.focus.get_or_insert_with(|| cx.focus_handle()).clone();
         let is_dark = cx.theme().is_dark();
-        let bg = if is_dark { rgb(0x111318) } else { rgb(0xfbfbfc) };
-        let fg = if is_dark { rgb(0xe6ebf5) } else { rgb(0x0f172a) };
-        let muted = if is_dark { rgb(0x7c8599) } else { rgb(0x64748b) };
-        let sel_bg = if is_dark { rgba(0x3b82f630) } else { rgba(0x3b82f61e) };
-        let badge_bg = if is_dark { rgb(0x1e293b) } else { rgb(0xe2e8f0) };
-        let head_badge_bg = rgb(0x2563eb);
+        let lane_palette = if is_dark {
+            DARK_LANE_PALETTE
+        } else {
+            LIGHT_LANE_PALETTE
+        };
+        let bg = if is_dark { rgb(0x171b21) } else { rgb(0xf1f3f5) };
+        let fg = if is_dark { rgb(0xe6eaf0) } else { rgb(0x1d2732) };
+        let secondary = if is_dark { rgb(0xa4afbd) } else { rgb(0x505c6a) };
+        let muted = if is_dark { rgb(0x8693a2) } else { rgb(0x646f7d) };
+        let row_line = if is_dark { rgba(0x333b46b5) } else { rgba(0xdfe4e9cc) };
+        let hover_bg = if is_dark { rgba(0x232a33b8) } else { rgba(0xeef2f6cc) };
+        let sel_bg = if is_dark { rgba(0x6db6d822) } else { rgba(0x147ba518) };
+        let badge_bg = if is_dark { rgb(0x232a33) } else { rgb(0xffffff) };
+        let badge_border = if is_dark { rgb(0x424c59) } else { rgb(0xcbd3dc) };
+        let accent_strong = if is_dark { rgb(0x81c8e8) } else { rgb(0x086d98) };
+        let head_badge_bg = if is_dark { rgba(0x6db6d82c) } else { rgba(0x147ba51a) };
+        let head_badge_border = if is_dark { rgb(0x6db6d8) } else { rgb(0x147ba5) };
+        let amber = if is_dark { rgb(0xd4b477) } else { rgb(0x8a641f) };
 
         let Some(graph) = SESSIONS.get_graph(&self.graph_id) else {
             return Some(
@@ -124,12 +144,12 @@ impl NativeComponent for NativeCommitGraph {
                             let bot_y = origin_y + ROW_HEIGHT;
 
                             for edge in &visible_edges {
-                                let color_hex = LANE_PALETTE[edge.to_lane % LANE_PALETTE.len()];
+                                let color_hex = lane_palette[edge.to_lane % lane_palette.len()];
                                 let stroke_color = rgb(color_hex);
                                 let from_x = origin_x + LANE_OFFSET_X + edge.from_lane as f32 * LANE_SPACING;
                                 let to_x = origin_x + LANE_OFFSET_X + edge.to_lane as f32 * LANE_SPACING;
 
-                                let mut path = PathBuilder::stroke(px(1.75));
+                                let mut path = PathBuilder::stroke(px(1.85));
                                 if edge.from == row && edge.to == row {
                                     continue;
                                 } else if edge.from == row {
@@ -158,22 +178,37 @@ impl NativeComponent for NativeCommitGraph {
                                 }
                             }
 
-                            // Commit dot (HEAD highlight halo / merge double-ring / normal dot).
+                            // Commit dot matching v0.1.13 `.commitGraphNode`:
+                            // hollow ringed circle for normal commits, solid circle with canvas halo for merge,
+                            // soft accent halo for HEAD.
                             let cx_pos = origin_x + LANE_OFFSET_X + own_lane as f32 * LANE_SPACING;
-                            let dot_color = rgb(LANE_PALETTE[own_lane % LANE_PALETTE.len()]);
-                            let radius = if is_head { 5.0 } else if is_merge { 4.5 } else { 3.5 };
+                            let dot_color = rgb(lane_palette[own_lane % lane_palette.len()]);
+                            if is_head {
+                                let halo = 7.5;
+                                window.paint_quad(
+                                    fill(
+                                        Bounds::new(
+                                            point(px(cx_pos - halo), px(mid_y - halo)),
+                                            size(px(halo * 2.0), px(halo * 2.0)),
+                                        ),
+                                        head_badge_bg,
+                                    )
+                                    .corner_radii(px(halo)),
+                                );
+                            }
+                            let outer = if is_head { 5.25 } else { 4.75 };
                             window.paint_quad(
                                 fill(
                                     Bounds::new(
-                                        point(px(cx_pos - radius), px(mid_y - radius)),
-                                        size(px(radius * 2.0), px(radius * 2.0)),
+                                        point(px(cx_pos - outer), px(mid_y - outer)),
+                                        size(px(outer * 2.0), px(outer * 2.0)),
                                     ),
-                                    dot_color,
+                                    if is_merge { amber } else { dot_color },
                                 )
-                                .corner_radii(px(radius)),
+                                .corner_radii(px(outer)),
                             );
-                            if is_merge {
-                                let inner = 2.0;
+                            if !is_merge {
+                                let inner = 2.6;
                                 window.paint_quad(
                                     fill(
                                         Bounds::new(
@@ -197,15 +232,19 @@ impl NativeComponent for NativeCommitGraph {
                     let subject_ctx = node.subject.clone();
                     let ctx_right = context.clone();
 
+                    let meta_color = if is_selected { secondary } else { muted };
                     let mut row_div = div()
                         .id(("graph-row", row))
                         .h(px(ROW_HEIGHT))
                         .w_full()
                         .bg(if is_selected { sel_bg } else { rgba(0x00000000) })
+                        .border_b_1()
+                        .border_color(row_line)
+                        .hover(move |s| s.bg(if is_selected { sel_bg } else { hover_bg }))
                         .flex()
                         .flex_row()
                         .items_center()
-                        .gap(px(6.0))
+                        .gap(px(8.0))
                         .pr(px(12.0))
                         .cursor_pointer()
                         .on_mouse_down(MouseButton::Left, move |_, _, _| {
@@ -227,11 +266,13 @@ impl NativeComponent for NativeCommitGraph {
                         row_div = row_div.child(
                             div()
                                 .px(px(6.0))
-                                .py(px(1.0))
+                                .py(px(1.5))
                                 .rounded(px(4.0))
+                                .border_1()
+                                .border_color(if is_head_ref { head_badge_border } else { badge_border })
                                 .bg(if is_head_ref { head_badge_bg } else { badge_bg })
-                                .text_xs()
-                                .text_color(if is_head_ref { rgb(0xffffff) } else { fg })
+                                .text_size(px(12.0))
+                                .text_color(accent_strong)
                                 .child(SharedString::from(r.clone())),
                         );
                     }
@@ -242,33 +283,33 @@ impl NativeComponent for NativeCommitGraph {
                                 .flex_1()
                                 .overflow_hidden()
                                 .whitespace_nowrap()
-                                .text_sm()
+                                .text_size(px(13.0))
                                 .text_color(fg)
                                 .child(SharedString::from(node.subject.clone())),
                         )
                         .child(
                             div()
-                                .w(px(64.0))
-                                .font_family("Consolas")
-                                .text_xs()
-                                .text_color(muted)
-                                .child(SharedString::from(node.short_oid.clone())),
-                        )
-                        .child(
-                            div()
-                                .w(px(90.0))
+                                .w(px(108.0))
                                 .overflow_hidden()
                                 .whitespace_nowrap()
-                                .text_xs()
-                                .text_color(muted)
+                                .text_size(px(12.0))
+                                .text_color(meta_color)
                                 .child(SharedString::from(node.author.clone())),
                         )
                         .child(
                             div()
-                                .w(px(66.0))
-                                .text_xs()
-                                .text_color(muted)
+                                .w(px(68.0))
+                                .text_size(px(12.0))
+                                .text_color(meta_color)
                                 .child(SharedString::from(node.time_ago.clone())),
+                        )
+                        .child(
+                            div()
+                                .w(px(64.0))
+                                .font_family("Consolas")
+                                .text_size(px(12.0))
+                                .text_color(meta_color)
+                                .child(SharedString::from(node.short_oid.clone())),
                         )
                         .into_any_element()
                 })

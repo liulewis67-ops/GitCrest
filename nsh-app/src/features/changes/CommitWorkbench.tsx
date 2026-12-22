@@ -1,13 +1,16 @@
-// Commit Workbench: Summary + Description, Amend / Sign-off / Sign toggles,
-// on-demand AI Commit Message Assistant, sensitive-file guard, and Commit / Commit & Push actions.
+// Commit Composer faithfully styled after v0.1.13 `.commitComposer`:
+// Summary input with 72-char counter + AI assistant trigger (disabled when no AI provider is configured),
+// compact non-overlapping 2-row AI Assistant panel, optional Description field, clean checkboxes,
+// sensitive-file advisory, and full bilingual localization.
 
 import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { GitCrest, type CommitSuggestionDto } from "../../api/native";
-import { Badge, Button } from "../../components";
-import { formatCoreError } from "../../domain/i18n";
+import { Badge, Button, Icon, IconButton } from "../../components";
+import { formatCoreError, uiText } from "../../domain/i18n";
 import {
   activeRepository,
+  aiConfigured,
   pushNotice,
   type RepoWorkspaceScope,
 } from "../../stores";
@@ -25,6 +28,7 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
   const aiSuggestion = signal<CommitSuggestionDto | null>(null);
 
   async function requestAiSuggestion(summaryMode: boolean) {
+    if (!aiConfigured()) return;
     aiSummaryMode.set(summaryMode);
     aiOpen.set(true);
     aiLoading.set(true);
@@ -55,81 +59,145 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
       }
     }
     aiOpen.set(false);
-    pushNotice("success", "Applied suggested commit text");
+    pushNotice("success", uiText("已应用建议的提交信息", "Applied suggested commit text"));
+  }
+
+  function OptionCheck(opt: {
+    label: () => string;
+    checked: () => boolean;
+    onToggle: () => void;
+  }) {
+    return (
+      <View
+        onPress={opt.onToggle}
+        class="flex-row items-center gap-1.5 cursor-pointer py-0.5"
+      >
+        <View
+          class={`w-[13px] h-[13px] rounded-[3px] border items-center justify-center ${
+            opt.checked()
+              ? `${palette().accentBg} ${palette().accentBorder}`
+              : `${palette().borderStrong} ${palette().canvas}`
+          }`}
+        >
+          {opt.checked() ? <Icon name="check" size={9} tone="onAccent" /> : null}
+        </View>
+        <Text
+          class={`text-[12px] ${
+            opt.checked() ? palette().text : palette().textSecondary
+          }`}
+        >
+          {() => opt.label()}
+        </Text>
+      </View>
+    );
   }
 
   return (
     <View
-      class={`p-2.5 border-t ${palette().border} ${palette().surfaceSoft} flex-col gap-2`
-      }
+      class={`p-3 border-t ${palette().border} ${palette().surface} flex-col gap-2`}
     >
-      {/* Sensitive file warning */}
+      {/* Sensitive file advisory */}
       {() =>
         props.scope.statusSummary().hasSensitiveSelected ? (
           <View
-            class={`px-2 py-1 rounded border border-[#d4b477] bg-[#d4b477]/10 flex-row items-center justify-between`
-            }
+            class={`px-2.5 py-1.5 rounded-[5px] border ${palette().warningBorder} ${palette().warningBg} flex-row items-center gap-1.5`}
           >
-            <Text class={`text-[11px] ${palette().warningText}`}>
-              Sensitive file selected (.env / key / secret)
+            <Icon name="warning" size={13} tone="warning" />
+            <Text class={`text-[12px] flex-1 ${palette().warningText}`}>
+              {() =>
+                uiText(
+                  "已选中敏感文件（.env / 密钥）",
+                  "Sensitive file selected (.env / key / secret)",
+                )
+              }
             </Text>
           </View>
         ) : null
       }
 
-      {/* On-Demand AI Commit Message Assistant Panel */}
+      {/* On-Demand AI Commit Message Assistant Panel (2-row header so nothing ever overlaps in 300px rail) */}
       {() =>
-        aiOpen() ? (
+        aiConfigured() && aiOpen() ? (
           <View
-            class={`p-2 rounded border ${palette().borderStrong} ${palette().surfaceRaised} flex-col gap-1.5`
-            }
+            class={`p-2.5 rounded-[6px] border ${palette().borderStrong} ${palette().surfaceRaised} flex-col gap-2 overflow-hidden`}
           >
-            <View class="flex-row items-center justify-between">
-              <View class="flex-row items-center gap-1.5">
-                <Text class={`text-[11px] font-semibold ${palette().accentText}`}>
-                  Commit Assistant
+            {/* Row 1: Title + Close */}
+            <View class="flex-row items-center justify-between gap-2">
+              <View class="flex-row items-center gap-1.5 flex-1 min-w-0">
+                <Icon name="sparkles" size={13} tone="accentStrong" />
+                <Text class={`text-[12px] font-semibold truncate ${palette().text}`}>
+                  {() => uiText("AI 提交助手", "Commit Assistant")}
                 </Text>
                 {aiSuggestion() ? (
                   <Badge
-                    label={aiSuggestion()!.source === "ai" ? aiSuggestion()!.model : "Local Diff"}
+                    label={aiSuggestion()!.source === "ai" ? aiSuggestion()!.model : "Local"}
                     tone="accent"
                   />
                 ) : null}
               </View>
-              <View class="flex-row items-center gap-1">
-                <Button
-                  label="Msg"
-                  size="xs"
-                  active={() => !aiSummaryMode()}
-                  onPress={() => void requestAiSuggestion(false)}
-                />
-                <Button
-                  label="Summary"
-                  size="xs"
-                  active={() => aiSummaryMode()}
-                  onPress={() => void requestAiSuggestion(true)}
-                />
-                <Button label="✕" size="xs" variant="ghost" onPress={() => aiOpen.set(false)} />
+              <IconButton svgIcon="close" iconSize={12} size="xs" onPress={() => aiOpen.set(false)} />
+            </View>
+
+            {/* Row 2: Clean Segmented Mode Switcher */}
+            <View
+              class={`flex-row items-center gap-0.5 p-[2px] rounded-[5px] border ${palette().border} ${palette().canvas}`}
+            >
+              <View
+                onPress={() => void requestAiSuggestion(false)}
+                class={`flex-1 items-center justify-center h-[24px] rounded-[4px] cursor-pointer ${
+                  !aiSummaryMode()
+                    ? `${palette().surfaceRaised} border ${palette().border}`
+                    : palette().hoverSoft
+                }`}
+              >
+                <Text
+                  class={`text-[12px] ${
+                    !aiSummaryMode() ? `font-medium ${palette().text}` : palette().textMuted
+                  }`}
+                >
+                  {() => uiText("提交信息", "Message")}
+                </Text>
+              </View>
+              <View
+                onPress={() => void requestAiSuggestion(true)}
+                class={`flex-1 items-center justify-center h-[24px] rounded-[4px] cursor-pointer ${
+                  aiSummaryMode()
+                    ? `${palette().surfaceRaised} border ${palette().border}`
+                    : palette().hoverSoft
+                }`}
+              >
+                <Text
+                  class={`text-[12px] ${
+                    aiSummaryMode() ? `font-medium ${palette().text}` : palette().textMuted
+                  }`}
+                >
+                  {() => uiText("变更摘要", "Summary")}
+                </Text>
               </View>
             </View>
 
             {aiLoading() ? (
-              <Text class={`text-[11px] ${palette().textMuted}`}>
-                Analyzing selected changes...
+              <Text class={`text-[12px] ${palette().textMuted}`}>
+                {() => uiText("正在分析已选变更…", "Analyzing selected changes…")}
               </Text>
             ) : aiSuggestion() ? (
-              <View class="flex-col gap-1.5">
-                <View class={`p-2 rounded ${palette().canvas} border ${palette().border}`}>
-                  <Text class={`text-[11px] font-mono ${palette().text}`}>
+              <View class="flex-col gap-2">
+                <View class={`p-2 rounded-[4px] ${palette().canvas} border ${palette().border}`}>
+                  <Text class={`text-[12px] font-mono ${palette().text}`}>
                     {aiSuggestion()!.text}
                   </Text>
                 </View>
                 <View class="flex-row items-center justify-between">
-                  <Text class={`text-[10px] ${palette().textMuted}`}>
-                    Reviewed {aiSuggestion()!.fileCount} file(s)
+                  <Text class={`text-[12px] ${palette().textMuted}`}>
+                    {() =>
+                      uiText(
+                        `已分析 ${aiSuggestion()!.fileCount} 个文件`,
+                        `${aiSuggestion()!.fileCount} file(s)`,
+                      )
+                    }
                   </Text>
                   <Button
-                    label="Apply"
+                    label={() => uiText("应用", "Apply")}
                     size="xs"
                     variant="primary"
                     onPress={applySuggestion}
@@ -141,77 +209,100 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
         ) : null
       }
 
-      {/* Summary & Optional Description Inputs */}
-      <View class="flex-row items-center gap-1">
-        <Input
-          class={`flex-1 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
-          }
-          placeholder="Commit summary (required)..."
-          value={props.scope.commitSummary()}
-          onChange={({ value }: { value: string }) => props.scope.commitSummary.set(value)}
-        />
-        <Button
-          label="✦ AI"
-          size="xs"
+      {/* Commit Options Row */}
+      <View class="flex-row items-center justify-between gap-2">
+        <View class="flex-row items-center gap-3 flex-wrap">
+          <OptionCheck
+            label={() => uiText("修订", "Amend")}
+            checked={() => props.scope.amend()}
+            onToggle={() => props.scope.amend.set(!props.scope.amend())}
+          />
+          <OptionCheck
+            label={() => uiText("署名", "Sign-off")}
+            checked={() => props.scope.signOff()}
+            onToggle={() => props.scope.signOff.set(!props.scope.signOff())}
+          />
+          <OptionCheck
+            label={() => uiText("签名", "Sign")}
+            checked={() => props.scope.sign()}
+            onToggle={() => props.scope.sign.set(!props.scope.sign())}
+          />
+        </View>
+        <View
+          onPress={() => showDescription.set(!showDescription())}
+          class="cursor-pointer"
+        >
+          <Text class={`text-[12px] ${palette().accentStrongText}`}>
+            {() =>
+              showDescription()
+                ? uiText("− 详细说明", "− Body")
+                : uiText("+ 详细说明", "+ Body")
+            }
+          </Text>
+        </View>
+      </View>
+
+      {/* Summary Field with 72-char Length Counter + AI Sparkle Button (disabled when unconfigured) */}
+      <View class="flex-row items-center gap-1.5">
+        <View class="relative flex-1 flex-row items-center">
+          <Input
+            class={`flex-1 h-[32px] pl-2.5 pr-12 ${palette().inputClass}`}
+            placeholder={uiText("输入提交摘要（必填）…", "Summary (required)…")}
+            value={props.scope.commitSummary()}
+            onChange={({ value }: { value: string }) => props.scope.commitSummary.set(value)}
+          />
+          {() => {
+            const len = props.scope.commitSummary().length;
+            if (len === 0) return null;
+            return (
+              <Text
+                class={`absolute right-2 text-[12px] ${
+                  len > 72 ? `font-semibold ${palette().warningText}` : palette().textMuted
+                }`}
+              >
+                {`${len}/72`}
+              </Text>
+            );
+          }}
+        </View>
+        <IconButton
+          svgIcon="sparkles"
+          iconSize={14}
           variant="secondary"
-          onPress={() => void requestAiSuggestion(false)}
+          size="sm"
+          disabled={() => !aiConfigured()}
+          active={() => aiConfigured() && aiOpen()}
+          onPress={() => {
+            if (!aiConfigured()) return;
+            void requestAiSuggestion(false);
+          }}
         />
       </View>
 
+      {/* Optional Extended Description */}
       {() =>
         showDescription() ? (
           <Input
-            class={`w-full px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
-            }
-            placeholder="Extended description (optional)..."
+            class={`w-full h-[54px] px-2.5 py-1.5 ${palette().inputClass}`}
+            placeholder={uiText("补充提交说明（可选）…", "Extended description (optional)…")}
             value={props.scope.commitDescription()}
             onChange={({ value }: { value: string }) => props.scope.commitDescription.set(value)}
           />
         ) : null
       }
 
-      {/* Commit Options Row */}
-      <View class="flex-row items-center justify-between gap-1">
-        <View class="flex-row items-center gap-1">
-          <Button
-            label="Amend"
-            size="xs"
-            active={() => props.scope.amend()}
-            onPress={() => props.scope.amend.set(!props.scope.amend())}
-          />
-          <Button
-            label="Sign-off"
-            size="xs"
-            active={() => props.scope.signOff()}
-            onPress={() => props.scope.signOff.set(!props.scope.signOff())}
-          />
-          <Button
-            label="GPG"
-            size="xs"
-            active={() => props.scope.sign()}
-            onPress={() => props.scope.sign.set(!props.scope.sign())}
-          />
-          <Button
-            label={showDescription() ? "−Body" : "+Body"}
-            size="xs"
-            variant="ghost"
-            onPress={() => showDescription.set(!showDescription())}
-          />
-        </View>
-      </View>
-
-      {/* Primary Commit & Commit+Push Buttons */}
-      <View class="flex-row items-center gap-1.5">
+      {/* Primary Commit & Commit + Push Row */}
+      <View class="flex-row items-center gap-2 pt-0.5">
         <Button
-          label={() =>
-            props.scope.committing()
-              ? "Committing..."
-              : props.scope.amend()
-                ? `Amend (${props.scope.statusSummary().selectedCount})`
-                : `Commit (${props.scope.statusSummary().selectedCount})`
-          }
+          label={() => {
+            const count = props.scope.statusSummary().selectedCount;
+            if (props.scope.committing()) return uiText("提交中…", "Committing…");
+            if (props.scope.amend()) return uiText(`修订 (${count})`, `Amend (${count})`);
+            return uiText(`提交 (${count})`, `Commit (${count})`);
+          }}
           variant="primary"
           size="sm"
+          class="flex-1"
           disabled={() => !props.scope.canCommit()}
           onPress={() => {
             const head = activeRepository()?.head ?? "";
@@ -219,7 +310,7 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
           }}
         />
         <Button
-          label="Commit & Push"
+          label={() => uiText("提交并推送", "Commit & Push")}
           variant="secondary"
           size="sm"
           disabled={() => !props.scope.canCommit()}

@@ -10,10 +10,13 @@ import {
   activeRepository,
   adjustZoom,
   closeDialog,
+  closeTitlebarMenus,
   commandPaletteOpen,
   getOrCreateRepoScope,
+  newRepoMenuOpen,
   openDialog,
   openRepository,
+  quickSettingsOpen,
   resetZoom,
   setActivePage,
   shortcutPreferences,
@@ -66,9 +69,20 @@ export function registerGlobalShortcuts(handlers: GlobalShortcutHandlers) {
 
     bind(prefs.commandPalette, () => toggleCommandPalette(), "always");
     bind(prefs.openRepository, () => handlers.openLocalFolder());
+    bind(prefs.cloneRepository, () => openDialog({ kind: "clone" }));
     bind(prefs.initializeRepository, () => handlers.initLocalFolder());
+    bind(prefs.branchSwitcher, () => {
+      const repoId = activeRepoId();
+      if (repoId) openDialog({ kind: "branchSwitcher", repoId });
+    });
     bind(prefs.settings, () =>
-      setActivePage(activePage() === "settings" ? "workspace" : "settings"),
+      setActivePage(
+        activePage() === "settings"
+          ? activeRepository()
+            ? "workspace"
+            : "welcome"
+          : "settings",
+      ),
     );
     bind(prefs.viewChanges, () => {
       setActivePage("workspace");
@@ -179,12 +193,16 @@ export function registerGlobalShortcuts(handlers: GlobalShortcutHandlers) {
     });
 
     bind("escape", () => {
-      if (commandPaletteOpen()) {
+      if (quickSettingsOpen() || newRepoMenuOpen()) {
+        closeTitlebarMenus();
+      } else if (commandPaletteOpen()) {
         toggleCommandPalette(false);
       } else if (activeDialog()) {
         closeDialog();
       } else if (taskDrawerOpen()) {
         toggleTaskDrawer(false);
+      } else if (activePage() === "settings") {
+        setActivePage(activeRepository() ? "workspace" : "welcome");
       }
     });
 

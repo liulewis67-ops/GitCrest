@@ -11,9 +11,17 @@ import {
   type ConflictSuggestionDto,
   type WorkflowRecoveryDto,
 } from "../../api/native";
-import { Badge, Button, Dialog, ToastHost } from "../../components";
+import {
+  Badge,
+  BrandMark,
+  Button,
+  Dialog,
+  IconButton,
+  ToastHost,
+  WindowCaptionControls,
+} from "../../components";
 import { formatCoreError } from "../../domain/i18n";
-import { cycleThemeMode, pushNotice, themeMode } from "../../stores";
+import { aiConfigured, cycleThemeMode, pushNotice, refreshAiConfigured, themeMode } from "../../stores";
 import { palette } from "../../theme/tokens";
 import { ConflictSuggestionPanel } from "./ConflictSuggestionPanel";
 
@@ -292,52 +300,54 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
   keymap.bind("Mod+Shift+Z", () => runBufferAction("redo"));
 
   // Initial load.
+  void refreshAiConfigured();
   void refreshRecovery(props.initial.path || undefined);
 
   return (
     <View class={`relative flex-1 flex-col min-h-0 ${palette().canvas} ${palette().text}`}>
-      {/* Header Bar */}
+      {/* Self-Drawn Frameless Header Bar (v0.1.13 `.conflictWindowHeader`) */}
       <View
-        class={`flex-row items-center justify-between px-3 py-2 border-b ${palette().border} ${palette().surface}`
-        }
+        desktop={{ windowDrag: true }}
+        class={`h-[44px] flex-row items-center justify-between pl-4 pr-0 border-t ${palette().borderStrong} border-b ${palette().border} ${palette().surface}`}
       >
-        <View class="flex-row items-center gap-2">
-          <Text class={`text-xs font-bold ${palette().text}`}>
-            GitCrest Conflict Resolver
+        <View class="flex-row items-center gap-2.5">
+          <BrandMark size={18} />
+          <Text class={`text-[13px] font-semibold ${palette().text}`}>
+            Resolve conflicts
           </Text>
-          <Badge label={() => recovery()?.operation || "conflict"} tone="warning" />
-          <Badge label="ConflictSession Scoped" tone="accent" />
+          <Badge label={() => recovery()?.operation || "conflict"} tone="conflicted" />
           {() =>
-            dirty() ? <Badge label="Unsaved" tone="danger" /> : null
+            dirty() ? <Badge label="Unsaved" tone="warning" /> : null
           }
         </View>
 
-        <View class="flex-row items-center gap-1.5">
-          <Button
-            label="Refresh"
+        <View desktop={{ windowDrag: false }} class="flex-row items-center h-full gap-1.5">
+          <IconButton
+            svgIcon="refresh"
+            iconSize={14}
             size="xs"
-            variant="ghost"
             onPress={() => void refreshRecovery()}
           />
-          <Button
-            label={() => (themeMode() === "dark" ? "Light" : "Dark")}
+          <IconButton
+            svgIcon={() => (themeMode() === "dark" ? "moon" : "sun")}
+            iconSize={14}
             size="xs"
-            variant="ghost"
             onPress={cycleThemeMode}
           />
           <Button
             label="Return to Task Center"
             size="xs"
-            variant="primary"
+            variant="secondary"
             onPress={returnToMainTaskCenter}
           />
+          <WindowCaptionControls />
         </View>
       </View>
 
       {() =>
         errorBanner() ? (
-          <View class="px-3 py-1.5 bg-red-500/15 border-b border-red-500/30 flex-row items-center justify-between">
-            <Text class="text-xs text-red-400">{() => errorBanner()}</Text>
+          <View class={`px-4 py-2 border-b ${palette().dangerBg} ${palette().dangerBorder} flex-row items-center justify-between`}>
+            <Text class={`text-[12px] ${palette().dangerText}`}>{() => errorBanner()}</Text>
             <Button label="Dismiss" size="xs" variant="ghost" onPress={() => errorBanner.set("")} />
           </View>
         ) : null
@@ -368,7 +378,7 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
               if (paths.length === 0) {
                 return (
                   <View class="p-4 items-center gap-2">
-                    <Text class="text-xs text-emerald-400 font-medium">
+                    <Text class={`text-[13px] font-medium ${palette().successText}`}>
                       All conflicts resolved!
                     </Text>
                     <Text class={`text-[11px] text-center ${palette().textMuted}`}>
@@ -513,8 +523,12 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
                     <Button
                       label="AI Suggest"
                       size="xs"
-                      active={() => suggestionOpen()}
-                      onPress={() => void requestSuggestion()}
+                      disabled={() => !aiConfigured()}
+                      active={() => aiConfigured() && suggestionOpen()}
+                      onPress={() => {
+                        if (!aiConfigured()) return;
+                        void requestSuggestion();
+                      }}
                     />
                   </View>
 

@@ -1,30 +1,37 @@
-// Chrome primitives: Tabs, ToastHost, ShortcutRecorder, and WindowControls.
+// Chrome primitives: Document Tabs, ToastHost (NoticeRegion), ShortcutRecorder,
+// WindowControls, WindowCaptionControls (frameless min/max/close), and root-level TitlebarOverlays.
 
 import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import { localeSignal, t, toggleLocale } from "../domain/i18n";
-import {
-  displayShortcut,
-  type ShortcutAction,
-} from "../domain/shortcuts";
+import { LOCALES, localeSignal, setLocale, t, uiText } from "../domain/i18n";
+import { displayShortcut, type ShortcutAction } from "../domain/shortcuts";
 import {
   activeTaskCount,
-  cycleThemeMode,
+  catalogLoading,
+  closeTitlebarMenus,
   dismissNotice,
+  newRepoMenuOpen,
   notices,
+  openDialog,
+  quickSettingsOpen,
+  setThemeMode,
   shortcutPreferences,
   themeMode,
   toggleCommandPalette,
+  toggleQuickSettings,
   toggleTaskDrawer,
   updateShortcutBinding,
 } from "../stores";
 import { palette } from "../theme/tokens";
-import { Badge, Button, IconButton } from "./Button";
+import { Button, IconButton, Kbd } from "./Button";
+import { Icon, type IconName } from "./Icon";
 
 export interface TabItem {
   id: string;
   label: string;
   meta?: string;
+  icon?: IconName;
+  dotColor?: string;
   closable?: boolean;
 }
 
@@ -33,43 +40,103 @@ export interface TabsProps {
   activeId: () => string;
   onSelect: (id: string) => void;
   onClose?: (id: string) => void;
+  variant?: "document" | "pill";
 }
 
 export function Tabs(props: TabsProps) {
+  const isDoc = (props.variant ?? "document") === "document";
+
   return (
-    <View class="flex-row items-center gap-1">
+    <View
+      desktop={{ windowDrag: false }}
+      class={isDoc ? "flex-row items-end h-full pt-[6px] gap-0.5" : "flex-row items-center gap-1"}
+    >
       {() =>
         props.items().map((tab) => {
           const isActive = () => props.activeId() === tab.id;
+          if (!isDoc) {
+            return (
+              <View
+                onPress={() => props.onSelect(tab.id)}
+                class={(() => {
+                  const p = palette();
+                  return `flex-row items-center gap-1.5 h-[28px] px-2.5 rounded-[5px] border cursor-pointer ${
+                    isActive()
+                      ? `${p.accentSoftBg} ${p.accentBorder}`
+                      : `${p.surfaceSoft} ${p.border} ${p.hoverSurface}`
+                  }`;
+                })()}
+              >
+                <Text
+                  class={`text-[12px] font-medium ${
+                    isActive() ? palette().accentStrongText : palette().textSecondary
+                  }`}
+                >
+                  {tab.label}
+                </Text>
+                {tab.meta ? (
+                  <Text class={`text-[12px] ${palette().textMuted}`}>{tab.meta}</Text>
+                ) : null}
+                {tab.closable && props.onClose ? (
+                  <View
+                    onPress={() => props.onClose?.(tab.id)}
+                    class={`w-[18px] h-[18px] items-center justify-center rounded cursor-pointer ${palette().hoverSurface}`}
+                  >
+                    <Icon name="close" size={11} tone="muted" />
+                  </View>
+                ) : null}
+              </View>
+            );
+          }
+
           return (
             <View
               onPress={() => props.onSelect(tab.id)}
               class={(() => {
                 const p = palette();
-                return `flex-row items-center gap-1.5 px-2.5 py-1 rounded-md border cursor-pointer ${
-                  isActive()
-                    ? `${p.accentSoftBg} border-[#6db6d8]`
-                    : `${p.surfaceSoft} ${p.border}`
+                const active = isActive();
+                return `relative flex-row items-center gap-1.5 h-full min-w-[100px] max-w-[200px] pl-3 pr-1.5 rounded-t-[8px] border-t border-l border-r cursor-pointer ${
+                  active ? `${p.surface} ${p.border}` : `border-transparent ${p.hoverSoft}`
                 }`;
               })()}
             >
+              {isActive() ? (
+                <View
+                  class={`absolute top-0 left-2.5 right-2.5 h-[2px] rounded-b-[2px] ${palette().accentBg}`}
+                />
+              ) : null}
+
+              {tab.dotColor ? (
+                <View
+                  style={{ backgroundColor: tab.dotColor }}
+                  class="w-[7px] h-[7px] rounded-full"
+                />
+              ) : tab.icon ? (
+                <Icon
+                  name={tab.icon}
+                  size={14}
+                  tone={() => (isActive() ? "accentStrong" : "muted")}
+                />
+              ) : null}
+
               <Text
-                class={`text-xs font-medium ${isActive() ? palette().accentText : palette().text}`
-                }
+                class={`text-[13px] truncate flex-1 ${
+                  isActive() ? `font-semibold ${palette().text}` : `font-medium ${palette().textMuted}`
+                }`}
               >
                 {tab.label}
               </Text>
+
               {tab.meta ? (
-                <Text class={`text-[11px] ${palette().textMuted}`}>{tab.meta}</Text>
+                <Text class={`text-[12px] ${palette().textMuted}`}>{tab.meta}</Text>
               ) : null}
+
               {tab.closable && props.onClose ? (
                 <View
                   onPress={() => props.onClose?.(tab.id)}
-                  class={`px-1 rounded cursor-pointer ${
-                    palette().mode === "light" ? "hover:bg-[#dfe6ef]" : "hover:bg-[#2d3643]"
-                  }`}
+                  class={`w-[20px] h-[20px] items-center justify-center rounded-[5px] cursor-pointer ${palette().hoverSurface}`}
                 >
-                  <Text class={`text-[11px] ${palette().textMuted}`}>✕</Text>
+                  <Icon name="close" size={11} tone="muted" />
                 </View>
               ) : null}
             </View>
@@ -80,6 +147,38 @@ export function Tabs(props: TabsProps) {
   );
 }
 
+/** Windows-style self-drawn frameless caption buttons (Minimize / Maximize / Close) flush to the right edge.
+ *  Uses NSH `desktop={{ windowControl }}` so GPUI marks `WindowControlArea::Min/Max/Close`
+ *  (supporting Windows 11 Snap Layouts on Maximize hover and native window actions).
+ */
+export function WindowCaptionControls() {
+  return (
+    <View desktop={{ windowDrag: false }} class="flex-row items-stretch h-full ml-1">
+      <View
+        desktop={{ windowControl: "minimize" }}
+        class={`w-[46px] h-full items-center justify-center cursor-default ${palette().hoverSurface}`}
+      >
+        <Icon name="winMin" size={12} tone="secondary" />
+      </View>
+      <View
+        desktop={{ windowControl: "maximize" }}
+        class={`w-[46px] h-full items-center justify-center cursor-default ${palette().hoverSurface}`}
+      >
+        <Icon name="winMax" size={12} tone="secondary" />
+      </View>
+      <View
+        desktop={{ windowControl: "close" }}
+        class="w-[46px] h-full items-center justify-center cursor-default hover:bg-[#c42b1c]"
+      >
+        <Icon name="winClose" size={12} tone="secondary" />
+      </View>
+    </View>
+  );
+}
+
+/** Bottom-center floating toast notices matching v0.1.13 `.noticeRegion`.
+ *  Auto-dismisses via timer in `dialogStore` AND dismisses immediately when clicking `×`.
+ */
 export function ToastHost() {
   return (
     <>
@@ -87,33 +186,50 @@ export function ToastHost() {
         const list = notices();
         if (list.length === 0) return null;
         return (
-          <View class="absolute bottom-3 right-3 z-50 flex-col gap-2 w-80">
-            {list.map((notice) => (
-              <View
-                class={(() => {
-                  const p = palette();
-                  const borderTone =
-                    notice.tone === "error"
-                      ? "border-[#d98787]"
-                      : notice.tone === "success"
-                        ? "border-[#8fcba0]"
-                        : notice.tone === "warning"
-                          ? "border-[#d4b477]"
-                          : p.borderStrong;
-                  return `flex-row items-start justify-between gap-2 px-3 py-2 rounded-md border ${borderTone} ${p.surfaceRaised}`;
-                })()}
-              >
-                <View class="flex-col gap-0.5 flex-1">
-                  <Text class={`text-xs font-medium ${palette().text}`}>{notice.title}</Text>
-                  {notice.detail ? (
-                    <Text class={`text-[11px] ${palette().textMuted}`}>{notice.detail}</Text>
-                  ) : null}
-                </View>
-                <View onPress={() => dismissNotice(notice.id)} class="px-1 rounded cursor-pointer hover:opacity-80">
-                  <Text class={`text-xs ${palette().textMuted}`}>✕</Text>
-                </View>
-              </View>
-            ))}
+          <View class="absolute bottom-4 left-0 right-0 z-50 items-center pointer-events-none px-4">
+            <View class="flex-col gap-2 w-[480px] max-w-full pointer-events-none">
+              {list.map((notice) => {
+                const iconName: IconName =
+                  notice.tone === "success"
+                    ? "circleCheck"
+                    : notice.tone === "error"
+                      ? "error"
+                      : notice.tone === "warning"
+                        ? "warning"
+                        : "circle";
+                const iconTone =
+                  notice.tone === "success"
+                    ? "success"
+                    : notice.tone === "error"
+                      ? "danger"
+                      : notice.tone === "warning"
+                        ? "warning"
+                        : "accent";
+                return (
+                  <View
+                    class={`pointer-events-auto flex-row items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-[6px] border ${palette().borderStrong} ${palette().surfaceRaised} shadow-xl`}
+                  >
+                    <Icon name={iconName} size={15} tone={iconTone} />
+                    <View class="flex-col gap-0.5 flex-1 min-w-0">
+                      <Text class={`text-[13px] font-medium ${palette().text}`}>
+                        {notice.title}
+                      </Text>
+                      {notice.detail ? (
+                        <Text class={`text-[12px] ${palette().textSecondary}`}>
+                          {notice.detail}
+                        </Text>
+                      ) : null}
+                    </View>
+                    <View
+                      onPress={() => dismissNotice(notice.id)}
+                      class={`pointer-events-auto w-[26px] h-[26px] items-center justify-center rounded-[5px] cursor-pointer ${palette().hoverSoft}`}
+                    >
+                      <Icon name="close" size={13} tone="muted" />
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
           </View>
         );
       }}
@@ -150,22 +266,20 @@ export function ShortcutRecorder(props: ShortcutRecorderProps) {
   return (
     <View class="flex-col gap-1">
       <View
-        class={`flex-row items-center justify-between px-2.5 py-1.5 rounded border ${palette().border} ${palette().surfaceSoft}`
-        }
+        class={`flex-row items-center justify-between px-3 py-2 rounded-[5px] border ${palette().border} ${palette().surfaceSoft}`}
       >
-        <Text class={`text-xs ${palette().text}`}>{props.label}</Text>
+        <Text class={`text-[13px] ${palette().text}`}>{props.label}</Text>
         {() =>
           editing() ? (
             <View class="flex-row items-center gap-1.5">
               <Input
-                class={`w-32 px-2 py-0.5 rounded border ${palette().borderStrong} ${palette().canvas} text-xs ${palette().text}`
-                }
+                class={`w-36 h-[26px] px-2 ${palette().inputClass}`}
                 placeholder="Mod+Shift+K"
                 value={draft()}
                 onChange={({ value }: { value: string }) => draft.set(value)}
               />
               <Button label="OK" variant="primary" size="xs" onPress={saveEdit} />
-              <Button label="✕" variant="ghost" size="xs" onPress={() => editing.set(false)} />
+              <IconButton svgIcon="close" size="xs" onPress={() => editing.set(false)} />
             </View>
           ) : (
             <Button
@@ -179,7 +293,7 @@ export function ShortcutRecorder(props: ShortcutRecorderProps) {
       </View>
       {() =>
         error() ? (
-          <Text class={`text-[11px] px-1 ${palette().dangerText}`}>{() => error()}</Text>
+          <Text class={`text-[12px] px-1 ${palette().dangerText}`}>{() => error()}</Text>
         ) : null
       }
     </View>
@@ -188,43 +302,310 @@ export function ShortcutRecorder(props: ShortcutRecorderProps) {
 
 export interface WindowControlsProps {
   onOpenSettings: () => void;
+  onOpenHelp: () => void;
+  operationsNeedingAttention?: () => number;
 }
 
+/** Right-side titlebar action cluster: Search commands, Tasks, Settings gear, Help, Connection dot, and Caption buttons. */
 export function WindowControls(props: WindowControlsProps) {
   return (
-    <View class="flex-row items-center gap-1.5">
-      <Button
-        label={() => t("palette.title")}
-        shortcut={displayShortcut(shortcutPreferences().commandPalette)}
-        variant="secondary"
-        size="xs"
-        onPress={() => toggleCommandPalette()}
-      />
-      <IconButton
-        icon={() => (themeMode() === "dark" ? "◐" : "☀")}
-        onPress={cycleThemeMode}
-      />
-      <IconButton
-        icon={() => (localeSignal() === "zh" ? "中" : "EN")}
-        onPress={toggleLocale}
-      />
-      <View class="flex-row items-center gap-1">
-        <Button
-          label={() => `${t("titlebar.tasks")} (${activeTaskCount()})`}
-          variant="secondary"
-          size="xs"
-          onPress={() => toggleTaskDrawer()}
+    <View desktop={{ windowDrag: false }} class="flex-row items-center h-full gap-1">
+      {/* Search commands button */}
+      <View
+        onPress={() => {
+          closeTitlebarMenus();
+          toggleCommandPalette();
+        }}
+        class={`flex-row items-center gap-2 h-[28px] px-2.5 rounded-[5px] border cursor-pointer ${palette().border} ${palette().surface} ${palette().hoverSurface}`}
+      >
+        <Icon name="search" size={14} tone="secondary" />
+        <Text class={`text-[13px] ${palette().textSecondary}`}>
+          {() => t("titlebar.searchCommands")}
+        </Text>
+        <Kbd label={() => displayShortcut(shortcutPreferences().commandPalette)} />
+      </View>
+
+      {/* Tasks button */}
+      <View
+        onPress={() => {
+          closeTitlebarMenus();
+          toggleTaskDrawer();
+        }}
+        class={`flex-row items-center gap-1.5 h-[28px] px-2.5 rounded-[5px] cursor-pointer ${palette().hoverSurface}`}
+      >
+        <Icon
+          name="tasks"
+          size={15}
+          tone={() => (activeTaskCount() > 0 ? "accentStrong" : "secondary")}
         />
+        <Text class={`text-[13px] ${palette().textSecondary}`}>
+          {() => t("titlebar.tasks")}
+        </Text>
         {() =>
-          activeTaskCount() > 0 ? <Badge label={() => String(activeTaskCount())} tone="accent" /> : null
+          activeTaskCount() > 0 ? (
+            <View class={`px-1.5 py-0.5 rounded-full ${palette().accentSoftBg}`}>
+              <Text class={`text-[12px] font-semibold leading-none ${palette().accentStrongText}`}>
+                {() => String(activeTaskCount())}
+              </Text>
+            </View>
+          ) : null
+        }
+        {() =>
+          (props.operationsNeedingAttention?.() ?? 0) > 0 ? (
+            <View
+              style={{ backgroundColor: palette().hex.amber }}
+              class="w-[7px] h-[7px] rounded-full"
+            />
+          ) : null
         }
       </View>
-      <Button
-        label={() => t("titlebar.settings")}
-        variant="ghost"
-        size="xs"
-        onPress={props.onOpenSettings}
+
+      {/* Settings Gear (opens root-level QuickSettings popover) */}
+      <IconButton
+        svgIcon="settings"
+        iconSize={15}
+        size="sm"
+        active={() => quickSettingsOpen()}
+        onPress={() => toggleQuickSettings()}
       />
+
+      {/* Help button */}
+      <View
+        onPress={() => {
+          closeTitlebarMenus();
+          props.onOpenHelp();
+        }}
+        class={`flex-row items-center h-[28px] px-2 rounded-[5px] cursor-pointer ${palette().hoverSurface}`}
+      >
+        <Text class={`text-[13px] ${palette().textSecondary}`}>
+          {() => t("guide.help")}
+        </Text>
+      </View>
+
+      {/* Quiet green connection dot */}
+      <View class="px-1.5 items-center justify-center">
+        <View
+          style={{ backgroundColor: palette().hex.green }}
+          class="w-[7px] h-[7px] rounded-full"
+        />
+      </View>
+
+      {/* Frameless Window Caption Controls (Minimize / Maximize / Close) */}
+      <WindowCaptionControls />
     </View>
+  );
+}
+
+export interface TitlebarOverlaysProps {
+  onOpenLocalFolder: () => void;
+  onInitLocalFolder: () => void;
+  onOpenSettings: () => void;
+}
+
+/** Root-level z-50 portal overlays for Titlebar menus (`QuickSettingsMenu` and `NewRepositoryTabMenu`).
+ *  Rendered at the top of `MainWindowApp` so menus NEVER get clipped or buried behind sibling toolbars.
+ */
+export function TitlebarOverlays(props: TitlebarOverlaysProps) {
+  return (
+    <>
+      {() => {
+        const showQuick = quickSettingsOpen();
+        const showNewRepo = newRepoMenuOpen();
+        if (!showQuick && !showNewRepo) return null;
+
+        return (
+          <View class="absolute inset-0 z-50">
+            {/* Click-outside backdrop sibling (never intercepts clicks inside the popover cards) */}
+            <View onPress={closeTitlebarMenus} class="absolute inset-0" />
+
+            {/* Quick Settings Popover (anchored under Settings gear) */}
+            {showQuick ? (
+              <View
+                class={`absolute top-[44px] right-[156px] w-[296px] rounded-[8px] border ${palette().borderStrong} ${palette().surfaceRaised} shadow-2xl p-3 flex-col gap-3`}
+              >
+                {/* Theme Switcher */}
+                <View class="flex-col gap-1.5">
+                  <Text class={`text-[12px] font-semibold ${palette().textMuted}`}>
+                    {() => t("titlebar.theme")}
+                  </Text>
+                  <View
+                    class={`flex-row items-center gap-1 p-0.5 rounded-[7px] border ${palette().border} ${palette().canvas}`}
+                  >
+                    <View
+                      onPress={() => setThemeMode("dark")}
+                      class={`flex-1 flex-row items-center justify-center gap-1.5 h-[28px] rounded-[5px] cursor-pointer ${
+                        themeMode() === "dark"
+                          ? `${palette().surfaceRaised} border ${palette().border}`
+                          : palette().hoverSoft
+                      }`}
+                    >
+                      <Icon
+                        name="moon"
+                        size={13}
+                        tone={() => (themeMode() === "dark" ? "accentStrong" : "muted")}
+                      />
+                      <Text
+                        class={`text-[13px] ${
+                          themeMode() === "dark"
+                            ? `font-semibold ${palette().text}`
+                            : palette().textMuted
+                        }`}
+                      >
+                        {() => t("theme.dark")}
+                      </Text>
+                    </View>
+                    <View
+                      onPress={() => setThemeMode("light")}
+                      class={`flex-1 flex-row items-center justify-center gap-1.5 h-[28px] rounded-[5px] cursor-pointer ${
+                        themeMode() === "light"
+                          ? `${palette().surfaceRaised} border ${palette().border}`
+                          : palette().hoverSoft
+                      }`}
+                    >
+                      <Icon
+                        name="sun"
+                        size={13}
+                        tone={() => (themeMode() === "light" ? "accentStrong" : "muted")}
+                      />
+                      <Text
+                        class={`text-[13px] ${
+                          themeMode() === "light"
+                            ? `font-semibold ${palette().text}`
+                            : palette().textMuted
+                        }`}
+                      >
+                        {() => t("theme.light")}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+
+                {/* Language Switcher */}
+                <View class="flex-col gap-1.5">
+                  <Text class={`text-[12px] font-semibold ${palette().textMuted}`}>
+                    {() => t("language.label")}
+                  </Text>
+                  <View
+                    class={`flex-row items-center gap-1 p-0.5 rounded-[7px] border ${palette().border} ${palette().canvas}`}
+                  >
+                    {LOCALES.map((code) => (
+                      <View
+                        onPress={() => setLocale(code)}
+                        class={`flex-1 items-center justify-center h-[28px] rounded-[5px] cursor-pointer ${
+                          localeSignal() === code
+                            ? `${palette().surfaceRaised} border ${palette().border}`
+                            : palette().hoverSoft
+                        }`}
+                      >
+                        <Text
+                          class={`text-[13px] ${
+                            localeSignal() === code
+                              ? `font-semibold ${palette().text}`
+                              : palette().textMuted
+                          }`}
+                        >
+                          {() => t(code === "zh" ? "language.zh" : "language.en")}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                </View>
+
+                {/* All Settings Link */}
+                <View
+                  onPress={() => {
+                    closeTitlebarMenus();
+                    props.onOpenSettings();
+                  }}
+                  class={`flex-row items-center justify-between pt-2.5 px-2 pb-1 border-t cursor-pointer rounded-[4px] ${palette().border} ${palette().hoverAccentSoft}`}
+                >
+                  <Text class={`text-[13px] font-medium ${palette().text}`}>
+                    {() => t("titlebar.allSettings")}
+                  </Text>
+                  <Kbd label={() => displayShortcut(shortcutPreferences().settings)} />
+                </View>
+              </View>
+            ) : null}
+
+            {/* "+" New Repository Tab Popover */}
+            {showNewRepo ? (
+              <View
+                class={`absolute top-[44px] left-[130px] w-[296px] rounded-[8px] border ${palette().borderStrong} ${palette().surfaceRaised} shadow-2xl p-1 flex-col gap-0.5`}
+              >
+                <View
+                  onPress={() => {
+                    if (catalogLoading()) return;
+                    closeTitlebarMenus();
+                    props.onOpenLocalFolder();
+                  }}
+                  class={`flex-row items-center justify-between gap-3 px-2.5 py-2 rounded-[5px] cursor-pointer ${palette().hoverAccentSoft}`}
+                >
+                  <View class="flex-col gap-0.5 flex-1 min-w-0">
+                    <Text class={`text-[13px] font-semibold ${palette().text}`}>
+                      {() => t("welcome.openLocal")}
+                    </Text>
+                    <Text class={`text-[12px] ${palette().textMuted}`}>
+                      {() => t("welcome.openLocalHint")}
+                    </Text>
+                  </View>
+                  <Kbd label={() => displayShortcut(shortcutPreferences().openRepository)} />
+                </View>
+
+                <View
+                  onPress={() => {
+                    closeTitlebarMenus();
+                    openDialog({ kind: "clone" });
+                  }}
+                  class={`flex-row items-center justify-between gap-3 px-2.5 py-2 rounded-[5px] cursor-pointer ${palette().hoverAccentSoft}`}
+                >
+                  <View class="flex-col gap-0.5 flex-1 min-w-0">
+                    <Text class={`text-[13px] font-semibold ${palette().text}`}>
+                      {() => t("welcome.cloneAction")}
+                    </Text>
+                    <Text class={`text-[12px] ${palette().textMuted}`}>
+                      {() => t("welcome.cloneHint")}
+                    </Text>
+                  </View>
+                  <Kbd label={() => displayShortcut(shortcutPreferences().cloneRepository)} />
+                </View>
+
+                <View
+                  onPress={() => {
+                    closeTitlebarMenus();
+                    props.onInitLocalFolder();
+                  }}
+                  class={`flex-row items-center justify-between gap-3 px-2.5 py-2 rounded-[5px] cursor-pointer ${palette().hoverAccentSoft}`}
+                >
+                  <View class="flex-col gap-0.5 flex-1 min-w-0">
+                    <Text class={`text-[13px] font-semibold ${palette().text}`}>
+                      {() => t("welcome.init")}
+                    </Text>
+                    <Text class={`text-[12px] ${palette().textMuted}`}>
+                      {() => t("welcome.initHint")}
+                    </Text>
+                  </View>
+                  <Kbd label={() => displayShortcut(shortcutPreferences().initializeRepository)} />
+                </View>
+
+                <View class={`my-1 border-b ${palette().border}`} />
+
+                <View
+                  onPress={() => {
+                    closeTitlebarMenus();
+                    openDialog({ kind: "openRepo" });
+                  }}
+                  class={`flex-row items-center gap-2 px-2.5 py-1.5 rounded-[5px] cursor-pointer ${palette().hoverAccentSoft}`}
+                >
+                  <Icon name="folder" size={14} tone="muted" />
+                  <Text class={`text-[12px] ${palette().textSecondary}`}>
+                    {() => uiText("按路径打开仓库…", "Open repository by path…")}
+                  </Text>
+                </View>
+              </View>
+            ) : null}
+          </View>
+        );
+      }}
+    </>
   );
 }
