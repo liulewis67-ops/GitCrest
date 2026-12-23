@@ -905,6 +905,13 @@ impl GitCrest {
         Ok(true)
     }
 
+    /// Notify native GPUI views whether an NSH overlay/popover/dialog is currently open so
+    /// hosted native views do not intercept clicks meant for overlays drawn above them.
+    pub fn set_overlay_active(active: bool) -> Result<bool, String> {
+        crate::set_overlay_active(active);
+        Ok(active)
+    }
+
     /// Open a native OS directory picker dialog (returns chosen path or empty string if cancelled).
     pub async fn choose_folder(title: String) -> Result<String, String> {
         let (tx, rx) = oneshot::channel();

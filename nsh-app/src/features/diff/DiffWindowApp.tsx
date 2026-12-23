@@ -19,7 +19,7 @@ import {
   Tabs,
   WindowCaptionControls,
 } from "../../components";
-import { formatCoreError } from "../../domain/i18n";
+import { formatCoreError, t, uiText } from "../../domain/i18n";
 import {
   cycleThemeMode,
   diffLayout,
@@ -298,7 +298,9 @@ export function DiffWindowApp(props: { initial: DiffWindowParams }) {
           <View
             class={`px-2 py-0.5 rounded-full border ${palette().borderStrong}`}
           >
-            <Text class={`text-[12px] leading-none ${palette().textMuted}`}>Read-only</Text>
+            <Text class={`text-[12px] leading-none ${palette().textMuted}`}>
+              {() => uiText("只读", "Read-only")}
+            </Text>
           </View>
         </View>
 
@@ -332,7 +334,7 @@ export function DiffWindowApp(props: { initial: DiffWindowParams }) {
                     : palette().textMuted
                 }`}
               >
-                Split
+                {() => t("dw.split")}
               </Text>
             </View>
             <View
@@ -348,27 +350,27 @@ export function DiffWindowApp(props: { initial: DiffWindowParams }) {
                     : palette().textMuted
                 }`}
               >
-                Unified
+                {() => t("dw.unified")}
               </Text>
             </View>
           </View>
 
           <Button
-            label={() => (fullFileDiffMode() ? "Full" : "Hunks")}
+            label={() => (fullFileDiffMode() ? uiText("全文", "Full") : uiText("变更块", "Hunks"))}
             size="xs"
             variant="ghost"
             active={() => fullFileDiffMode()}
             onPress={toggleFullFileDiffMode}
           />
           <Button
-            label="Blame"
+            label={() => uiText("追溯", "Blame")}
             size="xs"
             variant="ghost"
             active={() => blameOn()}
             onPress={() => blameOn.set(!blameOn())}
           />
           <Button
-            label="Outline"
+            label={() => uiText("大纲", "Outline")}
             size="xs"
             variant="ghost"
             active={() => showOutline()}
@@ -378,6 +380,7 @@ export function DiffWindowApp(props: { initial: DiffWindowParams }) {
             svgIcon={() => (themeMode() === "dark" ? "moon" : "sun")}
             iconSize={14}
             size="xs"
+            tooltip={() => t("titlebar.theme")}
             onPress={cycleThemeMode}
           />
           <WindowCaptionControls />

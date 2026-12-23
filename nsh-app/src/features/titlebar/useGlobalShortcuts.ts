@@ -12,6 +12,7 @@ import {
   closeDialog,
   closeTitlebarMenus,
   commandPaletteOpen,
+  dismissPopovers,
   getOrCreateRepoScope,
   newRepoMenuOpen,
   openDialog,
@@ -193,6 +194,7 @@ export function registerGlobalShortcuts(handlers: GlobalShortcutHandlers) {
     });
 
     bind("escape", () => {
+      dismissPopovers();
       if (quickSettingsOpen() || newRepoMenuOpen()) {
         closeTitlebarMenus();
       } else if (commandPaletteOpen()) {
@@ -204,7 +206,7 @@ export function registerGlobalShortcuts(handlers: GlobalShortcutHandlers) {
       } else if (activePage() === "settings") {
         setActivePage(activeRepository() ? "workspace" : "welcome");
       }
-    });
+    }, "always");
 
     return () => {
       for (const unbind of unbinds) unbind();

@@ -33,6 +33,10 @@ impl NativeLogConsole {
 }
 
 impl NativeComponent for NativeLogConsole {
+    fn takes_pointer(&self) -> bool {
+        false
+    }
+
     fn focus_handle(&self) -> Option<FocusHandle> {
         self.focus.clone()
     }

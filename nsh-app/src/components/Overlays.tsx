@@ -1,9 +1,10 @@
 // Overlay & picker primitives: Popover, ContextMenu, MenuButton, and SearchableSelect
 // styled to match v0.1.13 `.actionMenu`, `.contextMenu`, `.searchableSelectPopup`.
 
-import { Scroll, signal, Text, View } from "nsh";
+import { effect, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { t } from "../domain/i18n";
+import { popoverCloseTick, registerOpenPopover, unregisterOpenPopover } from "../stores";
 import { palette } from "../theme/tokens";
 import { Button, Kbd, type ButtonSize, type ButtonVariant } from "./Button";
 import { Icon, type IconName } from "./Icon";
@@ -30,6 +31,21 @@ export interface PopoverProps {
 
 export function Popover(props: PopoverProps) {
   const alignClass = props.align === "left" ? "left-0" : "right-0";
+  let lastTick = popoverCloseTick();
+  effect(() => {
+    const tick = popoverCloseTick();
+    if (tick !== lastTick) {
+      lastTick = tick;
+      if (props.open()) {
+        props.onClose();
+      }
+    }
+  });
+  effect(() => {
+    if (!props.open()) return;
+    registerOpenPopover();
+    return () => unregisterOpenPopover();
+  });
   return (
     <>
       {() =>

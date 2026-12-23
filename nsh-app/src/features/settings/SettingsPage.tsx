@@ -164,14 +164,14 @@ export function SettingsPage() {
     });
   });
 
-  const navItems: Array<{ id: SettingsSection; label: string; badge?: string }> = [
-    { id: "appearance", label: "Appearance & Diff" },
-    { id: "shortcuts", label: "Keyboard Shortcuts" },
-    { id: "identity", label: "Git Identity & Signing" },
-    { id: "accounts", label: "Accounts & Credentials" },
-    { id: "ai", label: "AI Assistant" },
-    { id: "automations", label: "Automations & Pipelines" },
-    { id: "tools", label: "Tools, Languages & Updates" },
+  const navItems: Array<{ id: SettingsSection; zh: string; en: string }> = [
+    { id: "appearance", zh: "外观与差异", en: "Appearance & Diff" },
+    { id: "shortcuts", zh: "快捷键", en: "Keyboard Shortcuts" },
+    { id: "identity", zh: "Git 身份与签名", en: "Git Identity & Signing" },
+    { id: "accounts", zh: "账号与凭据", en: "Accounts & Credentials" },
+    { id: "ai", zh: "AI 助手", en: "AI Assistant" },
+    { id: "automations", zh: "自动化与流水线", en: "Automations & Pipelines" },
+    { id: "tools", zh: "工具、语言与更新", en: "Tools, Languages & Updates" },
   ];
 
   const updateStatus = signal<ReturnType<typeof GitCrest.getUpdateStatus>>(GitCrest.getUpdateStatus());
@@ -204,10 +204,9 @@ export function SettingsPage() {
         }
       >
         <View
-          class={`flex-row items-center justify-between px-3 py-2.5 border-b ${palette().border}`
-          }
+          class={`h-[44px] flex-row items-center justify-between px-3 border-b ${palette().border}`}
         >
-          <Text class={`text-xs font-semibold ${palette().text}`}>
+          <Text class={`text-[13px] font-semibold ${palette().text}`}>
             {() => t("titlebar.settings")}
           </Text>
           <Button
@@ -222,21 +221,17 @@ export function SettingsPage() {
             <View
               onPress={() => section.set(item.id)}
               class={`px-3 py-2 rounded-[5px] cursor-pointer flex-row items-center justify-between ${
-                  section() === item.id
-                    ? `${palette().accentSoftBg} border-l-2 ${palette().accentBorder}`
-                    : palette().hoverSoft
-                }`
-              }
+                section() === item.id ? palette().accentSoftBg : palette().hoverSoft
+              }`}
             >
               <Text
                 class={`text-[13px] ${
-                    section() === item.id
-                      ? `font-semibold ${palette().text}`
-                      : `font-medium ${palette().textSecondary}`
-                  }`
-                }
+                  section() === item.id
+                    ? `font-semibold ${palette().text}`
+                    : `font-medium ${palette().textSecondary}`
+                }`}
               >
-                {item.label}
+                {() => uiText(item.zh, item.en)}
               </Text>
             </View>
           ))}
@@ -253,105 +248,195 @@ export function SettingsPage() {
             if (sec === "appearance") {
               return (
                 <View class="flex-col gap-4">
-                  <Text class={`text-base font-semibold ${palette().text}`}>
-                    Appearance & Workspace Defaults
+                  <Text class={`text-[16px] font-semibold ${palette().text}`}>
+                    {() => uiText("外观与工作区默认设置", "Appearance & Workspace Defaults")}
                   </Text>
 
-                  <View class={`p-4 rounded-lg border ${palette().border} ${palette().surface} flex-col gap-3`}>
-                    <View class="flex-row items-center justify-between">
-                      <View class="flex-col gap-0.5">
-                        <Text class={`text-xs font-medium ${palette().text}`}>Color Theme</Text>
-                        <Text class={`text-[11px] ${palette().textMuted}`}>
-                          Synchronizes native GPUI chrome across Main, Diff, and Conflict windows
+                  <View class={`p-4 rounded-[8px] border ${palette().border} ${palette().surface} flex-col gap-3.5`}>
+                    <View class="flex-row items-center justify-between gap-4">
+                      <View class="flex-col gap-0.5 flex-1">
+                        <Text class={`text-[13px] font-medium ${palette().text}`}>
+                          {() => t("titlebar.theme")}
+                        </Text>
+                        <Text class={`text-[12px] ${palette().textMuted}`}>
+                          {() =>
+                            uiText(
+                              "同步主窗口、差异窗口和冲突解决窗口的原生外观",
+                              "Synchronizes native GPUI chrome across Main, Diff, and Conflict windows",
+                            )
+                          }
                         </Text>
                       </View>
-                      <View class="flex-row items-center gap-1.5">
-                        <Button
-                          label="Dark"
-                          size="xs"
-                          active={() => themeMode() === "dark"}
+                      <View
+                        class={`flex-row items-center gap-0.5 p-[2px] rounded-[6px] border ${palette().border} ${palette().canvas}`}
+                      >
+                        <View
                           onPress={() => setThemeMode("dark")}
-                        />
-                        <Button
-                          label="Light"
-                          size="xs"
-                          active={() => themeMode() === "light"}
+                          class={`px-3 h-[26px] items-center justify-center rounded-[4px] cursor-pointer ${
+                            themeMode() === "dark"
+                              ? `${palette().surfaceRaised} border ${palette().border}`
+                              : palette().hoverSoft
+                          }`}
+                        >
+                          <Text
+                            class={`text-[12px] ${
+                              themeMode() === "dark" ? `font-semibold ${palette().text}` : palette().textMuted
+                            }`}
+                          >
+                            {() => t("theme.dark")}
+                          </Text>
+                        </View>
+                        <View
                           onPress={() => setThemeMode("light")}
-                        />
+                          class={`px-3 h-[26px] items-center justify-center rounded-[4px] cursor-pointer ${
+                            themeMode() === "light"
+                              ? `${palette().surfaceRaised} border ${palette().border}`
+                              : palette().hoverSoft
+                          }`}
+                        >
+                          <Text
+                            class={`text-[12px] ${
+                              themeMode() === "light" ? `font-semibold ${palette().text}` : palette().textMuted
+                            }`}
+                          >
+                            {() => t("theme.light")}
+                          </Text>
+                        </View>
                       </View>
                     </View>
 
-                    <View class="flex-row items-center justify-between">
-                      <Text class={`text-xs font-medium ${palette().text}`}>Display Language</Text>
-                      <View class="flex-row items-center gap-1.5">
-                        <Button
-                          label="English"
-                          size="xs"
-                          active={() => localeSignal() === "en"}
-                          onPress={() => setLocale("en")}
-                        />
-                        <Button
-                          label="简体中文"
-                          size="xs"
-                          active={() => localeSignal() === "zh"}
+                    <View class={`border-t ${palette().border} pt-3.5 flex-row items-center justify-between gap-4`}>
+                      <Text class={`text-[13px] font-medium ${palette().text}`}>
+                        {() => t("language.label")}
+                      </Text>
+                      <View
+                        class={`flex-row items-center gap-0.5 p-[2px] rounded-[6px] border ${palette().border} ${palette().canvas}`}
+                      >
+                        <View
                           onPress={() => setLocale("zh")}
-                        />
+                          class={`px-3 h-[26px] items-center justify-center rounded-[4px] cursor-pointer ${
+                            localeSignal() === "zh"
+                              ? `${palette().surfaceRaised} border ${palette().border}`
+                              : palette().hoverSoft
+                          }`}
+                        >
+                          <Text
+                            class={`text-[12px] ${
+                              localeSignal() === "zh" ? `font-semibold ${palette().text}` : palette().textMuted
+                            }`}
+                          >
+                            简体中文
+                          </Text>
+                        </View>
+                        <View
+                          onPress={() => setLocale("en")}
+                          class={`px-3 h-[26px] items-center justify-center rounded-[4px] cursor-pointer ${
+                            localeSignal() === "en"
+                              ? `${palette().surfaceRaised} border ${palette().border}`
+                              : palette().hoverSoft
+                          }`}
+                        >
+                          <Text
+                            class={`text-[12px] ${
+                              localeSignal() === "en" ? `font-semibold ${palette().text}` : palette().textMuted
+                            }`}
+                          >
+                            English
+                          </Text>
+                        </View>
                       </View>
                     </View>
 
-                    <View class="flex-row items-center justify-between">
-                      <Text class={`text-xs font-medium ${palette().text}`}>
-                        Interface Zoom ({() => `${Math.round(zoomFactor() * 100)}%`})
+                    <View class={`border-t ${palette().border} pt-3.5 flex-row items-center justify-between gap-4`}>
+                      <Text class={`text-[13px] font-medium ${palette().text}`}>
+                        {() =>
+                          uiText(
+                            `界面缩放 (${Math.round(zoomFactor() * 100)}%)`,
+                            `Interface Zoom (${Math.round(zoomFactor() * 100)}%)`,
+                          )
+                        }
                       </Text>
                       <View class="flex-row items-center gap-1.5">
-                        <Button label="-" size="xs" onPress={() => adjustZoom(-0.1)} />
-                        <Button label="Reset" size="xs" variant="ghost" onPress={resetZoom} />
+                        <Button label="−" size="xs" onPress={() => adjustZoom(-0.1)} />
+                        <Button label={() => uiText("重置", "Reset")} size="xs" variant="ghost" onPress={resetZoom} />
                         <Button label="+" size="xs" onPress={() => adjustZoom(0.1)} />
                       </View>
                     </View>
                   </View>
 
-                  <View class={`p-4 rounded-lg border ${palette().border} ${palette().surface} flex-col gap-3`}>
-                    <Text class={`text-xs font-semibold ${palette().text}`}>Diff Viewer Defaults</Text>
+                  <View class={`p-4 rounded-[8px] border ${palette().border} ${palette().surface} flex-col gap-3`}>
+                    <Text class={`text-[13px] font-semibold ${palette().text}`}>
+                      {() => uiText("差异视图默认项", "Diff Viewer Defaults")}
+                    </Text>
                     <View class="flex-row items-center justify-between">
-                      <Text class={`text-xs ${palette().textSecondary}`}>Default Diff Layout</Text>
-                      <View class="flex-row items-center gap-1.5">
-                        <Button
-                          label="Split"
-                          size="xs"
-                          active={() => diffLayout() === "split"}
+                      <Text class={`text-[13px] ${palette().textSecondary}`}>
+                        {() => uiText("默认差异布局", "Default Diff Layout")}
+                      </Text>
+                      <View
+                        class={`flex-row items-center gap-0.5 p-[2px] rounded-[6px] border ${palette().border} ${palette().canvas}`}
+                      >
+                        <View
                           onPress={() => setDiffLayout("split")}
-                        />
-                        <Button
-                          label="Unified"
-                          size="xs"
-                          active={() => diffLayout() === "unified"}
+                          class={`px-3 h-[26px] items-center justify-center rounded-[4px] cursor-pointer ${
+                            diffLayout() === "split"
+                              ? `${palette().surfaceRaised} border ${palette().border}`
+                              : palette().hoverSoft
+                          }`}
+                        >
+                          <Text
+                            class={`text-[12px] ${
+                              diffLayout() === "split" ? `font-semibold ${palette().text}` : palette().textMuted
+                            }`}
+                          >
+                            {() => t("dw.split")}
+                          </Text>
+                        </View>
+                        <View
                           onPress={() => setDiffLayout("unified")}
-                        />
+                          class={`px-3 h-[26px] items-center justify-center rounded-[4px] cursor-pointer ${
+                            diffLayout() === "unified"
+                              ? `${palette().surfaceRaised} border ${palette().border}`
+                              : palette().hoverSoft
+                          }`}
+                        >
+                          <Text
+                            class={`text-[12px] ${
+                              diffLayout() === "unified" ? `font-semibold ${palette().text}` : palette().textMuted
+                            }`}
+                          >
+                            {() => t("dw.unified")}
+                          </Text>
+                        </View>
                       </View>
                     </View>
                     <View class="flex-row items-center justify-between">
-                      <Text class={`text-xs ${palette().textSecondary}`}>Full-File Context</Text>
+                      <Text class={`text-[13px] ${palette().textSecondary}`}>
+                        {() => uiText("完整文件上下文", "Full-File Context")}
+                      </Text>
                       <Button
-                        label={() => (fullFileDiffMode() ? "On" : "Off")}
+                        label={() => (fullFileDiffMode() ? uiText("开", "On") : uiText("关", "Off"))}
                         size="xs"
                         active={() => fullFileDiffMode()}
                         onPress={toggleFullFileDiffMode}
                       />
                     </View>
                     <View class="flex-row items-center justify-between">
-                      <Text class={`text-xs ${palette().textSecondary}`}>Ignore Whitespace Changes</Text>
+                      <Text class={`text-[13px] ${palette().textSecondary}`}>
+                        {() => uiText("忽略空白变化", "Ignore Whitespace Changes")}
+                      </Text>
                       <Button
-                        label={() => (ignoreWhitespace() ? "On" : "Off")}
+                        label={() => (ignoreWhitespace() ? uiText("开", "On") : uiText("关", "Off"))}
                         size="xs"
                         active={() => ignoreWhitespace()}
                         onPress={toggleIgnoreWhitespace}
                       />
                     </View>
                     <View class="flex-row items-center justify-between">
-                      <Text class={`text-xs ${palette().textSecondary}`}>Collapse Unchanged Regions</Text>
+                      <Text class={`text-[13px] ${palette().textSecondary}`}>
+                        {() => uiText("折叠未改动区域", "Collapse Unchanged Regions")}
+                      </Text>
                       <Button
-                        label={() => (collapseUnchanged() ? "On" : "Off")}
+                        label={() => (collapseUnchanged() ? uiText("开", "On") : uiText("关", "Off"))}
                         size="xs"
                         active={() => collapseUnchanged()}
                         onPress={toggleCollapseUnchanged}
@@ -359,17 +444,24 @@ export function SettingsPage() {
                     </View>
                   </View>
 
-                  <View class={`p-4 rounded-lg border ${palette().border} ${palette().surface} flex-row items-center justify-between`}>
-                    <View class="flex-col gap-0.5">
-                      <Text class={`text-xs font-medium ${palette().text}`}>Task History Retention</Text>
-                      <Text class={`text-[11px] ${palette().textMuted}`}>
-                        Duration to keep completed background task logs in SQLite
+                  <View class={`p-4 rounded-[8px] border ${palette().border} ${palette().surface} flex-row items-center justify-between gap-4`}>
+                    <View class="flex-col gap-0.5 flex-1">
+                      <Text class={`text-[13px] font-medium ${palette().text}`}>
+                        {() => uiText("任务历史保留时长", "Task History Retention")}
+                      </Text>
+                      <Text class={`text-[12px] ${palette().textMuted}`}>
+                        {() =>
+                          uiText(
+                            "本地 SQLite 中保留已完成后台任务日志的天数",
+                            "Duration to keep completed background task logs in SQLite",
+                          )
+                        }
                       </Text>
                     </View>
                     <View class="flex-row items-center gap-1">
                       {[7, 14, 30, 90].map((days) => (
                         <Button
-                          label={`${days}d`}
+                          label={() => uiText(`${days} 天`, `${days}d`)}
                           size="xs"
                           active={() => taskRetentionDays() === days}
                           onPress={() => taskRetentionDays.set(days)}
@@ -386,10 +478,15 @@ export function SettingsPage() {
               return (
                 <View class="flex-col gap-3">
                   <View class="flex-row items-center justify-between">
-                    <Text class={`text-base font-semibold ${palette().text}`}>
-                      Keyboard Shortcuts
+                    <Text class={`text-[16px] font-semibold ${palette().text}`}>
+                      {() => t("settings.shortcuts")}
                     </Text>
-                    <Button label="Reset Defaults" size="xs" variant="ghost" onPress={resetShortcutBindings} />
+                    <Button
+                      label={() => t("settings.restoreDefaults")}
+                      size="xs"
+                      variant="ghost"
+                      onPress={resetShortcutBindings}
+                    />
                   </View>
                   <View class="flex-col gap-1.5">
                     {shortcutActions.map((item) => (
@@ -535,7 +632,7 @@ export function SettingsPage() {
                             tone={sig.enabled ? "success" : "neutral"}
                           />
                         </View>
-                        <Text class={`text-[11px] font-mono ${palette().textMuted}`}>
+                        <Text class={`text-[12px] font-mono ${palette().textMuted}`}>
                           Signing Key: {sig.signingKey || "(not configured)"} · Program: {sig.program || "default"}
                         </Text>
                       </View>
@@ -592,7 +689,7 @@ export function SettingsPage() {
                               <Badge label={acc.provider} tone="accent" />
                               {acc.selected ? <Badge label="Active" tone="success" /> : null}
                             </View>
-                            <Text class={`text-[11px] ${palette().textMuted}`}>
+                            <Text class={`text-[12px] ${palette().textMuted}`}>
                               {acc.displayName || acc.authKind} · {acc.state}
                             </Text>
                           </View>
@@ -775,7 +872,7 @@ export function SettingsPage() {
                                 {isActive ? <Badge label="Active" tone="success" /> : null}
                                 {p.isLocal ? <Badge label="Local" tone="neutral" /> : null}
                               </View>
-                              <Text class={`text-[11px] font-mono ${palette().textMuted}`}>
+                              <Text class={`text-[12px] font-mono ${palette().textMuted}`}>
                                 {p.baseUrl} · {p.apiFormat} · {p.hasApiKey ? "API key saved" : "no key"}
                               </Text>
                             </View>
@@ -999,7 +1096,7 @@ export function SettingsPage() {
                   {() => {
                     const msg = updateStatus().message;
                     return msg ? (
-                      <Text class={`text-[11px] ${palette().textSecondary}`}>{msg}</Text>
+                      <Text class={`text-[12px] ${palette().textSecondary}`}>{msg}</Text>
                     ) : null;
                   }}
                   <View class="flex-row items-center gap-2">

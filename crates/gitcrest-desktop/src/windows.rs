@@ -166,7 +166,9 @@ impl WindowManager {
         let repo_id = req.repo_id.clone();
         let window_options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(None, size(px(1160.), px(760.)), cx)),
+            window_min_size: Some(size(px(760.), px(520.))),
             titlebar: Some(nsh_platform_gpui::titlebar_options(&title)),
+            app_owns_titlebar_drag: true,
             inactive_frame_interval: None,
             ..Default::default()
         };
@@ -236,7 +238,9 @@ impl WindowManager {
 
         let window_options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(None, size(px(1280.), px(820.)), cx)),
+            window_min_size: Some(size(px(860.), px(560.))),
             titlebar: Some(nsh_platform_gpui::titlebar_options(&title)),
+            app_owns_titlebar_drag: true,
             inactive_frame_interval: None,
             ..Default::default()
         };

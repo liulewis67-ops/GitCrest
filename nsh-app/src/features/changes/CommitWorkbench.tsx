@@ -270,6 +270,11 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
           iconSize={14}
           variant="secondary"
           size="sm"
+          tooltip={() =>
+            aiConfigured()
+              ? uiText("使用 AI 生成提交信息", "Generate commit message with AI")
+              : uiText("请先在设置中配置 AI 服务商", "Configure an AI provider in Settings first")
+          }
           disabled={() => !aiConfigured()}
           active={() => aiConfigured() && aiOpen()}
           onPress={() => {
@@ -283,7 +288,8 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
       {() =>
         showDescription() ? (
           <Input
-            class={`w-full h-[54px] px-2.5 py-1.5 ${palette().inputClass}`}
+            multiline={true}
+            class={`w-full h-[64px] px-2.5 py-1.5 ${palette().inputClass}`}
             placeholder={uiText("补充提交说明（可选）…", "Extended description (optional)…")}
             value={props.scope.commitDescription()}
             onChange={({ value }: { value: string }) => props.scope.commitDescription.set(value)}

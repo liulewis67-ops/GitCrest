@@ -4,7 +4,8 @@
 // Help guide, quiet connection dot, and flush-right Windows caption controls.
 
 import { Text, View } from "nsh";
-import { BrandMark, IconButton, Tabs, WindowControls } from "../../components";
+import { BrandMark, IconButton, makeTooltip, Tabs, WindowControls } from "../../components";
+import { t, uiText } from "../../domain/i18n";
 import {
   activateRepoTab,
   activePage,
@@ -36,13 +37,14 @@ export function AppTitlebar(_props: AppTitlebarProps) {
       <View class="flex-row items-center h-full gap-2 flex-1 min-w-0">
         <View
           desktop={{ windowDrag: false }}
+          tooltip={makeTooltip(() => t("titlebar.goWelcome"))}
           onPress={() => {
             closeTitlebarMenus();
             setActivePage("welcome");
           }}
           class="flex-row items-center gap-2 pr-1 cursor-pointer hover:opacity-90"
         >
-          <BrandMark size={21} />
+          <BrandMark size={20} />
           <Text class={`text-[13px] font-semibold tracking-tight ${palette().text}`}>
             GitCrest
           </Text>
@@ -55,6 +57,7 @@ export function AppTitlebar(_props: AppTitlebarProps) {
               openRepositories().map((repo) => ({
                 id: repo.repoId,
                 label: repo.name,
+                tooltip: repo.path,
                 icon: "repo",
                 closable: true,
               }))
@@ -73,6 +76,7 @@ export function AppTitlebar(_props: AppTitlebarProps) {
               svgIcon="plus"
               iconSize={14}
               size="xs"
+              tooltip={() => uiText("打开或新建仓库", "Open or add repository")}
               active={() => newRepoMenuOpen()}
               onPress={() => toggleNewRepoMenu()}
             />

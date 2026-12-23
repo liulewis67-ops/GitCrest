@@ -5,9 +5,25 @@ pub mod sessions;
 pub mod updater;
 pub mod views;
 
-use std::rc::Rc;
+use std::{
+    rc::Rc,
+    sync::atomic::{AtomicBool, Ordering},
+};
 
 use nsh_platform_gpui::AppView;
+
+static OVERLAY_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// Whether an NSH overlay (popover, context menu, command palette, modal dialog) is open above
+/// hosted GPUI native components.
+pub fn is_overlay_active() -> bool {
+    OVERLAY_ACTIVE.load(Ordering::Acquire)
+}
+
+/// Update global overlay-active state from JS so native components yield pointer events cleanly.
+pub fn set_overlay_active(active: bool) {
+    OVERLAY_ACTIVE.store(active, Ordering::Release);
+}
 
 pub use bridge::{init_host_runtime, record_first_frame_ms, registry, scoped_core_handle};
 pub use host_commands::{

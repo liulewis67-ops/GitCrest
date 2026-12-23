@@ -84,6 +84,10 @@ impl NativeConflictView {
 }
 
 impl NativeComponent for NativeConflictView {
+    fn takes_pointer(&self) -> bool {
+        !crate::is_overlay_active()
+    }
+
     fn focus_handle(&self) -> Option<FocusHandle> {
         self.focus.clone()
     }

@@ -63,6 +63,7 @@ export interface ThemePalette {
   hoverSoft: string;
   hoverRow: string;
   hoverAccentSoft: string;
+  captionHover: string;
   mutedChipBg: string;
   inputClass: string;
 }
@@ -152,6 +153,7 @@ const DARK_PALETTE: ThemePalette = {
   hoverSoft: "hover:bg-[#20262e]",
   hoverRow: "hover:bg-[#232a33]/75",
   hoverAccentSoft: "hover:bg-[#6db6d8]/10",
+  captionHover: "hover:bg-[#ffffff]/10",
   mutedChipBg: "bg-[#8693a2]/14",
   inputClass:
     "rounded-[5px] border border-[#424c59] bg-[#171b21] text-[13px] text-[#e6eaf0] placeholder:text-[#8693a2] focus:border-[#687485] focus:bg-[#232a33]",
@@ -192,6 +194,7 @@ const LIGHT_PALETTE: ThemePalette = {
   hoverSoft: "hover:bg-[#f4f6f8]",
   hoverRow: "hover:bg-[#eef2f6]",
   hoverAccentSoft: "hover:bg-[#147ba5]/8",
+  captionHover: "hover:bg-[#000000]/8",
   mutedChipBg: "bg-[#646f7d]/12",
   inputClass:
     "rounded-[5px] border border-[#cbd3dc] bg-[#ffffff] text-[13px] text-[#1d2732] placeholder:text-[#646f7d] focus:border-[#8c9baa] focus:bg-[#ffffff]",

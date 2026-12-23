@@ -111,7 +111,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
       },
       {
         id: "discard",
-        label: row.untracked ? "Delete untracked file…" : t("ctx.rollback"),
+        label: row.untracked ? uiText("删除未跟踪文件…", "Delete untracked file…") : t("ctx.rollback"),
         icon: "undo",
         danger: true,
         separatorBefore: true,
@@ -125,7 +125,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
         separatorBefore: true,
         onSelect: () => {
           GitCrest.copyToClipboard(row.path);
-          pushNotice("info", "Copied relative path", row.path);
+          pushNotice("info", uiText("已复制相对路径", "Copied relative path"), row.path);
         },
       },
       {
@@ -134,7 +134,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
         icon: "copy",
         onSelect: () => {
           GitCrest.copyToClipboard(fullPath);
-          pushNotice("info", "Copied full path", fullPath);
+          pushNotice("info", uiText("已复制完整路径", "Copied full path"), fullPath);
         },
       },
       {
@@ -162,21 +162,23 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
             >
               {(
                 [
-                  { id: "commit", labelKey: "cp.commitTab" },
-                  { id: "shelves", labelKey: "nav.shelves" },
-                  { id: "stash", labelKey: "stash.title" },
+                  { id: "commit", label: () => t("cp.commitTab") },
+                  { id: "shelves", label: () => t("nav.shelves") },
+                  { id: "stash", label: () => uiText("储藏", "Stash") },
                 ] as const
               ).map((tab) => (
                 <View
                   onPress={() => panelTab.set(tab.id)}
-                  class="relative flex-row items-center px-2.5 cursor-pointer"
+                  class={`relative flex-row items-center px-2.5 cursor-pointer rounded-t-[4px] ${
+                    panelTab() === tab.id ? "" : palette().hoverSoft
+                  }`}
                 >
                   <Text
                     class={`text-[12px] font-semibold ${
                       panelTab() === tab.id ? palette().text : palette().textMuted
                     }`}
                   >
-                    {() => t(tab.labelKey)}
+                    {() => tab.label()}
                   </Text>
                   {panelTab() === tab.id ? (
                     <View
@@ -208,12 +210,14 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                         svgIcon="refresh"
                         iconSize={14}
                         size="xs"
+                        tooltip={() => t("sc.refreshStatus")}
                         onPress={() => void props.scope.refreshStatus(true)}
                       />
                       <IconButton
                         svgIcon="shelve"
                         iconSize={14}
                         size="xs"
+                        tooltip={() => t("sc.shelve")}
                         onPress={() =>
                           openDialog({ kind: "quickShelve", repoId: props.scope.repoId, paths: [] })
                         }
@@ -223,6 +227,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                         svgIcon="undo"
                         iconSize={14}
                         size="xs"
+                        tooltip={() => t("sc.undoRecentOperation")}
                         onPress={() => void props.scope.undoRecent()}
                       />
                       <Button
@@ -231,6 +236,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                             ? uiText("树形", "Tree")
                             : uiText("列表", "Flat")
                         }
+                        tooltip={() => uiText("切换树形 / 列表视图", "Toggle Tree / Flat view")}
                         size="xs"
                         variant="ghost"
                         onPress={() =>
@@ -252,6 +258,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                         svgIcon="more"
                         iconSize={14}
                         size="xs"
+                        tooltip={() => uiText("更多变更操作", "More change actions")}
                         active={() => moreMenuOpen()}
                         onPress={() => moreMenuOpen.set(!moreMenuOpen())}
                       />
@@ -262,13 +269,13 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                         items={() => [
                           {
                             id: "select-all",
-                            label: "Select all for commit",
+                            label: uiText("全选用于提交", "Select all for commit"),
                             icon: "check",
                             onSelect: () => props.scope.selectAllForCommit(true),
                           },
                           {
                             id: "select-none",
-                            label: "Unselect all",
+                            label: uiText("取消全选", "Unselect all"),
                             icon: "minus",
                             onSelect: () => props.scope.selectAllForCommit(false),
                           },
@@ -472,82 +479,91 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                         return (
                           <View
                             style={{ paddingLeft: indentPx }}
-                            onPress={() => void props.scope.openFileDiff(row.path, openScope)}
                             onContextMenu={() => contextRow.set(row)}
-                            class={`flex-row items-center gap-2 pr-1.5 min-h-[28px] rounded-[5px] cursor-pointer ${
+                            class={`flex-row items-center gap-1 pr-1.5 min-h-[28px] rounded-[5px] ${
                               isSelectedFile()
                                 ? palette().accentSoftBg
                                 : palette().hoverAccentSoft
                             }`}
                           >
-                            {/* 14x14 Commit Selection Checkbox */}
+                            {/* 22x22 Comfortable Tap Target around 14x14 Commit Selection Checkbox */}
                             {!row.conflicted ? (
                               <View
                                 onPress={() => props.scope.toggleCommitSelection(row.path)}
-                                class={`w-[14px] h-[14px] rounded-[3px] border items-center justify-center ${
-                                  row.selectedForCommit
-                                    ? `${palette().accentBg} ${palette().accentBorder}`
-                                    : `${palette().borderStrong} ${palette().canvas}`
-                                }`}
+                                class="w-[22px] h-[22px] items-center justify-center cursor-pointer"
                               >
-                                {row.selectedForCommit ? (
-                                  <Icon name="check" size={10} tone="onAccent" />
-                                ) : null}
+                                <View
+                                  class={`w-[14px] h-[14px] rounded-[3px] border items-center justify-center ${
+                                    row.selectedForCommit
+                                      ? `${palette().accentBg} ${palette().accentBorder}`
+                                      : `${palette().borderStrong} ${palette().canvas}`
+                                  }`}
+                                >
+                                  {row.selectedForCommit ? (
+                                    <Icon name="check" size={10} tone="onAccent" />
+                                  ) : null}
+                                </View>
                               </View>
                             ) : (
-                              <View class="w-[14px] h-[14px]" />
+                              <View class="w-[22px] h-[22px]" />
                             )}
 
-                            {/* 18x18 Soft Status Letter Chip */}
+                            {/* Clickable File Identity Area (isolated from checkbox & more button) */}
                             <View
-                              class={`w-[18px] h-[18px] rounded-[4px] items-center justify-center ${gitStatusChipClasses(row.statusCode)}`}
+                              onPress={() => void props.scope.openFileDiff(row.path, openScope)}
+                              class="flex-row items-center gap-2 flex-1 min-w-0 min-h-[28px] cursor-pointer"
                             >
-                              <Text
-                                class={`text-[12px] leading-none font-bold ${gitStatusTextColor(row.statusCode)}`}
+                              {/* 18x18 Soft Status Letter Chip */}
+                              <View
+                                class={`w-[18px] h-[18px] rounded-[4px] items-center justify-center ${gitStatusChipClasses(row.statusCode)}`}
                               >
-                                {row.statusCode}
-                              </Text>
-                            </View>
-
-                            {/* Filename + optional muted directory */}
-                            <View class="flex-row items-baseline gap-1.5 flex-1 min-w-0">
-                              <Text
-                                class={`text-[13px] truncate ${
-                                  isSelectedFile() ? "font-semibold" : "font-normal"
-                                } ${
-                                  row.statusCode === "D"
-                                    ? `line-through ${palette().dangerText}`
-                                    : isSelectedFile()
-                                      ? palette().text
-                                      : palette().textSecondary
-                                }`}
-                              >
-                                {row.label}
-                              </Text>
-                              {showDir ? (
-                                <Text class={`text-[12px] truncate ${palette().textMuted}`}>
-                                  {parts.dir}
+                                <Text
+                                  class={`text-[12px] leading-none font-bold ${gitStatusTextColor(row.statusCode)}`}
+                                >
+                                  {row.statusCode}
                                 </Text>
+                              </View>
+
+                              {/* Filename + optional muted directory */}
+                              <View class="flex-row items-baseline gap-1.5 flex-1 min-w-0">
+                                <Text
+                                  class={`text-[13px] truncate ${
+                                    isSelectedFile() ? "font-semibold" : "font-normal"
+                                  } ${
+                                    row.statusCode === "D"
+                                      ? `line-through ${palette().dangerText}`
+                                      : isSelectedFile()
+                                        ? palette().text
+                                        : palette().textSecondary
+                                  }`}
+                                >
+                                  {row.label}
+                                </Text>
+                                {showDir ? (
+                                  <Text class={`text-[12px] truncate ${palette().textMuted}`}>
+                                    {parts.dir}
+                                  </Text>
+                                ) : null}
+                              </View>
+
+                              {row.staged && row.unstaged ? (
+                                <View class={`px-1.5 py-0.5 rounded-full ${palette().surfaceSoft}`}>
+                                  <Text class={`text-[12px] leading-none ${palette().textMuted}`}>
+                                    {() => uiText("部分", "part")}
+                                  </Text>
+                                </View>
+                              ) : row.staged ? (
+                                <View class={`px-1.5 py-0.5 rounded-full ${palette().surfaceSoft}`}>
+                                  <Text class={`text-[12px] leading-none ${palette().textMuted}`}>
+                                    {() => t("cp.stagedTag")}
+                                  </Text>
+                                </View>
                               ) : null}
                             </View>
 
-                            {row.staged && row.unstaged ? (
-                              <View class={`px-1.5 py-0.5 rounded-full ${palette().surfaceSoft}`}>
-                                <Text class={`text-[12px] leading-none ${palette().textMuted}`}>
-                                  part
-                                </Text>
-                              </View>
-                            ) : row.staged ? (
-                              <View class={`px-1.5 py-0.5 rounded-full ${palette().surfaceSoft}`}>
-                                <Text class={`text-[12px] leading-none ${palette().textMuted}`}>
-                                  {() => t("cp.stagedTag")}
-                                </Text>
-                              </View>
-                            ) : null}
-
                             <View
                               onPress={() => contextRow.set(row)}
-                              class={`w-[20px] h-[20px] items-center justify-center rounded-[4px] ${palette().hoverSurface}`}
+                              class={`w-[22px] h-[22px] items-center justify-center rounded-[4px] cursor-pointer ${palette().hoverSurface}`}
                             >
                               <Icon name="more" size={12} tone="muted" />
                             </View>
@@ -572,14 +588,14 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                         </Text>
                         <View class="flex-row items-center gap-1">
                           <Button
-                            label="Prev"
+                            label={() => uiText("上一页", "Prev")}
                             size="xs"
                             variant="ghost"
                             disabled={() => off === 0}
                             onPress={() => props.scope.setViewportOffset(off - 100)}
                           />
                           <Button
-                            label="Next"
+                            label={() => uiText("下一页", "Next")}
                             size="xs"
                             variant="ghost"
                             disabled={() => end >= total}
@@ -721,8 +737,14 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                       <Button
                         label={() =>
                           props.scope.diffScope() === "index"
-                            ? `Unstage ${props.scope.selectedDiffLineCount()}`
-                            : `Stage ${props.scope.selectedDiffLineCount()}`
+                            ? uiText(
+                                `取消暂存 ${props.scope.selectedDiffLineCount()} 行`,
+                                `Unstage ${props.scope.selectedDiffLineCount()}`,
+                              )
+                            : uiText(
+                                `暂存 ${props.scope.selectedDiffLineCount()} 行`,
+                                `Stage ${props.scope.selectedDiffLineCount()}`,
+                              )
                         }
                         variant="primary"
                         size="xs"
@@ -794,39 +816,45 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                           }}
                           class={`flex-row items-center justify-between px-2.5 py-1.5 rounded-[4px] cursor-pointer ${palette().hoverAccentSoft}`}
                         >
-                          <Text class={`text-[13px] ${palette().text}`}>Full-file view</Text>
+                          <Text class={`text-[13px] ${palette().text}`}>
+                            {() => uiText("完整文件视图", "Full-file view")}
+                          </Text>
                           <Text
                             class={`text-[12px] font-medium ${
                               fullFileDiffMode() ? palette().accentStrongText : palette().textMuted
                             }`}
                           >
-                            {fullFileDiffMode() ? "On" : "Off"}
+                            {() => (fullFileDiffMode() ? uiText("开", "On") : uiText("关", "Off"))}
                           </Text>
                         </View>
                         <View
                           onPress={toggleIgnoreWhitespace}
                           class={`flex-row items-center justify-between px-2.5 py-1.5 rounded-[4px] cursor-pointer ${palette().hoverAccentSoft}`}
                         >
-                          <Text class={`text-[13px] ${palette().text}`}>Ignore whitespace</Text>
+                          <Text class={`text-[13px] ${palette().text}`}>
+                            {() => uiText("忽略空白变化", "Ignore whitespace")}
+                          </Text>
                           <Text
                             class={`text-[12px] font-medium ${
                               ignoreWhitespace() ? palette().accentStrongText : palette().textMuted
                             }`}
                           >
-                            {ignoreWhitespace() ? "On" : "Off"}
+                            {() => (ignoreWhitespace() ? uiText("开", "On") : uiText("关", "Off"))}
                           </Text>
                         </View>
                         <View
                           onPress={toggleCollapseUnchanged}
                           class={`flex-row items-center justify-between px-2.5 py-1.5 rounded-[4px] cursor-pointer ${palette().hoverAccentSoft}`}
                         >
-                          <Text class={`text-[13px] ${palette().text}`}>Collapse unchanged</Text>
+                          <Text class={`text-[13px] ${palette().text}`}>
+                            {() => uiText("折叠未改动区域", "Collapse unchanged")}
+                          </Text>
                           <Text
                             class={`text-[12px] font-medium ${
                               collapseUnchanged() ? palette().accentStrongText : palette().textMuted
                             }`}
                           >
-                            {collapseUnchanged() ? "On" : "Off"}
+                            {() => (collapseUnchanged() ? uiText("开", "On") : uiText("关", "Off"))}
                           </Text>
                         </View>
                         <View class={`my-1 border-b ${palette().border}`} />
@@ -837,7 +865,9 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                           }}
                           class={`flex-row items-center justify-between px-2.5 py-1.5 rounded-[4px] cursor-pointer ${palette().hoverAccentSoft}`}
                         >
-                          <Text class={`text-[13px] ${palette().text}`}>Blame annotations</Text>
+                          <Text class={`text-[13px] ${palette().text}`}>
+                            {() => uiText("追溯注释 (Blame)", "Blame annotations")}
+                          </Text>
                           <Text
                             class={`text-[12px] font-medium ${
                               props.scope.blameEnabled()
@@ -845,7 +875,9 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                                 : palette().textMuted
                             }`}
                           >
-                            {props.scope.blameEnabled() ? "On" : "Off"}
+                            {() =>
+                              props.scope.blameEnabled() ? uiText("开", "On") : uiText("关", "Off")
+                            }
                           </Text>
                         </View>
                         <View
@@ -855,13 +887,15 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                           }}
                           class={`flex-row items-center justify-between px-2.5 py-1.5 rounded-[4px] cursor-pointer ${palette().hoverAccentSoft}`}
                         >
-                          <Text class={`text-[13px] ${palette().text}`}>Code structure</Text>
+                          <Text class={`text-[13px] ${palette().text}`}>
+                            {() => uiText("代码结构大纲", "Code structure")}
+                          </Text>
                           <Text
                             class={`text-[12px] font-medium ${
                               outlineVisible() ? palette().accentStrongText : palette().textMuted
                             }`}
                           >
-                            {outlineVisible() ? "On" : "Off"}
+                            {() => (outlineVisible() ? uiText("开", "On") : uiText("关", "Off"))}
                           </Text>
                         </View>
                       </View>
@@ -872,6 +906,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                     svgIcon="external"
                     iconSize={14}
                     size="xs"
+                    tooltip={() => t("ctx.openDiffWindow")}
                     onPress={() => {
                       GitCrest.openDiffWindow(
                         props.scope.repoId,
@@ -906,8 +941,8 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                   >
                     <Text class={`text-[12px] font-mono ${palette().textSecondary}`}>
                       {latest
-                        ? `Blame (${lines.length} lines): L${latest.lineNumber} ${latest.shortOid} · ${latest.authorName} — ${latest.summary}`
-                        : "No committed blame history for this file yet."}
+                        ? `Blame (${lines.length}): L${latest.lineNumber} ${latest.shortOid} · ${latest.authorName} — ${latest.summary}`
+                        : uiText("该文件暂无已提交的追溯记录。", "No committed blame history for this file yet.")}
                     </Text>
                     <IconButton
                       svgIcon="close"

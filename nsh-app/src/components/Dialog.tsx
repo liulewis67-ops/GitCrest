@@ -19,11 +19,13 @@ export function Dialog(props: DialogProps) {
     <>
       {() =>
         props.open() ? (
-          <View class="absolute inset-0 z-50 items-center justify-center bg-black/52 p-6">
+          <View class="absolute inset-0 z-50 items-center justify-center p-6">
+            {/* Click-outside backdrop sibling (never intercepts clicks inside the dialog card) */}
+            <View onPress={props.onClose} class="absolute inset-0 bg-black/52" />
             <View
               class={(() => {
                 const p = palette();
-                return `${props.widthClass ?? "w-[480px]"} max-w-full rounded-[8px] border ${p.borderStrong} ${p.surfaceRaised} shadow-2xl flex-col overflow-hidden`;
+                return `relative ${props.widthClass ?? "w-[480px]"} max-w-full rounded-[8px] border ${p.borderStrong} ${p.surfaceRaised} shadow-2xl flex-col overflow-hidden`;
               })()}
             >
               {/* DialogHeader */}

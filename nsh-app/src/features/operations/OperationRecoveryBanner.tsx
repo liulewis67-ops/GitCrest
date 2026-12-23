@@ -4,7 +4,7 @@
 import { effect, signal, Text, View } from "nsh";
 import { GitCrest, type DurableOperationDto } from "../../api/native";
 import { Badge, Button } from "../../components";
-import { formatCoreError } from "../../domain/i18n";
+import { formatCoreError, uiText } from "../../domain/i18n";
 import {
   activeRepoId,
   activeRepository,
@@ -58,13 +58,15 @@ export function OperationRecoveryBanner() {
             {waitingTask ? (
               <View class="flex-row items-center justify-between gap-2">
                 <View class="flex-row items-center gap-2 flex-1 min-w-0">
-                  <Badge label="Conflicts" tone="conflicted" />
+                  <Badge label={() => uiText("冲突", "Conflicts")} tone="conflicted" />
                   <Text class={`text-[13px] font-medium truncate ${palette().text}`}>
-                    {waitingTask.operation}: {waitingTask.message || "Resolve conflicted files to continue."}
+                    {waitingTask.operation}:{" "}
+                    {waitingTask.message ||
+                      uiText("请先解决冲突文件以继续。", "Resolve conflicted files to continue.")}
                   </Text>
                 </View>
                 <Button
-                  label="Resolve conflicts"
+                  label={() => uiText("解决冲突", "Resolve conflicts")}
                   icon="external"
                   size="xs"
                   variant="secondary"
@@ -79,11 +81,16 @@ export function OperationRecoveryBanner() {
                 <View class="flex-row items-center gap-2 flex-1 min-w-0">
                   <Badge label={repo.state} tone="conflicted" />
                   <Text class={`text-[13px] truncate ${palette().textSecondary}`}>
-                    Repository has an active Git operation ({repo.state}). Adopt it to resolve conflicts in GitCrest.
+                    {() =>
+                      uiText(
+                        `仓库存在进行中的 Git 操作（${repo.state}），接管后可在 GitCrest 中解决冲突。`,
+                        `Repository has an active Git operation (${repo.state}). Adopt it to resolve conflicts in GitCrest.`,
+                      )
+                    }
                   </Text>
                 </View>
                 <Button
-                  label="Adopt & resolve"
+                  label={() => uiText("接管并解决", "Adopt & resolve")}
                   icon="external"
                   size="xs"
                   variant="secondary"

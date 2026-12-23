@@ -5,7 +5,7 @@
 import { effect, host, mount, Scroll, signal, Text, View } from "nsh";
 import { fileUriToLocalPath, GitCrest, NativeLogConsole } from "./api/native";
 import { Badge, Button, Dialog, Icon, ShortcutRecorder, TitlebarOverlays, ToastHost } from "./components";
-import { t } from "./domain/i18n";
+import { t, uiText } from "./domain/i18n";
 import { shortcutActions } from "./domain/shortcuts";
 import { ChangesWorkbench } from "./features/changes/ChangesWorkbench";
 import { ConflictWindowApp, type ConflictWindowParams } from "./features/conflicts/ConflictWindowApp";
@@ -32,16 +32,20 @@ import {
   activeRepoId,
   activeRepository,
   closeDialog,
+  commandPaletteOpen,
   desktopState,
   focusMode,
   getOrCreateRepoScope,
   highlightedTaskId,
   isOpeningRepository,
+  newRepoMenuOpen,
   openDialog,
+  openPopoverCount,
   openRepoIds,
   openRepository,
   openTaskCenterForTask,
   pushNotice,
+  quickSettingsOpen,
   refreshAiConfigured,
   refreshCatalog,
   refreshTasks,
@@ -59,6 +63,23 @@ function MainWindowApp() {
   const fallbackMode = signal<WorkspaceMode>("changes");
   const selectedTaskId = signal<string | null>(null);
   const taskLogRevision = signal(1);
+
+  // Sync overlay-active state to hosted GPUI native views (NativeDiffView / NativeCommitGraph)
+  // so popovers, menus, command palette, and dialogs painted over them always receive clicks.
+  effect(() => {
+    const active =
+      quickSettingsOpen() ||
+      newRepoMenuOpen() ||
+      commandPaletteOpen() ||
+      activeDialog() !== null ||
+      taskDrawerOpen() ||
+      openPopoverCount() > 0;
+    try {
+      GitCrest.setOverlayActive(active);
+    } catch {
+      // Ignore if native bridge is not initialized yet
+    }
+  });
 
   // Listen for "Return to Task Center" events pushed from standalone ConflictWindow.
   host.on("returnToTaskCenter", (payload: unknown) => {
@@ -178,7 +199,7 @@ function MainWindowApp() {
     if (!first) return;
     const localPath = fileUriToLocalPath(first);
     if (!localPath) return;
-    pushNotice("info", "Opening dropped folder…", localPath);
+    pushNotice("info", uiText("正在打开拖入的文件夹…", "Opening dropped folder…"), localPath);
     await openRepository(localPath);
   }
 
@@ -295,10 +316,10 @@ function MainWindowApp() {
               class={`px-6 py-4 rounded-[6px] border ${palette().borderStrong} ${palette().surfaceRaised} shadow-xl items-center gap-1`}
             >
               <Text class={`text-[14px] font-semibold ${palette().text}`}>
-                Drop Git repository folder to open
+                {() => uiText("松开以打开 Git 仓库文件夹", "Drop Git repository folder to open")}
               </Text>
               <Text class={`text-[12px] ${palette().textSecondary}`}>
-                Release to open in a new repository tab
+                {() => uiText("将在新的仓库标签页中打开", "Release to open in a new repository tab")}
               </Text>
             </View>
           </View>
@@ -392,7 +413,7 @@ function MainWindowApp() {
                     class={`py-9 px-4 rounded-[8px] border border-dashed ${palette().border} ${palette().surfaceRaised} items-center`}
                   >
                     <Text class={`text-[13px] ${palette().textMuted}`}>
-                      No background Git tasks yet.
+                      {() => uiText("暂无后台 Git 任务。", "No background Git tasks yet.")}
                     </Text>
                   </View>
                 );
@@ -459,7 +480,7 @@ function MainWindowApp() {
                           ) : null}
                           {task.status === "queued" || task.status === "running" ? (
                             <Button
-                              label="Cancel"
+                              label={() => uiText("取消", "Cancel")}
                               size="xs"
                               variant="danger"
                               onPress={() =>

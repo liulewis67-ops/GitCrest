@@ -1,8 +1,27 @@
 // Atomic Button, IconButton, Badge, and Kbd primitives matching v0.1.13 `.gcButton` & `DESIGN.md`.
 
 import { Text, View } from "nsh";
+import { Tooltip } from "nsh/base";
 import { palette } from "../theme/tokens";
 import { Icon, type IconName, type IconTone } from "./Icon";
+
+export function makeTooltip(
+  label?: string | (() => string),
+  placement: "top" | "bottom" | "left" | "right" = "bottom",
+) {
+  if (!label) return undefined;
+  return (
+    <Tooltip
+      placement={placement}
+      delay={420}
+      class={`px-2 py-1 rounded-[5px] border ${palette().borderStrong} ${palette().surfaceRaised} shadow-lg`}
+    >
+      <Text class={`text-[12px] ${palette().text}`}>
+        {() => (typeof label === "function" ? label() : label)}
+      </Text>
+    </Tooltip>
+  );
+}
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 export type ButtonSize = "xs" | "sm" | "md";
@@ -16,6 +35,7 @@ export interface ButtonProps {
   disabled?: boolean | (() => boolean);
   active?: boolean | (() => boolean);
   shortcut?: string;
+  tooltip?: string | (() => string);
   class?: string;
   onPress: () => void;
 }
@@ -63,6 +83,7 @@ export function Button(props: ButtonProps) {
 
   return (
     <View
+      tooltip={makeTooltip(props.tooltip)}
       onPress={() => {
         if (!readBool(props.disabled)) props.onPress();
       }}
@@ -75,7 +96,7 @@ export function Button(props: ButtonProps) {
 
         if (variant === "primary") {
           const surface = isDisabled
-            ? `${p.surfaceRaised} ${p.border}`
+            ? `${p.surfaceSoft} ${p.border}`
             : `${p.accentBg} ${p.accentBorder} ${p.accentHoverBg}`;
           return `flex-row items-center justify-center border ${sizeClass} ${surface} ${interact}${extra}`;
         }
@@ -110,7 +131,7 @@ export function Button(props: ButtonProps) {
           const color =
             variant === "primary"
               ? isDisabled
-                ? p.textSecondary
+                ? p.textMuted
                 : p.onAccentText
               : variant === "danger"
                 ? p.dangerText
@@ -136,7 +157,8 @@ export interface IconButtonProps {
   iconSize?: number;
   variant?: "ghost" | "secondary";
   size?: "xs" | "sm";
-  title?: string;
+  title?: string | (() => string);
+  tooltip?: string | (() => string);
   active?: boolean | (() => boolean);
   disabled?: boolean | (() => boolean);
   onPress: () => void;
@@ -149,6 +171,7 @@ export function IconButton(props: IconButtonProps) {
 
   return (
     <View
+      tooltip={makeTooltip(props.tooltip ?? props.title)}
       onPress={() => {
         if (!readBool(props.disabled)) props.onPress();
       }}

@@ -15,7 +15,8 @@ fn main() {
     let entry = app_dir.join("src/App.tsx");
     let config_path = app_dir.join("nsh.json");
 
-    println!("cargo:rerun-if-changed={}", app_dir.join("src").display());
+    emit_rerun_recursive(&app_dir.join("src"));
+    emit_rerun_recursive(&manifest_dir.join("../../src/shared/i18n"));
     println!("cargo:rerun-if-changed={}", config_path.display());
 
     let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("app");
@@ -27,6 +28,27 @@ fn main() {
 
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         embed_windows_icon_resource(&manifest_dir);
+    }
+}
+
+/// Recursively emit `cargo:rerun-if-changed` for every directory and file under `dir`
+/// so edits in nested `nsh-app/src/**` subdirectories always trigger a fresh bytecode rebuild
+/// on Windows NTFS (where subdirectory file edits do not bump the root folder's mtime).
+fn emit_rerun_recursive(dir: &Path) {
+    if !dir.exists() {
+        return;
+    }
+    println!("cargo:rerun-if-changed={}", dir.display());
+    if let Ok(entries) = fs::read_dir(dir) {
+        let mut paths: Vec<PathBuf> = entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
+        paths.sort();
+        for path in paths {
+            if path.is_dir() {
+                emit_rerun_recursive(&path);
+            } else {
+                println!("cargo:rerun-if-changed={}", path.display());
+            }
+        }
     }
 }
 

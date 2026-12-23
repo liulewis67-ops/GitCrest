@@ -4,8 +4,8 @@
 // Right: Panel toggles (Sidebar & Inspector)
 
 import { Text, View } from "nsh";
-import { Icon, IconButton } from "../../components";
-import { t } from "../../domain/i18n";
+import { Icon, IconButton, makeTooltip } from "../../components";
+import { t, uiText } from "../../domain/i18n";
 import {
   activeRepository,
   focusMode,
@@ -67,6 +67,11 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
 
                 {/* Branch Selector Button */}
                 <View
+                  tooltip={makeTooltip(() =>
+                    repo.detached
+                      ? t("page.detached", { oid: repo.head ? repo.head.slice(0, 7) : "" })
+                      : `${t("picker.branch")}: ${repo.branch || t("page.unbornBranch")}`,
+                  )}
                   onPress={() => openDialog({ kind: "branchSwitcher", repoId: repo.repoId })}
                   class={`flex-row items-center gap-1.5 h-[30px] px-2 rounded-[5px] border cursor-pointer max-w-[230px] ${
                     repo.detached
@@ -153,6 +158,7 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
 
               {/* Fetch All compact button right after Push */}
               <View
+                tooltip={makeTooltip(() => uiText("从所有远程仓库获取更新", "Fetch updates from all remotes"))}
                 onPress={() => void scope.fetchRepo(true)}
                 class={`flex-row items-center gap-1.5 h-[30px] px-2 rounded-[5px] cursor-pointer ${palette().hoverSurface}`}
               >
@@ -165,7 +171,7 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
 
             {/* Center: Segmented Two-View Switcher (Changes | History) */}
             <View
-              class={`flex-row items-center gap-0.5 p-[2px] rounded-[6px] border ${palette().border} ${palette().canvas}`}
+              class={`shrink-0 flex-row items-center gap-0.5 p-[2px] rounded-[6px] border ${palette().border} ${palette().canvas}`}
             >
               <View
                 onPress={() => props.onChangeMode("changes")}
@@ -234,11 +240,12 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
             </View>
 
             {/* Right: Panel Toggles (Sidebar + Inspector) */}
-            <View class="flex-row items-center justify-end gap-1.5 flex-1">
+            <View class="flex-1 flex-row items-center justify-end gap-1.5 min-w-[72px]">
               <IconButton
                 svgIcon={() => (sidebarVisible() ? "sidebarActive" : "sidebar")}
                 iconSize={16}
                 size="sm"
+                tooltip={() => t("sc.toggleSidebar")}
                 active={() => sidebarVisible()}
                 onPress={toggleSidebar}
               />
@@ -247,6 +254,7 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
                   svgIcon={() => (inspectorVisible() ? "inspectorActive" : "inspector")}
                   iconSize={16}
                   size="sm"
+                  tooltip={() => t("sc.toggleInspector")}
                   active={() => inspectorVisible()}
                   onPress={toggleInspector}
                 />

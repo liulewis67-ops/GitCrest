@@ -13,6 +13,7 @@ import {
   newRepoMenuOpen,
   notices,
   openDialog,
+  openRepositories,
   quickSettingsOpen,
   setThemeMode,
   shortcutPreferences,
@@ -23,13 +24,14 @@ import {
   updateShortcutBinding,
 } from "../stores";
 import { palette } from "../theme/tokens";
-import { Button, IconButton, Kbd } from "./Button";
+import { Button, IconButton, Kbd, makeTooltip } from "./Button";
 import { Icon, type IconName } from "./Icon";
 
 export interface TabItem {
   id: string;
   label: string;
   meta?: string;
+  tooltip?: string;
   icon?: IconName;
   dotColor?: string;
   closable?: boolean;
@@ -57,26 +59,31 @@ export function Tabs(props: TabsProps) {
           if (!isDoc) {
             return (
               <View
-                onPress={() => props.onSelect(tab.id)}
+                tooltip={makeTooltip(tab.tooltip)}
                 class={(() => {
                   const p = palette();
-                  return `flex-row items-center gap-1.5 h-[28px] px-2.5 rounded-[5px] border cursor-pointer ${
+                  return `flex-row items-center gap-1 h-[28px] pl-2.5 pr-1.5 rounded-[5px] border ${
                     isActive()
                       ? `${p.accentSoftBg} ${p.accentBorder}`
                       : `${p.surfaceSoft} ${p.border} ${p.hoverSurface}`
                   }`;
                 })()}
               >
-                <Text
-                  class={`text-[12px] font-medium ${
-                    isActive() ? palette().accentStrongText : palette().textSecondary
-                  }`}
+                <View
+                  onPress={() => props.onSelect(tab.id)}
+                  class="flex-row items-center gap-1.5 h-full cursor-pointer"
                 >
-                  {tab.label}
-                </Text>
-                {tab.meta ? (
-                  <Text class={`text-[12px] ${palette().textMuted}`}>{tab.meta}</Text>
-                ) : null}
+                  <Text
+                    class={`text-[12px] font-medium ${
+                      isActive() ? palette().accentStrongText : palette().textSecondary
+                    }`}
+                  >
+                    {tab.label}
+                  </Text>
+                  {tab.meta ? (
+                    <Text class={`text-[12px] ${palette().textMuted}`}>{tab.meta}</Text>
+                  ) : null}
+                </View>
                 {tab.closable && props.onClose ? (
                   <View
                     onPress={() => props.onClose?.(tab.id)}
@@ -91,12 +98,14 @@ export function Tabs(props: TabsProps) {
 
           return (
             <View
-              onPress={() => props.onSelect(tab.id)}
+              tooltip={makeTooltip(tab.tooltip)}
               class={(() => {
                 const p = palette();
                 const active = isActive();
-                return `relative flex-row items-center gap-1.5 h-full min-w-[100px] max-w-[200px] pl-3 pr-1.5 rounded-t-[8px] border-t border-l border-r cursor-pointer ${
-                  active ? `${p.surface} ${p.border}` : `border-transparent ${p.hoverSoft}`
+                return `relative flex-row items-center gap-1 h-full min-w-[112px] max-w-[210px] pl-3 pr-1.5 rounded-t-[8px] border-t border-l border-r ${
+                  active
+                    ? `${p.surface} ${p.border} -mb-[1px] pb-[1px]`
+                    : `border-transparent ${p.hoverSoft}`
                 }`;
               })()}
             >
@@ -106,33 +115,39 @@ export function Tabs(props: TabsProps) {
                 />
               ) : null}
 
-              {tab.dotColor ? (
-                <View
-                  style={{ backgroundColor: tab.dotColor }}
-                  class="w-[7px] h-[7px] rounded-full"
-                />
-              ) : tab.icon ? (
-                <Icon
-                  name={tab.icon}
-                  size={14}
-                  tone={() => (isActive() ? "accentStrong" : "muted")}
-                />
-              ) : null}
-
-              <Text
-                class={`text-[13px] truncate flex-1 ${
-                  isActive() ? `font-semibold ${palette().text}` : `font-medium ${palette().textMuted}`
-                }`}
+              <View
+                onPress={() => props.onSelect(tab.id)}
+                class="flex-row items-center gap-1.5 flex-1 min-w-0 h-full cursor-pointer"
               >
-                {tab.label}
-              </Text>
+                {tab.dotColor ? (
+                  <View
+                    style={{ backgroundColor: tab.dotColor }}
+                    class="w-[7px] h-[7px] rounded-full"
+                  />
+                ) : tab.icon ? (
+                  <Icon
+                    name={tab.icon}
+                    size={14}
+                    tone={() => (isActive() ? "accentStrong" : "muted")}
+                  />
+                ) : null}
 
-              {tab.meta ? (
-                <Text class={`text-[12px] ${palette().textMuted}`}>{tab.meta}</Text>
-              ) : null}
+                <Text
+                  class={`text-[13px] truncate flex-1 ${
+                    isActive() ? `font-semibold ${palette().text}` : `font-medium ${palette().textMuted}`
+                  }`}
+                >
+                  {tab.label}
+                </Text>
+
+                {tab.meta ? (
+                  <Text class={`text-[12px] ${palette().textMuted}`}>{tab.meta}</Text>
+                ) : null}
+              </View>
 
               {tab.closable && props.onClose ? (
                 <View
+                  tooltip={makeTooltip(() => uiText("关闭标签页", "Close tab"))}
                   onPress={() => props.onClose?.(tab.id)}
                   class={`w-[20px] h-[20px] items-center justify-center rounded-[5px] cursor-pointer ${palette().hoverSurface}`}
                 >
@@ -152,25 +167,32 @@ export function Tabs(props: TabsProps) {
  *  (supporting Windows 11 Snap Layouts on Maximize hover and native window actions).
  */
 export function WindowCaptionControls() {
+  const closeHovered = signal(false);
   return (
     <View desktop={{ windowDrag: false }} class="flex-row items-stretch h-full ml-1">
       <View
         desktop={{ windowControl: "minimize" }}
-        class={`w-[46px] h-full items-center justify-center cursor-default ${palette().hoverSurface}`}
+        class={`w-[46px] h-full items-center justify-center cursor-default ${palette().captionHover}`}
       >
-        <Icon name="winMin" size={12} tone="secondary" />
+        <Icon name="winMin" size={11} tone="secondary" />
       </View>
       <View
         desktop={{ windowControl: "maximize" }}
-        class={`w-[46px] h-full items-center justify-center cursor-default ${palette().hoverSurface}`}
+        class={`w-[46px] h-full items-center justify-center cursor-default ${palette().captionHover}`}
       >
-        <Icon name="winMax" size={12} tone="secondary" />
+        <Icon name="winMax" size={11} tone="secondary" />
       </View>
       <View
         desktop={{ windowControl: "close" }}
+        onMouseEnter={() => closeHovered.set(true)}
+        onMouseLeave={() => closeHovered.set(false)}
         class="w-[46px] h-full items-center justify-center cursor-default hover:bg-[#c42b1c]"
       >
-        <Icon name="winClose" size={12} tone="secondary" />
+        <Icon
+          name="winClose"
+          size={11}
+          color={() => (closeHovered() ? "#ffffff" : palette().hex.textSecondary)}
+        />
       </View>
     </View>
   );
@@ -365,12 +387,14 @@ export function WindowControls(props: WindowControlsProps) {
         svgIcon="settings"
         iconSize={15}
         size="sm"
+        tooltip={() => t("titlebar.settings")}
         active={() => quickSettingsOpen()}
         onPress={() => toggleQuickSettings()}
       />
 
       {/* Help button */}
       <View
+        tooltip={makeTooltip(() => t("guide.title"))}
         onPress={() => {
           closeTitlebarMenus();
           props.onOpenHelp();
@@ -383,7 +407,10 @@ export function WindowControls(props: WindowControlsProps) {
       </View>
 
       {/* Quiet green connection dot */}
-      <View class="px-1.5 items-center justify-center">
+      <View
+        tooltip={makeTooltip(() => uiText("本地 Git 引擎已就绪", "Local Git engine ready"))}
+        class="px-1.5 items-center justify-center"
+      >
         <View
           style={{ backgroundColor: palette().hex.green }}
           class="w-[7px] h-[7px] rounded-full"
@@ -421,7 +448,7 @@ export function TitlebarOverlays(props: TitlebarOverlaysProps) {
             {/* Quick Settings Popover (anchored under Settings gear) */}
             {showQuick ? (
               <View
-                class={`absolute top-[44px] right-[156px] w-[296px] rounded-[8px] border ${palette().borderStrong} ${palette().surfaceRaised} shadow-2xl p-3 flex-col gap-3`}
+                class={`absolute top-[44px] right-[188px] w-[296px] rounded-[8px] border ${palette().borderStrong} ${palette().surfaceRaised} shadow-2xl p-3 flex-col gap-3`}
               >
                 {/* Theme Switcher */}
                 <View class="flex-col gap-1.5">
@@ -512,17 +539,19 @@ export function TitlebarOverlays(props: TitlebarOverlaysProps) {
                 </View>
 
                 {/* All Settings Link */}
-                <View
-                  onPress={() => {
-                    closeTitlebarMenus();
-                    props.onOpenSettings();
-                  }}
-                  class={`flex-row items-center justify-between pt-2.5 px-2 pb-1 border-t cursor-pointer rounded-[4px] ${palette().border} ${palette().hoverAccentSoft}`}
-                >
-                  <Text class={`text-[13px] font-medium ${palette().text}`}>
-                    {() => t("titlebar.allSettings")}
-                  </Text>
-                  <Kbd label={() => displayShortcut(shortcutPreferences().settings)} />
+                <View class={`border-t ${palette().border} pt-2`}>
+                  <View
+                    onPress={() => {
+                      closeTitlebarMenus();
+                      props.onOpenSettings();
+                    }}
+                    class={`flex-row items-center justify-between px-2 py-2 cursor-pointer rounded-[5px] ${palette().hoverAccentSoft}`}
+                  >
+                    <Text class={`text-[13px] font-medium ${palette().text}`}>
+                      {() => t("titlebar.allSettings")}
+                    </Text>
+                    <Kbd label={() => displayShortcut(shortcutPreferences().settings)} />
+                  </View>
                 </View>
               </View>
             ) : null}
@@ -530,7 +559,8 @@ export function TitlebarOverlays(props: TitlebarOverlaysProps) {
             {/* "+" New Repository Tab Popover */}
             {showNewRepo ? (
               <View
-                class={`absolute top-[44px] left-[130px] w-[296px] rounded-[8px] border ${palette().borderStrong} ${palette().surfaceRaised} shadow-2xl p-1 flex-col gap-0.5`}
+                style={{ left: Math.min(116 + openRepositories().length * 144, 520) }}
+                class={`absolute top-[44px] w-[296px] rounded-[8px] border ${palette().borderStrong} ${palette().surfaceRaised} shadow-2xl p-1 flex-col gap-0.5`}
               >
                 <View
                   onPress={() => {

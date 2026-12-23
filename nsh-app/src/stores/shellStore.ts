@@ -12,6 +12,8 @@ export const activePage = signal<ShellPage>("workspace");
 export const commandPaletteOpen = signal(false);
 export const quickSettingsOpen = signal(false);
 export const newRepoMenuOpen = signal(false);
+export const popoverCloseTick = signal(0);
+export const openPopoverCount = signal(0);
 export const sidebarVisible = signal(true);
 export const inspectorVisible = signal(true);
 export const focusMode = signal(false);
@@ -28,6 +30,18 @@ export function setActivePage(page: ShellPage) {
 export function closeTitlebarMenus() {
   quickSettingsOpen.set(false);
   newRepoMenuOpen.set(false);
+}
+
+export function dismissPopovers() {
+  popoverCloseTick.set(popoverCloseTick() + 1);
+}
+
+export function registerOpenPopover() {
+  openPopoverCount.set(openPopoverCount() + 1);
+}
+
+export function unregisterOpenPopover() {
+  openPopoverCount.set(Math.max(0, openPopoverCount() - 1));
 }
 
 export function toggleQuickSettings(force?: boolean) {

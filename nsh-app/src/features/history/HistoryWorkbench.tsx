@@ -18,7 +18,7 @@ import {
   buildHeadIdentity,
   resolveCommitActionAvailability,
 } from "../../domain/commit-action-policy";
-import { t } from "../../domain/i18n";
+import { t, uiText } from "../../domain/i18n";
 import {
   activeRepository,
   diffLayout,
@@ -81,25 +81,25 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
     return [
       {
         id: "copy-sha",
-        label: `Copy commit SHA (${target.oid.slice(0, 7)})`,
+        label: uiText(`复制提交 SHA (${target.oid.slice(0, 7)})`, `Copy commit SHA (${target.oid.slice(0, 7)})`),
         icon: "copy",
         onSelect: () => {
           GitCrest.copyToClipboard(target.oid);
-          pushNotice("info", "Copied commit SHA", target.oid.slice(0, 7));
+          pushNotice("info", uiText("已复制提交 SHA", "Copied commit SHA"), target.oid.slice(0, 7));
         },
       },
       {
         id: "copy-subject",
-        label: "Copy commit subject",
+        label: uiText("复制提交信息", "Copy commit subject"),
         icon: "copy",
         onSelect: () => {
           GitCrest.copyToClipboard(target.subject);
-          pushNotice("info", "Copied commit message");
+          pushNotice("info", uiText("已复制提交信息", "Copied commit message"));
         },
       },
       {
         id: "create-branch",
-        label: "Create branch here…",
+        label: uiText("在此处新建分支…", "Create branch here…"),
         icon: "branch",
         separatorBefore: true,
         onSelect: () =>
@@ -111,7 +111,7 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
       },
       {
         id: "create-tag",
-        label: "Create tag here…",
+        label: uiText("在此处新建标签…", "Create tag here…"),
         icon: "tag",
         onSelect: () =>
           openDialog({
@@ -122,14 +122,14 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
       },
       {
         id: "checkout-commit",
-        label: "Checkout commit (detached HEAD)",
+        label: uiText("检出此提交（分离 HEAD）", "Checkout commit (detached HEAD)"),
         icon: "cornerDownRight",
         disabled: !availability.checkoutCommit.enabled,
         onSelect: () => void props.scope.switchBranch(target.oid, false, true),
       },
       {
         id: "cherry-pick",
-        label: "Cherry-pick commit…",
+        label: uiText("遴选此提交 (Cherry-pick)…", "Cherry-pick commit…"),
         icon: "commit",
         separatorBefore: true,
         disabled: !availability.cherryPick.enabled,
@@ -143,7 +143,7 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
       },
       {
         id: "revert",
-        label: "Revert commit…",
+        label: uiText("还原此提交 (Revert)…", "Revert commit…"),
         icon: "undo",
         disabled: !availability.revert.enabled,
         onSelect: () =>
@@ -156,7 +156,7 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
       },
       {
         id: "merge",
-        label: "Merge commit into HEAD…",
+        label: uiText("合并此提交到 HEAD…", "Merge commit into HEAD…"),
         icon: "merge",
         disabled: !availability.merge.enabled,
         onSelect: () =>
@@ -169,7 +169,7 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
       },
       {
         id: "interactive-rebase",
-        label: "Interactive rebase onto here…",
+        label: uiText("交互式变基到此处…", "Interactive rebase onto here…"),
         icon: "branch",
         disabled: !availability.reset.enabled,
         onSelect: () =>
@@ -181,7 +181,7 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
       },
       {
         id: "compare-head",
-        label: "Compare with HEAD…",
+        label: uiText("与 HEAD 对比…", "Compare with HEAD…"),
         icon: "changes",
         separatorBefore: true,
         onSelect: () =>
@@ -194,13 +194,13 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
       },
       {
         id: "create-patch",
-        label: "Export patch (.patch)…",
+        label: uiText("导出补丁 (.patch)…", "Export patch (.patch)…"),
         icon: "download",
         onSelect: () => void props.scope.exportCommitPatch(target.oid),
       },
       {
         id: "reset-soft",
-        label: "Reset current branch here (Soft)…",
+        label: uiText("重置当前分支到此处 (Soft)…", "Reset current branch here (Soft)…"),
         separatorBefore: true,
         disabled: !availability.reset.enabled,
         onSelect: () =>
@@ -213,7 +213,7 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
       },
       {
         id: "reset-mixed",
-        label: "Reset current branch here (Mixed)…",
+        label: uiText("重置当前分支到此处 (Mixed)…", "Reset current branch here (Mixed)…"),
         disabled: !availability.reset.enabled,
         onSelect: () =>
           openDialog({
@@ -225,7 +225,7 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
       },
       {
         id: "reset-hard",
-        label: "Reset current branch here (Hard)…",
+        label: uiText("重置当前分支到此处 (Hard)…", "Reset current branch here (Hard)…"),
         danger: true,
         disabled: !availability.reset.enabled,
         onSelect: () =>
@@ -255,19 +255,20 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
               <Icon name="search" size={14} tone="muted" />
               <Input
                 class={`flex-1 h-[28px] px-2 ${palette().inputClass}`}
-                placeholder="Search commits, SHA, or message…"
+                placeholder={uiText("搜索提交信息、SHA…", "Search commits, SHA, or message…")}
                 value={props.scope.historySearchQuery()}
                 onChange={({ value }: { value: string }) =>
                   props.scope.historySearchQuery.set(value)
                 }
+                onSubmit={runSearch}
               />
             </View>
-            <Button label="Search" size="xs" variant="secondary" onPress={runSearch} />
+            <Button label={() => uiText("搜索", "Search")} size="xs" variant="secondary" onPress={runSearch} />
 
             {/* Dismissible Advanced Filter Popover (Author / Path) */}
             <View class="relative">
               <Button
-                label="Filters"
+                label={() => uiText("筛选", "Filters")}
                 icon="sliders"
                 size="xs"
                 variant="ghost"
@@ -285,32 +286,36 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
               >
                 <View class="flex-col gap-2.5 p-2">
                   <View class="flex-col gap-1">
-                    <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>Author</Text>
+                    <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
+                      {() => uiText("作者", "Author")}
+                    </Text>
                     <Input
                       class={`w-full h-[28px] px-2 ${palette().inputClass}`}
-                      placeholder="Filter by author name or email…"
+                      placeholder={uiText("按作者名或邮箱筛选…", "Filter by author name or email…")}
                       value={props.scope.historyAuthorFilter()}
                       onChange={({ value }: { value: string }) =>
                         props.scope.historyAuthorFilter.set(value)
                       }
+                      onSubmit={runSearch}
                     />
                   </View>
                   <View class="flex-col gap-1">
                     <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
-                      File path
+                      {() => uiText("文件路径", "File path")}
                     </Text>
                     <Input
                       class={`w-full h-[28px] px-2 ${palette().inputClass}`}
-                      placeholder="Filter by path (e.g. src/app/)…"
+                      placeholder={uiText("按路径筛选（如 src/app/）…", "Filter by path (e.g. src/app/)…")}
                       value={props.scope.historyPathFilter()}
                       onChange={({ value }: { value: string }) =>
                         props.scope.historyPathFilter.set(value)
                       }
+                      onSubmit={runSearch}
                     />
                   </View>
                   <View class="flex-row items-center justify-end gap-1.5 pt-1">
                     <Button
-                      label="Clear"
+                      label={() => uiText("清除", "Clear")}
                       size="xs"
                       variant="ghost"
                       onPress={() => {
@@ -319,7 +324,7 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
                         runSearch();
                       }}
                     />
-                    <Button label="Apply" size="xs" variant="primary" onPress={runSearch} />
+                    <Button label={() => uiText("应用", "Apply")} size="xs" variant="primary" onPress={runSearch} />
                   </View>
                 </View>
               </Popover>
@@ -327,14 +332,14 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
 
             {() =>
               props.scope.historySearchPending() ? (
-                <Badge label="Indexing…" tone="warning" />
+                <Badge label={() => uiText("索引中…", "Indexing…")} tone="warning" />
               ) : null
             }
           </View>
 
           <View class="flex-row items-center gap-1">
             <Button
-              label="Compare"
+              label={() => uiText("对比", "Compare")}
               size="xs"
               variant="ghost"
               onPress={() =>
@@ -347,7 +352,7 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
               }
             />
             <Button
-              label="Reflog"
+              label={() => uiText("引用日志", "Reflog")}
               size="xs"
               variant="ghost"
               onPress={() => openDialog({ kind: "reflog", repoId: props.scope.repoId })}
@@ -355,7 +360,7 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
             {() =>
               props.scope.historyNextOffset() >= 0 ? (
                 <Button
-                  label="Load more"
+                  label={() => uiText("加载更多", "Load more")}
                   size="xs"
                   variant="secondary"
                   onPress={() =>
@@ -402,7 +407,9 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
                   <View
                     class={`flex-row items-center gap-1.5 px-2 py-0.5 rounded-[4px] border ${palette().borderStrong} ${palette().surfaceRaised}`}
                   >
-                    <Text class={`text-[12px] ${palette().textSecondary}`}>Author: {author}</Text>
+                    <Text class={`text-[12px] ${palette().textSecondary}`}>
+                      {() => uiText(`作者：${author}`, `Author: ${author}`)}
+                    </Text>
                     <View
                       onPress={() => {
                         props.scope.historyAuthorFilter.set("");
@@ -419,7 +426,7 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
                     class={`flex-row items-center gap-1.5 px-2 py-0.5 rounded-[4px] border ${palette().borderStrong} ${palette().surfaceRaised}`}
                   >
                     <Text class={`text-[12px] font-mono ${palette().textSecondary}`}>
-                      Path: {path}
+                      {() => uiText(`路径：${path}`, `Path: ${path}`)}
                     </Text>
                     <View
                       onPress={() => {
@@ -434,7 +441,9 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
                 ) : null}
               </View>
               <View onPress={clearFilters} class="cursor-pointer">
-                <Text class={`text-[12px] ${palette().accentStrongText}`}>Clear all</Text>
+                <Text class={`text-[12px] ${palette().accentStrongText}`}>
+                  {() => uiText("全部清除", "Clear all")}
+                </Text>
               </View>
             </View>
           );
@@ -543,6 +552,7 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
                     svgIcon="external"
                     iconSize={14}
                     size="xs"
+                    tooltip={() => t("ctx.openDiffWindow")}
                     onPress={() => {
                       GitCrest.openDiffWindow(props.scope.repoId, filePath, "commit", oid, "", "");
                     }}
@@ -551,6 +561,7 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
                     svgIcon="close"
                     iconSize={13}
                     size="xs"
+                    tooltip={() => t("common.close")}
                     onPress={() => {
                       props.scope.selectedCommitFilePath.set("");
                       props.scope.commitDiffSessionId.set("");

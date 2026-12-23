@@ -14,7 +14,7 @@ import {
   IconButton,
   type MenuActionItem,
 } from "../../components";
-import { t } from "../../domain/i18n";
+import { t, uiText } from "../../domain/i18n";
 import {
   openDialog,
   openRepository,
@@ -60,7 +60,7 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
     return [
       {
         id: "filter-history",
-        label: "Filter history to branch",
+        label: uiText("仅查看此分支历史", "Filter history to branch"),
         icon: "history",
         onSelect: () => {
           props.scope.historyBranchFilter.set(branch.name);
@@ -69,14 +69,16 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
       },
       {
         id: "switch",
-        label: isRemote ? "Checkout tracking local branch" : "Switch to branch",
+        label: isRemote
+          ? uiText("检出为本地跟踪分支", "Checkout tracking local branch")
+          : uiText("切换到此分支", "Switch to branch"),
         icon: "cornerDownRight",
         disabled: branch.isCurrent,
         onSelect: () => void props.scope.switchBranch(branch.name, isRemote, false),
       },
       {
         id: "new-branch-from",
-        label: "Create branch from here…",
+        label: uiText("基于此分支新建分支…", "Create branch from here…"),
         icon: "branch",
         separatorBefore: true,
         onSelect: () =>
@@ -88,7 +90,7 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
       },
       {
         id: "new-worktree",
-        label: "Add worktree for branch…",
+        label: uiText("为此分支创建工作树…", "Add worktree for branch…"),
         icon: "folderPlus",
         onSelect: () =>
           openDialog({
@@ -100,7 +102,7 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
       },
       {
         id: "merge",
-        label: "Merge into current branch",
+        label: uiText("合并到当前分支", "Merge into current branch"),
         icon: "merge",
         disabled: branch.isCurrent || !branch.oid,
         separatorBefore: true,
@@ -108,7 +110,7 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
       },
       {
         id: "compare",
-        label: "Compare with HEAD…",
+        label: uiText("与 HEAD 对比…", "Compare with HEAD…"),
         icon: "changes",
         onSelect: () =>
           openDialog({
@@ -120,23 +122,25 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
       },
       {
         id: "favorite",
-        label: branch.isFavorite ? "Remove from favorites" : "Pin as favorite",
+        label: branch.isFavorite
+          ? uiText("取消收藏", "Remove from favorites")
+          : uiText("置顶收藏", "Pin as favorite"),
         icon: branch.isFavorite ? "starFilled" : "star",
         separatorBefore: true,
         onSelect: () => void props.scope.toggleBranchFavorite(branch.fullName, !branch.isFavorite),
       },
       {
         id: "copy-name",
-        label: "Copy branch name",
+        label: uiText("复制分支名", "Copy branch name"),
         icon: "copy",
         onSelect: () => {
           GitCrest.copyToClipboard(branch.name);
-          pushNotice("info", "Copied branch name", branch.name);
+          pushNotice("info", uiText("已复制分支名", "Copied branch name"), branch.name);
         },
       },
       {
         id: "delete",
-        label: "Delete local branch",
+        label: uiText("删除本地分支", "Delete local branch"),
         icon: "close",
         danger: true,
         disabled: isRemote || branch.isCurrent,
@@ -169,12 +173,14 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
             svgIcon="plus"
             iconSize={13}
             size="xs"
+            tooltip={() => uiText("新建分支", "Create branch")}
             onPress={() => openDialog({ kind: "createBranch", repoId: props.scope.repoId })}
           />
           <IconButton
             svgIcon="refresh"
             iconSize={13}
             size="xs"
+            tooltip={() => uiText("刷新引用列表", "Refresh references")}
             onPress={() => {
               void props.scope.refreshBranches();
               void props.scope.refreshWorktrees();
@@ -228,7 +234,7 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
           }}
           class={`flex-row items-center justify-between min-h-[28px] px-2 rounded-[5px] cursor-pointer mb-1 ${
             props.scope.historyBranchFilter() === ""
-              ? `${palette().accentSoftBg} border-l-2 ${palette().accentBorder}`
+              ? palette().accentSoftBg
               : palette().hoverAccentSoft
           }`}
         >
@@ -245,7 +251,7 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                   : palette().textSecondary
               }`}
             >
-              All branches
+              {() => uiText("全部分支", "All branches")}
             </Text>
           </View>
         </View>
@@ -277,9 +283,9 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                     onContextMenu={() => menuBranch.set(branch)}
                     class={`flex-row items-center justify-between min-h-[28px] ml-2.5 pl-2 pr-1 rounded-[5px] gap-1 cursor-pointer ${
                       isSelected()
-                        ? `${palette().accentSoftBg} border-l-2 ${palette().accentBorder}`
+                        ? palette().accentSoftBg
                         : branch.isCurrent
-                          ? palette().accentSoftBg
+                          ? palette().surfaceSoft
                           : palette().hoverAccentSoft
                     }`}
                   >
@@ -381,7 +387,7 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                     onContextMenu={() => menuBranch.set(branch)}
                     class={`flex-row items-center justify-between min-h-[28px] ml-2.5 pl-2 pr-1 rounded-[5px] gap-1 cursor-pointer ${
                       isSelected()
-                        ? `${palette().accentSoftBg} border-l-2 ${palette().accentBorder}`
+                        ? palette().accentSoftBg
                         : palette().hoverAccentSoft
                     }`}
                   >
@@ -425,7 +431,9 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
             class="flex-row items-center gap-1.5 flex-1 cursor-pointer"
           >
             <Icon name={() => (tagsOpen() ? "chevronDown" : "chevronRight")} size={12} tone="muted" />
-            <Text class={`text-[13px] font-semibold ${palette().text}`}>Tags</Text>
+            <Text class={`text-[13px] font-semibold ${palette().text}`}>
+              {() => uiText("标签", "Tags")}
+            </Text>
             <Badge label={() => String(props.scope.tags().length)} />
           </View>
         </View>
@@ -460,13 +468,16 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
               size={12}
               tone="muted"
             />
-            <Text class={`text-[13px] font-semibold ${palette().text}`}>Worktrees</Text>
+            <Text class={`text-[13px] font-semibold ${palette().text}`}>
+              {() => uiText("工作树", "Worktrees")}
+            </Text>
             <Badge label={() => String(props.scope.worktrees().length)} />
           </View>
           <IconButton
             svgIcon="plus"
             iconSize={12}
             size="xs"
+            tooltip={() => uiText("新建工作树", "Add worktree")}
             onPress={() => openDialog({ kind: "addWorktree", repoId: props.scope.repoId })}
           />
         </View>
@@ -492,9 +503,9 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                           wt.isCurrent ? `font-semibold ${palette().text}` : palette().textSecondary
                         }`}
                       >
-                        {wt.branch || (wt.detached ? "detached" : "worktree")}
+                        {wt.branch || (wt.detached ? uiText("分离 HEAD", "detached") : uiText("工作树", "worktree"))}
                       </Text>
-                      {wt.isDirty ? <Badge label="dirty" tone="warning" /> : null}
+                      {wt.isDirty ? <Badge label={() => uiText("有改动", "dirty")} tone="warning" /> : null}
                     </View>
                     <Text class={`text-[12px] truncate pl-4 ${palette().textMuted}`}>
                       {wt.path.split(/[\\/]/).pop() || wt.path}
@@ -526,11 +537,13 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
               size={12}
               tone="muted"
             />
-            <Text class={`text-[13px] font-semibold ${palette().text}`}>Submodules</Text>
+            <Text class={`text-[13px] font-semibold ${palette().text}`}>
+              {() => uiText("子模块", "Submodules")}
+            </Text>
             <Badge label={() => String(props.scope.submodules().length)} />
           </View>
           <Button
-            label="Manage"
+            label={() => uiText("管理", "Manage")}
             size="xs"
             variant="ghost"
             onPress={() => openDialog({ kind: "submodules", repoId: props.scope.repoId })}
@@ -559,9 +572,11 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
 
         {/* Remotes quick trigger */}
         <View class={`mt-3 pt-2.5 px-1 border-t ${palette().border} flex-row items-center justify-between`}>
-          <Text class={`text-[13px] font-semibold ${palette().text}`}>Remotes</Text>
+          <Text class={`text-[13px] font-semibold ${palette().text}`}>
+            {() => uiText("远程仓库", "Remotes")}
+          </Text>
           <Button
-            label="Manage…"
+            label={() => uiText("管理…", "Manage…")}
             size="xs"
             variant="ghost"
             onPress={() => openDialog({ kind: "remotes", repoId: props.scope.repoId })}

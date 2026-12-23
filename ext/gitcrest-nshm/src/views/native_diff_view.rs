@@ -38,6 +38,10 @@ impl NativeDiffView {
 }
 
 impl NativeComponent for NativeDiffView {
+    fn takes_pointer(&self) -> bool {
+        false
+    }
+
     fn focus_handle(&self) -> Option<FocusHandle> {
         self.focus.clone()
     }
@@ -104,7 +108,7 @@ impl NativeComponent for NativeDiffView {
 
         let row_count = session_arc.read().unwrap().rows.len();
         let split_layout = self.split_layout;
-        let interactive = self.interactive_staging;
+        let interactive = self.interactive_staging && !crate::is_overlay_active();
         let context = self.context.clone();
         let session_for_list = Arc::clone(&session_arc);
 
@@ -256,6 +260,7 @@ fn render_split_row(
                 .child(
                     div()
                         .w(px(50.0))
+                        .flex_shrink_0()
                         .px(px(6.0))
                         .text_color(muted)
                         .child(SharedString::from(old_no)),
@@ -263,6 +268,7 @@ fn render_split_row(
                 .child(
                     div()
                         .flex_1()
+                        .min_w_0()
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .text_color(fg)
@@ -272,6 +278,7 @@ fn render_split_row(
         .child(
             div()
                 .w(px(6.0))
+                .flex_shrink_0()
                 .h_full()
                 .bg(canvas_sep)
                 .border_x_1()
@@ -289,6 +296,7 @@ fn render_split_row(
                 .child(
                     div()
                         .w(px(50.0))
+                        .flex_shrink_0()
                         .px(px(6.0))
                         .text_color(muted)
                         .child(SharedString::from(new_no)),
@@ -296,6 +304,7 @@ fn render_split_row(
                 .child(
                     div()
                         .flex_1()
+                        .min_w_0()
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .text_color(fg)
@@ -362,6 +371,7 @@ fn render_unified_row(
         .child(
             div()
                 .w(px(48.0))
+                .flex_shrink_0()
                 .px(px(4.0))
                 .text_color(muted)
                 .child(SharedString::from(old_no)),
@@ -369,6 +379,7 @@ fn render_unified_row(
         .child(
             div()
                 .w(px(48.0))
+                .flex_shrink_0()
                 .px(px(4.0))
                 .text_color(muted)
                 .child(SharedString::from(new_no)),
@@ -376,12 +387,14 @@ fn render_unified_row(
         .child(
             div()
                 .w(px(16.0))
+                .flex_shrink_0()
                 .text_color(prefix_color)
                 .child(SharedString::from(prefix)),
         )
         .child(
             div()
                 .flex_1()
+                .min_w_0()
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .text_color(fg)

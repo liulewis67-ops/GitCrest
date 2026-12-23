@@ -57,6 +57,10 @@ impl NativeCommitGraph {
 }
 
 impl NativeComponent for NativeCommitGraph {
+    fn takes_pointer(&self) -> bool {
+        false
+    }
+
     fn focus_handle(&self) -> Option<FocusHandle> {
         self.focus.clone()
     }
@@ -112,6 +116,7 @@ impl NativeComponent for NativeCommitGraph {
 
         let row_count = graph.nodes.len();
         let selected_oid = self.selected_oid.clone();
+        let overlay_active = crate::is_overlay_active();
         let context = self.context.clone();
         let graph_for_list = Arc::clone(&graph);
 
@@ -240,26 +245,29 @@ impl NativeComponent for NativeCommitGraph {
                         .bg(if is_selected { sel_bg } else { rgba(0x00000000) })
                         .border_b_1()
                         .border_color(row_line)
-                        .hover(move |s| s.bg(if is_selected { sel_bg } else { hover_bg }))
                         .flex()
                         .flex_row()
                         .items_center()
                         .gap(px(8.0))
-                        .pr(px(12.0))
-                        .cursor_pointer()
-                        .on_mouse_down(MouseButton::Left, move |_, _, _| {
-                            ctx_click.emit(
-                                "selectCommit",
-                                json!({ "oid": oid_click, "row": row, "subject": subject_click }),
-                            );
-                        })
-                        .on_mouse_down(MouseButton::Right, move |_, _, _| {
-                            ctx_right.emit(
-                                "contextCommit",
-                                json!({ "oid": oid_ctx, "row": row, "subject": subject_ctx }),
-                            );
-                        })
-                        .child(lane_canvas);
+                        .pr(px(12.0));
+                    if !overlay_active {
+                        row_div = row_div
+                            .hover(move |s| s.bg(if is_selected { sel_bg } else { hover_bg }))
+                            .cursor_pointer()
+                            .on_mouse_down(MouseButton::Left, move |_, _, _| {
+                                ctx_click.emit(
+                                    "selectCommit",
+                                    json!({ "oid": oid_click, "row": row, "subject": subject_click }),
+                                );
+                            })
+                            .on_mouse_down(MouseButton::Right, move |_, _, _| {
+                                ctx_right.emit(
+                                    "contextCommit",
+                                    json!({ "oid": oid_ctx, "row": row, "subject": subject_ctx }),
+                                );
+                            });
+                    }
+                    row_div = row_div.child(lane_canvas);
 
                     for r in &node.refs {
                         let is_head_ref = r.starts_with("HEAD");

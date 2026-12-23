@@ -3,6 +3,7 @@
 import { Scroll, Text, View } from "nsh";
 import { GitCrest } from "../../api/native";
 import { Badge, Button, Icon, IconButton } from "../../components";
+import { t, uiText } from "../../domain/i18n";
 import { openDialog, pushNotice, type RepoWorkspaceScope } from "../../stores";
 import { palette } from "../../theme/tokens";
 
@@ -34,7 +35,9 @@ export function CommitInspector(props: CommitInspectorProps) {
       <View
         class={`h-[36px] flex-row items-center justify-between px-3 border-b ${palette().border}`}
       >
-        <Text class={`text-[13px] font-semibold ${palette().text}`}>Commit details</Text>
+        <Text class={`text-[13px] font-semibold ${palette().text}`}>
+          {() => uiText("提交详情", "Commit details")}
+        </Text>
         {() => {
           const detail = props.scope.selectedCommitDetail();
           return detail ? <Badge label={detail.shortOid} tone="accent" /> : null;
@@ -52,10 +55,15 @@ export function CommitInspector(props: CommitInspectorProps) {
                 <Icon name="commit" size={16} tone="muted" />
               </View>
               <Text class={`text-[13px] font-medium ${palette().textSecondary}`}>
-                No commit selected
+                {() => uiText("未选择提交", "No commit selected")}
               </Text>
               <Text class={`text-[12px] text-center ${palette().textMuted}`}>
-                Select a commit in the graph to inspect its metadata and changed files.
+                {() =>
+                  uiText(
+                    "在提交图中点击任意提交，查看详情和变更文件。",
+                    "Select a commit in the graph to inspect its metadata and changed files.",
+                  )
+                }
               </Text>
             </View>
           );
@@ -93,13 +101,13 @@ export function CommitInspector(props: CommitInspectorProps) {
                     {detail.oid.slice(0, 14)}
                   </Text>
                   <Button
-                    label="Copy SHA"
+                    label={() => uiText("复制 SHA", "Copy SHA")}
                     icon="copy"
                     size="xs"
                     variant="ghost"
                     onPress={() => {
                       GitCrest.copyToClipboard(detail.oid);
-                      pushNotice("info", "Copied commit SHA", detail.shortOid);
+                      pushNotice("info", uiText("已复制提交 SHA", "Copied commit SHA"), detail.shortOid);
                     }}
                   />
                 </View>
@@ -107,7 +115,9 @@ export function CommitInspector(props: CommitInspectorProps) {
 
               {detail.parents.length > 0 ? (
                 <View class="flex-row items-center gap-1 flex-wrap">
-                  <Text class={`text-[12px] ${palette().textMuted}`}>Parents:</Text>
+                  <Text class={`text-[12px] ${palette().textMuted}`}>
+                    {() => uiText("父提交：", "Parents:")}
+                  </Text>
                   {detail.parents.map((p) => (
                     <Button
                       label={p.slice(0, 7)}
@@ -122,7 +132,7 @@ export function CommitInspector(props: CommitInspectorProps) {
               {/* Workflow Actions */}
               <View class="flex-row items-center gap-1.5 flex-wrap pt-1">
                 <Button
-                  label="Tag"
+                  label={() => uiText("标签", "Tag")}
                   icon="tag"
                   size="xs"
                   onPress={() =>
@@ -130,23 +140,23 @@ export function CommitInspector(props: CommitInspectorProps) {
                   }
                 />
                 <Button
-                  label="Patch"
+                  label={() => uiText("补丁", "Patch")}
                   icon="download"
                   size="xs"
                   onPress={() => void props.scope.exportCommitPatch(detail.oid)}
                 />
                 <Button
-                  label="Cherry-pick"
+                  label={() => uiText("遴选", "Cherry-pick")}
                   size="xs"
                   onPress={() => void props.scope.runCommitWorkflow("cherryPick", detail.oid)}
                 />
                 <Button
-                  label="Revert"
+                  label={() => uiText("还原", "Revert")}
                   size="xs"
                   onPress={() => void props.scope.runCommitWorkflow("revert", detail.oid)}
                 />
                 <Button
-                  label="Compare"
+                  label={() => uiText("对比", "Compare")}
                   size="xs"
                   onPress={() =>
                     openDialog({
@@ -158,14 +168,14 @@ export function CommitInspector(props: CommitInspectorProps) {
                   }
                 />
                 <Button
-                  label="Use msg"
+                  label={() => uiText("复用信息", "Use msg")}
                   size="xs"
                   variant="ghost"
                   onPress={() => {
                     props.scope.commitSummary.set(subject);
                     if (body) props.scope.commitDescription.set(body);
                     props.scope.mode.set("changes");
-                    pushNotice("info", "Copied commit message to draft");
+                    pushNotice("info", uiText("已将提交信息复制到草稿", "Copied commit message to draft"));
                   }}
                 />
               </View>
@@ -176,7 +186,7 @@ export function CommitInspector(props: CommitInspectorProps) {
               class={`flex-row items-center justify-between px-3 py-2 border-b ${palette().border} ${palette().surfaceSoft}`}
             >
               <Text class={`text-[12px] font-semibold ${palette().textSecondary}`}>
-                {`Changed files (${detail.filesChanged})`}
+                {() => uiText(`变更文件 (${detail.filesChanged})`, `Changed files (${detail.filesChanged})`)}
               </Text>
               <View class="flex-row items-center gap-2">
                 <Text class={`text-[12px] font-mono ${palette().successText}`}>
@@ -197,7 +207,7 @@ export function CommitInspector(props: CommitInspectorProps) {
                   <View
                     class={`flex-row items-center justify-between px-2 py-1.5 rounded-[5px] gap-1.5 cursor-pointer ${
                       isSelected()
-                        ? `${palette().accentSoftBg} border-l-2 ${palette().accentBorder}`
+                        ? palette().accentSoftBg
                         : palette().hoverSoft
                     }`}
                   >
@@ -235,6 +245,7 @@ export function CommitInspector(props: CommitInspectorProps) {
                         svgIcon="external"
                         iconSize={13}
                         size="xs"
+                        tooltip={() => t("ctx.openDiffWindow")}
                         onPress={() => {
                           GitCrest.openDiffWindow(
                             props.scope.repoId,

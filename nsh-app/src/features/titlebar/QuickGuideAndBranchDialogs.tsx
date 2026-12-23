@@ -3,7 +3,7 @@
 import { computed, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { Button, Dialog, Icon, Kbd } from "../../components";
-import { t, type MessageKey } from "../../domain/i18n";
+import { t, uiText, type MessageKey } from "../../domain/i18n";
 import { displayShortcut, type ShortcutAction } from "../../domain/shortcuts";
 import {
   activeDialog,
@@ -67,7 +67,7 @@ export function QuickGuideAndBranchDialogs() {
           const repo = activeRepository();
           if (!repo) return "";
           return repo.detached
-            ? `HEAD detached at ${repo.head.slice(0, 7)}`
+            ? uiText(`HEAD 处于分离状态 (${repo.head.slice(0, 7)})`, `HEAD detached at ${repo.head.slice(0, 7)}`)
             : `${t("picker.branch")}: ${repo.branch || t("page.unbornBranch")}`;
         }}
         widthClass="w-[560px]"
@@ -79,7 +79,7 @@ export function QuickGuideAndBranchDialogs() {
           <View class="flex-row items-center justify-between w-full">
             <View class="flex-row items-center gap-1.5">
               <Button
-                label="New branch…"
+                label={() => uiText("新建分支…", "New branch…")}
                 icon="plus"
                 size="sm"
                 variant="secondary"
@@ -116,6 +116,7 @@ export function QuickGuideAndBranchDialogs() {
           <View class="flex-row items-center gap-2">
             <Icon name="search" size={14} tone="muted" />
             <Input
+              autoFocus={true}
               class={`flex-1 h-[32px] px-2.5 ${palette().inputClass}`}
               placeholder={t("bs.filterPlaceholder")}
               value={branchQuery()}
@@ -218,7 +219,9 @@ export function QuickGuideAndBranchDialogs() {
                           {b.name}
                         </Text>
                       </View>
-                      <Text class={`text-[12px] ${palette().textMuted}`}>Checkout</Text>
+                      <Text class={`text-[12px] ${palette().textMuted}`}>
+                        {() => uiText("检出", "Checkout")}
+                      </Text>
                     </View>
                   ))}
                 </View>
@@ -253,6 +256,7 @@ export function QuickGuideAndBranchDialogs() {
           <View class="flex-row items-center gap-2">
             <Icon name="search" size={14} tone="muted" />
             <Input
+              autoFocus={true}
               class={`flex-1 h-[32px] px-2.5 ${palette().inputClass}`}
               placeholder={t("guide.search")}
               value={guideQuery()}

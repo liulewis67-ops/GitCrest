@@ -1,10 +1,10 @@
 // Fuzzy Command Palette modal faithfully matching v0.1.13 `.commandPalette`.
 
-import { computed, Scroll, signal, Text, View } from "nsh";
+import { computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { GitCrest } from "../../api/native";
 import { Icon, Kbd } from "../../components";
-import { t } from "../../domain/i18n";
+import { t, uiText } from "../../domain/i18n";
 import {
   displayShortcut,
   filterPaletteCommands,
@@ -37,6 +37,7 @@ export interface CommandPaletteProps {
 
 export function CommandPalette(props: CommandPaletteProps) {
   const query = signal("");
+  const selectedIndex = signal(0);
 
   const commands = computed<PaletteCommand[]>(() => {
     const prefs = shortcutPreferences();
@@ -111,7 +112,7 @@ export function CommandPalette(props: CommandPaletteProps) {
       },
       {
         id: "diff.toggleFullFile",
-        title: "Toggle full-file / hunks diff view",
+        title: uiText("切换完整文件 / 变更块差异视图", "Toggle full-file / hunks diff view"),
         keywords: ["full", "hunks", "context", "diff"],
         run: () => {
           toggleFullFileDiffMode();
@@ -215,31 +216,31 @@ export function CommandPalette(props: CommandPaletteProps) {
         },
         {
           id: "branch.create",
-          title: "Create branch…",
+          title: uiText("新建分支…", "Create branch…"),
           keywords: ["branch", "new", "checkout"],
           run: () => openDialog({ kind: "createBranch", repoId }),
         },
         {
           id: "history.compare",
-          title: "Compare revisions…",
+          title: uiText("比较提交或分支…", "Compare revisions…"),
           keywords: ["compare", "diff", "range", "branch"],
           run: () => openDialog({ kind: "compare", repoId, base: repo?.branch || "HEAD" }),
         },
         {
           id: "history.reflog",
-          title: "Open Reflog…",
+          title: uiText("打开引用日志 (Reflog)…", "Open Reflog…"),
           keywords: ["reflog", "recovery", "backup", "head"],
           run: () => openDialog({ kind: "reflog", repoId }),
         },
         {
           id: "repo.remotes",
-          title: "Manage remotes…",
+          title: uiText("管理远程仓库…", "Manage remotes…"),
           keywords: ["remotes", "origin", "upstream"],
           run: () => openDialog({ kind: "remotes", repoId }),
         },
         {
           id: "repo.submodules",
-          title: "Manage submodules…",
+          title: uiText("管理子模块…", "Manage submodules…"),
           keywords: ["submodules", "init", "update"],
           run: () => openDialog({ kind: "submodules", repoId }),
         },
@@ -256,22 +257,66 @@ export function CommandPalette(props: CommandPaletteProps) {
     return list;
   });
 
+  const filtered = computed(() => filterPaletteCommands(commands(), query()));
+
   function close() {
     toggleCommandPalette(false);
     query.set("");
+    selectedIndex.set(0);
   }
+
+  function runSelected() {
+    const list = filtered();
+    const idx = Math.min(Math.max(selectedIndex(), 0), Math.max(list.length - 1, 0));
+    const target = list[idx];
+    if (!target) return;
+    close();
+    target.run();
+  }
+
+  effect(() => {
+    if (!commandPaletteOpen()) return;
+    selectedIndex.set(0);
+    const unbinds: Array<() => void> = [];
+    try {
+      unbinds.push(
+        keymap.bind(
+          "down",
+          () => {
+            const len = filtered().length;
+            if (len > 0) selectedIndex.set((selectedIndex() + 1) % len);
+          },
+          { when: "always" },
+        ),
+      );
+      unbinds.push(
+        keymap.bind(
+          "up",
+          () => {
+            const len = filtered().length;
+            if (len > 0) selectedIndex.set((selectedIndex() - 1 + len) % len);
+          },
+          { when: "always" },
+        ),
+      );
+      unbinds.push(keymap.bind("enter", () => runSelected(), { when: "always" }));
+    } catch {
+      // Ignore if platform rejects key binding
+    }
+    return () => {
+      for (const fn of unbinds) fn();
+    };
+  });
 
   return (
     <>
       {() =>
         commandPaletteOpen() ? (
-          <View
-            onPress={close}
-            class="absolute inset-0 z-50 items-center pt-[120px] px-5 bg-black/48"
-          >
+          <View class="absolute inset-0 z-50 items-center pt-[120px] px-5">
+            {/* Click-outside backdrop sibling (never intercepts clicks inside the palette card) */}
+            <View onPress={close} class="absolute inset-0 bg-black/48" />
             <View
-              onPress={() => {}}
-              class={`w-[540px] max-w-full rounded-[8px] border ${palette().borderStrong} ${palette().surfaceRaised} shadow-2xl overflow-hidden flex-col`}
+              class={`relative w-[540px] max-w-full rounded-[8px] border ${palette().borderStrong} ${palette().surfaceRaised} shadow-2xl overflow-hidden flex-col`}
             >
               {/* Search Header matching `.paletteSearch` */}
               <View
@@ -279,10 +324,15 @@ export function CommandPalette(props: CommandPaletteProps) {
               >
                 <Icon name="search" size={16} tone="secondary" />
                 <Input
+                  autoFocus={true}
                   class={`flex-1 bg-transparent text-[13px] ${palette().text} placeholder:text-[#8693a2]`}
                   placeholder={t("palette.placeholder")}
                   value={query()}
-                  onChange={({ value }: { value: string }) => query.set(value)}
+                  onChange={({ value }: { value: string }) => {
+                    query.set(value);
+                    selectedIndex.set(0);
+                  }}
+                  onSubmit={() => runSelected()}
                 />
                 <View onPress={close} class="cursor-pointer">
                   <Kbd label="Esc" />
@@ -292,7 +342,8 @@ export function CommandPalette(props: CommandPaletteProps) {
               {/* Command List */}
               <Scroll class="max-h-[340px] p-1.5">
                 {() => {
-                  const list = filterPaletteCommands(commands(), query());
+                  const list = filtered();
+                  const curIdx = Math.min(selectedIndex(), Math.max(list.length - 1, 0));
                   if (list.length === 0) {
                     return (
                       <View class="py-6 px-3">
@@ -302,27 +353,37 @@ export function CommandPalette(props: CommandPaletteProps) {
                       </View>
                     );
                   }
-                  return list.map((cmd) => (
-                    <View
-                      onPress={() => {
-                        close();
-                        cmd.run();
-                      }}
-                      class={`flex-row items-center justify-between gap-3 px-2.5 py-2 rounded-[5px] cursor-pointer ${palette().hoverAccentSoft}`}
-                    >
-                      <View class="flex-col gap-0.5 flex-1 min-w-0">
-                        <Text class={`text-[13px] font-medium truncate ${palette().text}`}>
-                          {cmd.title}
-                        </Text>
-                        {cmd.subtitle ? (
-                          <Text class={`text-[12px] truncate ${palette().textMuted}`}>
-                            {cmd.subtitle}
+                  return list.map((cmd, idx) => {
+                    const isSelected = idx === curIdx;
+                    return (
+                      <View
+                        onMouseEnter={() => selectedIndex.set(idx)}
+                        onPress={() => {
+                          close();
+                          cmd.run();
+                        }}
+                        class={`flex-row items-center justify-between gap-3 px-2.5 py-2 rounded-[5px] cursor-pointer ${
+                          isSelected ? palette().accentSoftBg : palette().hoverAccentSoft
+                        }`}
+                      >
+                        <View class="flex-col gap-0.5 flex-1 min-w-0">
+                          <Text
+                            class={`text-[13px] truncate ${
+                              isSelected ? `font-semibold ${palette().text}` : `font-medium ${palette().text}`
+                            }`}
+                          >
+                            {cmd.title}
                           </Text>
-                        ) : null}
+                          {isSelected && cmd.subtitle ? (
+                            <Text class={`text-[12px] truncate ${palette().textSecondary}`}>
+                              {cmd.subtitle}
+                            </Text>
+                          ) : null}
+                        </View>
+                        {cmd.shortcut ? <Kbd label={cmd.shortcut} /> : null}
                       </View>
-                      {cmd.shortcut ? <Kbd label={cmd.shortcut} /> : null}
-                    </View>
-                  ));
+                    );
+                  });
                 }}
               </Scroll>
 

@@ -779,6 +779,7 @@ export interface GitCrestNativeApi {
     toOid: string,
   ): boolean;
   setNativeTheme(dark: boolean): boolean;
+  setOverlayActive(active: boolean): boolean;
   chooseFolder(title: string): Promise<string>;
   saveTextFile(suggestedName: string, content: string): Promise<string>;
   copyToClipboard(text: string): boolean;

@@ -3,7 +3,7 @@
 // unsaved-switch confirmation guard, binary conflict side picker, Mark Resolved + Continue/Skip/Abort,
 // and Return to Task Center.
 
-import { computed, host, keymap, Scroll, signal, Text, View } from "nsh";
+import { computed, effect, host, keymap, Scroll, signal, Text, View } from "nsh";
 import {
   GitCrest,
   NativeConflictView,
@@ -20,7 +20,7 @@ import {
   ToastHost,
   WindowCaptionControls,
 } from "../../components";
-import { formatCoreError } from "../../domain/i18n";
+import { formatCoreError, t, uiText } from "../../domain/i18n";
 import { aiConfigured, cycleThemeMode, pushNotice, refreshAiConfigured, themeMode } from "../../stores";
 import { palette } from "../../theme/tokens";
 import { ConflictSuggestionPanel } from "./ConflictSuggestionPanel";
@@ -47,6 +47,14 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
 
   // Unsaved-changes guard when switching conflicted files.
   const pendingSwitchPath = signal<string | null>(null);
+
+  effect(() => {
+    try {
+      GitCrest.setOverlayActive(pendingSwitchPath() !== null);
+    } catch {
+      // Ignore if native bridge is not ready
+    }
+  });
 
   // AI / SmartMerge suggestion side panel.
   const suggestionOpen = signal(false);
@@ -313,11 +321,11 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
         <View class="flex-row items-center gap-2.5">
           <BrandMark size={18} />
           <Text class={`text-[13px] font-semibold ${palette().text}`}>
-            Resolve conflicts
+            {() => uiText("解决冲突", "Resolve conflicts")}
           </Text>
           <Badge label={() => recovery()?.operation || "conflict"} tone="conflicted" />
           {() =>
-            dirty() ? <Badge label="Unsaved" tone="warning" /> : null
+            dirty() ? <Badge label={() => uiText("未保存", "Unsaved")} tone="warning" /> : null
           }
         </View>
 
@@ -326,16 +334,18 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
             svgIcon="refresh"
             iconSize={14}
             size="xs"
+            tooltip={() => uiText("刷新冲突状态", "Refresh conflict state")}
             onPress={() => void refreshRecovery()}
           />
           <IconButton
             svgIcon={() => (themeMode() === "dark" ? "moon" : "sun")}
             iconSize={14}
             size="xs"
+            tooltip={() => t("titlebar.theme")}
             onPress={cycleThemeMode}
           />
           <Button
-            label="Return to Task Center"
+            label={() => uiText("返回任务中心", "Return to Task Center")}
             size="xs"
             variant="secondary"
             onPress={returnToMainTaskCenter}
@@ -364,8 +374,8 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
             class={`flex-row items-center justify-between px-3 py-2 border-b ${palette().border}`
             }
           >
-            <Text class={`text-[11px] font-semibold uppercase ${palette().textMuted}`}>
-              Conflicted Files
+            <Text class={`text-[12px] font-semibold ${palette().textMuted}`}>
+              {() => uiText("冲突文件", "Conflicted Files")}
             </Text>
             <Badge
               label={() => `${conflictedPaths().length}`}
@@ -379,10 +389,10 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
                 return (
                   <View class="p-4 items-center gap-2">
                     <Text class={`text-[13px] font-medium ${palette().successText}`}>
-                      All conflicts resolved!
+                      {() => uiText("所有冲突已解决！", "All conflicts resolved!")}
                     </Text>
-                    <Text class={`text-[11px] text-center ${palette().textMuted}`}>
-                      Use Continue below to finish the Git operation.
+                    <Text class={`text-[12px] text-center ${palette().textMuted}`}>
+                      {() => uiText("点击下方“继续流程”完成当前 Git 操作。", "Use Continue below to finish the Git operation.")}
                     </Text>
                   </View>
                 );
@@ -398,12 +408,12 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
                     }
                   >
                     <Text
-                      class={`text-xs font-mono ${active ? palette().accentText : palette().text}`
+                      class={`text-[13px] font-mono ${active ? palette().accentText : palette().text}`
                       }
                     >
                       {p.split("/").pop() || p}
                     </Text>
-                    <Text class={`text-[10px] font-mono ${palette().textMuted}`}>
+                    <Text class={`text-[12px] font-mono ${palette().textMuted}`}>
                       {p}
                     </Text>
                   </View>
@@ -440,7 +450,7 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
               return (
                 <View class="flex-1 items-center justify-center p-8">
                   <View
-                    class={`w-[460px] p-6 rounded-xl border ${palette().border} ${palette().surface} flex-col gap-4`
+                    class={`w-[460px] p-6 rounded-[8px] border ${palette().border} ${palette().surface} flex-col gap-4`
                     }
                   >
                     <View class="flex-row items-center justify-between">
@@ -489,39 +499,39 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
                 >
                   <View class="flex-row items-center gap-1.5">
                     <Button
-                      label="Ours"
+                      label={() => uiText("采用当前", "Ours")}
                       size="xs"
                       onPress={() => runBufferAction("ours")}
                     />
                     <Button
-                      label="Theirs"
+                      label={() => uiText("采用传入", "Theirs")}
                       size="xs"
                       onPress={() => runBufferAction("theirs")}
                     />
                     <Button
-                      label="Both"
+                      label={() => uiText("保留双方", "Both")}
                       size="xs"
                       onPress={() => runBufferAction("both")}
                     />
                     <Button
-                      label="Smart Merge"
+                      label={() => uiText("智能合并", "Smart Merge")}
                       size="xs"
                       onPress={() => runBufferAction("smartMerge")}
                     />
                     <Button
-                      label="Undo"
+                      label={() => uiText("撤销", "Undo")}
                       size="xs"
                       variant="ghost"
                       onPress={() => runBufferAction("undo")}
                     />
                     <Button
-                      label="Redo"
+                      label={() => uiText("重做", "Redo")}
                       size="xs"
                       variant="ghost"
                       onPress={() => runBufferAction("redo")}
                     />
                     <Button
-                      label="AI Suggest"
+                      label={() => uiText("AI 建议", "AI Suggest")}
                       size="xs"
                       disabled={() => !aiConfigured()}
                       active={() => aiConfigured() && suggestionOpen()}
@@ -534,17 +544,22 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
 
                   <View class="flex-row items-center gap-1.5">
                     <Badge
-                      label={() => `${remainingBlocks()} blocks · ${eolSummary()}`}
+                      label={() =>
+                        uiText(
+                          `剩余 ${remainingBlocks()} 处 · ${eolSummary()}`,
+                          `${remainingBlocks()} blocks · ${eolSummary()}`,
+                        )
+                      }
                       tone={remainingBlocks() === 0 ? "success" : "warning"}
                     />
                     <Button
-                      label="Save"
+                      label={() => uiText("保存", "Save")}
                       size="xs"
                       disabled={() => busy() || !dirty()}
                       onPress={() => void saveCurrentFile()}
                     />
                     <Button
-                      label="Mark Resolved"
+                      label={() => uiText("标记已解决", "Mark Resolved")}
                       size="xs"
                       variant="primary"
                       disabled={() => busy() || remainingBlocks() > 0}
@@ -587,18 +602,21 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
         class={`flex-row items-center justify-between px-3 py-2 border-t ${palette().border} ${palette().surface}`
         }
       >
-        <Text class={`text-[11px] font-mono ${palette().textMuted}`}>
+        <Text class={`text-[12px] font-mono ${palette().textMuted}`}>
           {() =>
             recovery()
-              ? `HEAD ${recovery()!.headOid.slice(0, 7) || "unborn"} · ${recovery()!.conflictedPaths.length} remaining`
-              : "Loading conflict state..."
+              ? uiText(
+                  `HEAD ${recovery()!.headOid.slice(0, 7) || "unborn"} · 剩余 ${recovery()!.conflictedPaths.length} 个文件`,
+                  `HEAD ${recovery()!.headOid.slice(0, 7) || "unborn"} · ${recovery()!.conflictedPaths.length} remaining`,
+                )
+              : uiText("正在加载冲突状态…", "Loading conflict state...")
           }
         </Text>
         <View class="flex-row items-center gap-2">
           {() =>
             recovery()?.canAbort ? (
               <Button
-                label="Abort Operation"
+                label={() => uiText("中止操作", "Abort Operation")}
                 size="xs"
                 variant="danger"
                 disabled={() => busy()}
@@ -609,7 +627,7 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
           {() =>
             recovery()?.canSkip ? (
               <Button
-                label="Skip Commit"
+                label={() => uiText("跳过提交", "Skip Commit")}
                 size="xs"
                 disabled={() => busy()}
                 onPress={() => void runWorkflowRecovery("skip")}
@@ -617,7 +635,7 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
             ) : null
           }
           <Button
-            label="Continue Workflow"
+            label={() => uiText("继续流程", "Continue Workflow")}
             size="xs"
             variant="primary"
             disabled={() => busy() || !recovery()?.canContinue}

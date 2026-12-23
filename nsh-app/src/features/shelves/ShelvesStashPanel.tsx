@@ -3,7 +3,7 @@
 import { effect, Scroll, signal, Text, View } from "nsh";
 import { GitCrest, type ShelfItemDto, type StashItemDto } from "../../api/native";
 import { Badge, Button, IconButton } from "../../components";
-import { formatCoreError } from "../../domain/i18n";
+import { formatCoreError, uiText } from "../../domain/i18n";
 import { openDialog, pushNotice, refreshTasks, type RepoWorkspaceScope } from "../../stores";
 import { palette } from "../../theme/tokens";
 
@@ -33,18 +33,26 @@ export function ShelfCenter(props: { scope: RepoWorkspaceScope }) {
         class={`flex-row items-center justify-between px-3 py-2 border-b ${palette().border} ${palette().surfaceSoft}`}
       >
         <View class="flex-row items-center gap-1.5">
-          <Text class={`text-[13px] font-semibold ${palette().text}`}>Shelves</Text>
+          <Text class={`text-[13px] font-semibold ${palette().text}`}>
+            {() => uiText("搁置架", "Shelves")}
+          </Text>
           <Badge label={() => String(shelves().length)} />
         </View>
         <View class="flex-row items-center gap-1">
           <Button
-            label="Shelve"
+            label={() => uiText("搁置", "Shelve")}
             icon="shelve"
             size="xs"
             variant="secondary"
             onPress={() => openDialog({ kind: "quickShelve", repoId: props.scope.repoId, paths: [] })}
           />
-          <IconButton svgIcon="refresh" iconSize={13} size="xs" onPress={() => void refresh()} />
+          <IconButton
+            svgIcon="refresh"
+            iconSize={13}
+            size="xs"
+            tooltip={() => uiText("刷新搁置列表", "Refresh shelves")}
+            onPress={() => void refresh()}
+          />
         </View>
       </View>
 
@@ -53,7 +61,9 @@ export function ShelfCenter(props: { scope: RepoWorkspaceScope }) {
           if (loading() && shelves().length === 0) {
             return (
               <View class="p-4">
-                <Text class={`text-[12px] ${palette().textMuted}`}>Loading shelves…</Text>
+                <Text class={`text-[12px] ${palette().textMuted}`}>
+                  {() => uiText("正在加载搁置架…", "Loading shelves…")}
+                </Text>
               </View>
             );
           }
@@ -62,10 +72,15 @@ export function ShelfCenter(props: { scope: RepoWorkspaceScope }) {
             return (
               <View class="p-4 flex-col gap-1">
                 <Text class={`text-[13px] font-medium ${palette().textSecondary}`}>
-                  No saved shelves yet
+                  {() => uiText("暂无已保存的搁置", "No saved shelves yet")}
                 </Text>
                 <Text class={`text-[12px] ${palette().textMuted}`}>
-                  Shelve files from the Commit tab to save work-in-progress patches locally.
+                  {() =>
+                    uiText(
+                      "可在提交标签页中将进行中的改动保存为本地补丁。",
+                      "Shelve files from the Commit tab to save work-in-progress patches locally.",
+                    )
+                  }
                 </Text>
               </View>
             );
@@ -87,31 +102,31 @@ export function ShelfCenter(props: { scope: RepoWorkspaceScope }) {
                   ) : null}
                   <View class="flex-row items-center gap-1.5 pt-1">
                     <Button
-                      label="Apply"
+                      label={() => uiText("应用", "Apply")}
                       size="xs"
                       variant="primary"
                       onPress={async () => {
                         try {
                           await GitCrest.applyShelf(props.scope.repoId, shelf.shelfId);
-                          pushNotice("success", "Shelf applied", shelf.name);
+                          pushNotice("success", uiText("已应用搁置", "Shelf applied"), shelf.name);
                           void refreshTasks();
                           void props.scope.refreshStatus(true);
                         } catch (err) {
-                          pushNotice("error", "Apply shelf failed", formatCoreError(err));
+                          pushNotice("error", uiText("应用搁置失败", "Apply shelf failed"), formatCoreError(err));
                         }
                       }}
                     />
                     <Button
-                      label="Delete"
+                      label={() => uiText("删除", "Delete")}
                       size="xs"
                       variant="danger"
                       onPress={async () => {
                         try {
                           await GitCrest.deleteShelf(props.scope.repoId, shelf.shelfId);
-                          pushNotice("info", "Shelf deleted", shelf.name);
+                          pushNotice("info", uiText("已删除搁置", "Shelf deleted"), shelf.name);
                           await refresh();
                         } catch (err) {
-                          pushNotice("error", "Delete shelf failed", formatCoreError(err));
+                          pushNotice("error", uiText("删除搁置失败", "Delete shelf failed"), formatCoreError(err));
                         }
                       }}
                     />
@@ -152,18 +167,26 @@ export function StashList(props: { scope: RepoWorkspaceScope }) {
         class={`flex-row items-center justify-between px-3 py-2 border-b ${palette().border} ${palette().surfaceSoft}`}
       >
         <View class="flex-row items-center gap-1.5">
-          <Text class={`text-[13px] font-semibold ${palette().text}`}>Git Stash</Text>
+          <Text class={`text-[13px] font-semibold ${palette().text}`}>
+            {() => uiText("储藏 (Stash)", "Git Stash")}
+          </Text>
           <Badge label={() => String(stashes().length)} />
         </View>
         <View class="flex-row items-center gap-1">
           <Button
-            label="Stash"
+            label={() => uiText("储藏", "Stash")}
             icon="plus"
             size="xs"
             variant="secondary"
             onPress={() => openDialog({ kind: "createStash", repoId: props.scope.repoId })}
           />
-          <IconButton svgIcon="refresh" iconSize={13} size="xs" onPress={() => void refresh()} />
+          <IconButton
+            svgIcon="refresh"
+            iconSize={13}
+            size="xs"
+            tooltip={() => uiText("刷新储藏列表", "Refresh stashes")}
+            onPress={() => void refresh()}
+          />
         </View>
       </View>
 
@@ -172,7 +195,9 @@ export function StashList(props: { scope: RepoWorkspaceScope }) {
           if (loading() && stashes().length === 0) {
             return (
               <View class="p-4">
-                <Text class={`text-[12px] ${palette().textMuted}`}>Loading stashes…</Text>
+                <Text class={`text-[12px] ${palette().textMuted}`}>
+                  {() => uiText("正在加载储藏列表…", "Loading stashes…")}
+                </Text>
               </View>
             );
           }
@@ -181,10 +206,15 @@ export function StashList(props: { scope: RepoWorkspaceScope }) {
             return (
               <View class="p-4 flex-col gap-1">
                 <Text class={`text-[13px] font-medium ${palette().textSecondary}`}>
-                  No stashes yet
+                  {() => uiText("暂无储藏记录", "No stashes yet")}
                 </Text>
                 <Text class={`text-[12px] ${palette().textMuted}`}>
-                  Create a Git stash to temporarily set aside working tree changes.
+                  {() =>
+                    uiText(
+                      "创建 Git 储藏以临时保存当前工作区改动。",
+                      "Create a Git stash to temporarily set aside working tree changes.",
+                    )
+                  }
                 </Text>
               </View>
             );
@@ -204,36 +234,36 @@ export function StashList(props: { scope: RepoWorkspaceScope }) {
                   <Text class={`text-[13px] ${palette().text}`}>{entry.message}</Text>
                   <View class="flex-row items-center gap-1.5 flex-wrap pt-1">
                     <Button
-                      label="Apply"
+                      label={() => uiText("应用", "Apply")}
                       size="xs"
                       onPress={async () => {
                         try {
                           await GitCrest.applyStash(props.scope.repoId, entry.oid, false);
-                          pushNotice("success", "Stash apply started");
+                          pushNotice("success", uiText("已开始应用储藏", "Stash apply started"));
                           void refreshTasks();
                           void props.scope.refreshStatus(true);
                         } catch (err) {
-                          pushNotice("error", "Stash apply failed", formatCoreError(err));
+                          pushNotice("error", uiText("应用储藏失败", "Stash apply failed"), formatCoreError(err));
                         }
                       }}
                     />
                     <Button
-                      label="Pop"
+                      label={() => uiText("弹出", "Pop")}
                       size="xs"
                       variant="primary"
                       onPress={async () => {
                         try {
                           await GitCrest.applyStash(props.scope.repoId, entry.oid, true);
-                          pushNotice("success", "Stash pop started");
+                          pushNotice("success", uiText("已开始弹出储藏", "Stash pop started"));
                           void refreshTasks();
                           await refresh();
                         } catch (err) {
-                          pushNotice("error", "Stash pop failed", formatCoreError(err));
+                          pushNotice("error", uiText("弹出储藏失败", "Stash pop failed"), formatCoreError(err));
                         }
                       }}
                     />
                     <Button
-                      label="To shelf"
+                      label={() => uiText("转搁置", "To shelf")}
                       size="xs"
                       variant="ghost"
                       onPress={async () => {
@@ -244,23 +274,23 @@ export function StashList(props: { scope: RepoWorkspaceScope }) {
                             entry.message,
                             false,
                           );
-                          pushNotice("success", "Imported stash to shelf", imported.name);
+                          pushNotice("success", uiText("已导入为搁置", "Imported stash to shelf"), imported.name);
                         } catch (err) {
-                          pushNotice("error", "Import failed", formatCoreError(err));
+                          pushNotice("error", uiText("导入失败", "Import failed"), formatCoreError(err));
                         }
                       }}
                     />
                     <Button
-                      label="Drop"
+                      label={() => uiText("丢弃", "Drop")}
                       size="xs"
                       variant="danger"
                       onPress={async () => {
                         try {
                           await GitCrest.dropStash(props.scope.repoId, entry.oid);
-                          pushNotice("info", "Stash dropped");
+                          pushNotice("info", uiText("已丢弃储藏", "Stash dropped"));
                           await refresh();
                         } catch (err) {
-                          pushNotice("error", "Drop failed", formatCoreError(err));
+                          pushNotice("error", uiText("丢弃失败", "Drop failed"), formatCoreError(err));
                         }
                       }}
                     />
