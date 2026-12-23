@@ -190,6 +190,11 @@ fn main() {
         .expect("failed to initialize GitCrest Tokio runtime");
 
     let db_path = default_database_path();
+    if let Some(parent) = db_path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        gitcrest_nshm::theme::set_data_dir(parent.to_path_buf());
+    }
     let engine = tokio_rt
         .block_on(CoreEngine::start(CoreEngineConfig::new(db_path)))
         .expect("failed to start in-process CoreEngine");

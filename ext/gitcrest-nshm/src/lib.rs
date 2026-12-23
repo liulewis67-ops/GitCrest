@@ -2,6 +2,7 @@ pub mod bridge;
 pub mod handles;
 pub mod host_commands;
 pub mod sessions;
+pub mod theme;
 pub mod updater;
 pub mod views;
 

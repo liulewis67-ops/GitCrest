@@ -23,10 +23,16 @@ pub fn appearance_for_mode(mode: ThemeMode) -> Appearance {
 
 pub fn open_nsh_surface(
     asset_dir: Option<&Path>,
-    params: Map<String, Value>,
+    mut params: Map<String, Value>,
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<AppView> {
+    let sys_appearance = match window.appearance() {
+        WindowAppearance::Light | WindowAppearance::VibrantLight => "light",
+        _ => "dark",
+    };
+    params.insert("systemAppearance".into(), json!(sys_appearance));
+
     // SAFETY: bytecode is compiled by our own `build.rs` from `nsh-app/src/App.tsx`
     // using the exact matching `nsh-js` runtime version and embedded at build time.
     let bundle = unsafe { Bundle::bytecode(crate::EMBEDDED_BUNDLE_BYTES.to_vec()) }
@@ -80,6 +86,10 @@ impl WindowManager {
     }
 
     pub fn apply_theme_all(&mut self, dark: bool, cx: &mut App) {
+        self.apply_appearance_all(dark, "", cx);
+    }
+
+    pub fn apply_appearance_all(&mut self, dark: bool, payload_json: &str, cx: &mut App) {
         let mode = if dark {
             ThemeMode::Dark
         } else {
@@ -90,16 +100,35 @@ impl WindowManager {
         if let Some(ref main) = self.main_view {
             main.update(cx, |view, cx| view.set_appearance(appearance, cx));
         }
+        if let Some(handle) = self.main_handle {
+            let _ = handle.update(cx, |_, window, _| window.refresh());
+        }
         self.prune_closed(cx);
         for entry in self.diff_windows.values() {
             entry
                 .view
                 .update(cx, |view, cx| view.set_appearance(appearance, cx));
+            if !payload_json.is_empty() {
+                let _ = entry
+                    .view
+                    .read(cx)
+                    .host()
+                    .send("appearanceChanged", json!({ "payloadJson": payload_json }));
+            }
+            let _ = entry.handle.update(cx, |_, window, _| window.refresh());
         }
         for entry in self.conflict_windows.values() {
             entry
                 .view
                 .update(cx, |view, cx| view.set_appearance(appearance, cx));
+            if !payload_json.is_empty() {
+                let _ = entry
+                    .view
+                    .read(cx)
+                    .host()
+                    .send("appearanceChanged", json!({ "payloadJson": payload_json }));
+            }
+            let _ = entry.handle.update(cx, |_, window, _| window.refresh());
         }
     }
 
@@ -292,6 +321,11 @@ pub fn handle_host_command(
         }
         HostCommand::SetThemeDark(dark) => {
             manager.borrow_mut().apply_theme_all(dark, cx);
+        }
+        HostCommand::SyncAppearance { dark, payload_json } => {
+            manager
+                .borrow_mut()
+                .apply_appearance_all(dark, &payload_json, cx);
         }
         HostCommand::ChooseFolder { title, reply } => {
             let rx = cx.prompt_for_paths(PathPromptOptions {

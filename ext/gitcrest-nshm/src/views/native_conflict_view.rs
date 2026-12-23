@@ -5,7 +5,7 @@ use gpui_kit::{
     AnyElement, App, AppContext, Entity, FocusHandle, InteractiveElement, IntoElement, MouseButton,
     ParentElement, SharedString, Styled, Subscription, Window,
     component::{
-        ActiveTheme, Sizable,
+        Sizable,
         button::{Button, ButtonVariants},
         input::{Editor, EditorState, InputEvent},
     },
@@ -14,7 +14,11 @@ use gpui_kit::{
 use nsh_platform_gpui::{ComponentContext, NativeComponent};
 use serde_json::{Value, json};
 
-use crate::{bridge::notify_conflict_changed, sessions::SESSIONS};
+use crate::{
+    bridge::notify_conflict_changed,
+    sessions::SESSIONS,
+    theme::{NativeThemePalette, current_palette},
+};
 
 pub const NAME: &str = "gitcrest.conflictView";
 
@@ -112,15 +116,15 @@ impl NativeComponent for NativeConflictView {
 
     fn render(&mut self, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
         let focus = self.focus.get_or_insert_with(|| cx.focus_handle()).clone();
-        let is_dark = cx.theme().is_dark();
-        let bg = if is_dark { rgb(0x171b21) } else { rgb(0xf1f3f5) };
-        let pane_hdr = if is_dark { rgb(0x1d232b) } else { rgb(0xfafbfc) };
-        let gutter_bg = if is_dark { rgb(0x20262e) } else { rgb(0xf4f6f8) };
-        let border_col = if is_dark { rgb(0x333b46) } else { rgb(0xdfe4e9) };
-        let fg = if is_dark { rgb(0xe6eaf0) } else { rgb(0x1d2732) };
-        let muted = if is_dark { rgb(0x8693a2) } else { rgb(0x646f7d) };
-        let ours_tint = if is_dark { rgba(0x6db6d820) } else { rgba(0x147ba516) };
-        let theirs_tint = if is_dark { rgba(0x8fcba020) } else { rgba(0x287b4616) };
+        let pal = current_palette();
+        let bg = rgb(pal.canvas);
+        let pane_hdr = rgb(pal.surface);
+        let gutter_bg = rgb(pal.surface_soft);
+        let border_col = rgb(pal.line);
+        let fg = rgb(pal.text);
+        let muted = rgb(pal.text_muted);
+        let ours_tint = NativeThemePalette::with_alpha(pal.accent, if pal.is_dark { 0x20 } else { 0x16 });
+        let theirs_tint = NativeThemePalette::with_alpha(pal.green, if pal.is_dark { 0x20 } else { 0x16 });
 
         let Some(session_arc) = SESSIONS.get_conflict(&self.session_id) else {
             return Some(

@@ -15,14 +15,18 @@ import {
   openDialog,
   openRepositories,
   quickSettingsOpen,
-  setThemeMode,
   shortcutPreferences,
-  themeMode,
   toggleCommandPalette,
   toggleQuickSettings,
   toggleTaskDrawer,
   updateShortcutBinding,
 } from "../stores";
+import {
+  activeTheme,
+  appearancePreferences,
+  setAppearanceMode,
+  themeLabel,
+} from "../theme/appearanceStore";
 import { palette } from "../theme/tokens";
 import { Button, IconButton, Kbd, makeTooltip } from "./Button";
 import { Icon, type IconName } from "./Icon";
@@ -460,60 +464,55 @@ export function TitlebarOverlays(props: TitlebarOverlaysProps) {
               <View
                 class={`absolute top-[44px] right-[188px] w-[296px] rounded-[8px] border ${palette().borderStrong} ${palette().surfaceRaised} shadow-2xl p-3 flex-col gap-3`}
               >
-                {/* Theme Switcher */}
+                {/* Theme Switcher (System / Dark / Light + active theme indicator) */}
                 <View class="flex-col gap-1.5">
-                  <Text class={`text-[12px] font-semibold ${palette().textMuted}`}>
-                    {() => t("titlebar.theme")}
-                  </Text>
+                  <View class="flex-row items-center justify-between gap-2">
+                    <Text class={`text-[12px] font-semibold ${palette().textMuted}`}>
+                      {() => t("titlebar.theme")}
+                    </Text>
+                    <Text class={`text-[11px] truncate ${palette().accentStrongText}`}>
+                      {() => themeLabel(activeTheme())}
+                    </Text>
+                  </View>
                   <View
                     class={`flex-row items-center gap-1 p-0.5 rounded-[7px] border ${palette().border} ${palette().canvas}`}
                   >
-                    <View
-                      onPress={() => setThemeMode("dark")}
-                      class={`flex-1 flex-row items-center justify-center gap-1.5 h-[28px] rounded-[5px] cursor-pointer ${
-                        themeMode() === "dark"
-                          ? `${palette().surfaceRaised} border ${palette().border}`
-                          : palette().hoverSoft
-                      }`}
-                    >
-                      <Icon
-                        name="moon"
-                        size={13}
-                        tone={() => (themeMode() === "dark" ? "accentStrong" : "muted")}
-                      />
-                      <Text
-                        class={`text-[13px] ${
-                          themeMode() === "dark"
-                            ? `font-semibold ${palette().text}`
-                            : palette().textMuted
-                        }`}
-                      >
-                        {() => t("theme.dark")}
-                      </Text>
-                    </View>
-                    <View
-                      onPress={() => setThemeMode("light")}
-                      class={`flex-1 flex-row items-center justify-center gap-1.5 h-[28px] rounded-[5px] cursor-pointer ${
-                        themeMode() === "light"
-                          ? `${palette().surfaceRaised} border ${palette().border}`
-                          : palette().hoverSoft
-                      }`}
-                    >
-                      <Icon
-                        name="sun"
-                        size={13}
-                        tone={() => (themeMode() === "light" ? "accentStrong" : "muted")}
-                      />
-                      <Text
-                        class={`text-[13px] ${
-                          themeMode() === "light"
-                            ? `font-semibold ${palette().text}`
-                            : palette().textMuted
-                        }`}
-                      >
-                        {() => t("theme.light")}
-                      </Text>
-                    </View>
+                    {(
+                      [
+                        { id: "system", labelKey: "theme.system", icon: null },
+                        { id: "dark", labelKey: "theme.dark", icon: "moon" as const },
+                        { id: "light", labelKey: "theme.light", icon: "sun" as const },
+                      ] as const
+                    ).map((opt) => {
+                      const active = () => appearancePreferences().mode === opt.id;
+                      return (
+                        <View
+                          onPress={() => setAppearanceMode(opt.id)}
+                          class={`flex-1 flex-row items-center justify-center gap-1 h-[28px] rounded-[5px] cursor-pointer ${
+                            active()
+                              ? `${palette().surfaceRaised} border ${palette().borderStrong}`
+                              : palette().hoverSoft
+                          }`}
+                        >
+                          {opt.icon ? (
+                            <Icon
+                              name={opt.icon}
+                              size={12}
+                              tone={() => (active() ? "accentStrong" : "muted")}
+                            />
+                          ) : null}
+                          <Text
+                            class={`text-[12px] ${
+                              active()
+                                ? `font-semibold ${palette().text}`
+                                : palette().textMuted
+                            }`}
+                          >
+                            {() => t(opt.labelKey)}
+                          </Text>
+                        </View>
+                      );
+                    })}
                   </View>
                 </View>
 
@@ -530,7 +529,7 @@ export function TitlebarOverlays(props: TitlebarOverlaysProps) {
                         onPress={() => setLocale(code)}
                         class={`flex-1 items-center justify-center h-[28px] rounded-[5px] cursor-pointer ${
                           localeSignal() === code
-                            ? `${palette().surfaceRaised} border ${palette().border}`
+                            ? `${palette().surfaceRaised} border ${palette().borderStrong}`
                             : palette().hoverSoft
                         }`}
                       >

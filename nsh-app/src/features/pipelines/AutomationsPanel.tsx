@@ -366,46 +366,49 @@ export function AutomationsPanel() {
             </View>
           </View>
 
-          <View class="flex-row items-end gap-2.5">
+          <View class="flex-row items-end gap-3">
             <View class="flex-1 flex-col gap-1.5">
               <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
                 {() => uiText("规则名称", "Rule name")}
               </Text>
               <Input
-                class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
+                class={`w-full h-[30px] px-2.5 ${palette().inputClass}`}
                 placeholder={uiText("例如：自动合并到 develop", "e.g. Auto-merge to develop")}
                 value={newName()}
                 onChange={({ value }: { value: string }) => newName.set(value)}
               />
             </View>
-            <View class="w-[150px] flex-col gap-1.5">
+            <View class="flex-1 flex-col gap-1.5">
               <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
                 {() => uiText("匹配分支", "Branch pattern")}
               </Text>
               <Input
-                class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
+                class={`w-full h-[30px] px-2.5 ${palette().inputClass}`}
                 placeholder="feature/*"
                 value={newPattern()}
                 onChange={({ value }: { value: string }) => newPattern.set(value)}
               />
             </View>
-            <View class="w-[130px] flex-col gap-1.5">
+          </View>
+
+          <View class="flex-row items-end gap-3">
+            <View class="flex-1 flex-col gap-1.5">
               <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
                 {() => uiText("目标分支", "Target branch")}
               </Text>
               <Input
-                class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
+                class={`w-full h-[30px] px-2.5 ${palette().inputClass}`}
                 placeholder="develop"
                 value={newTargetBranch()}
                 onChange={({ value }: { value: string }) => newTargetBranch.set(value)}
               />
             </View>
-            <View class="w-[100px] flex-col gap-1.5">
+            <View class="flex-1 flex-col gap-1.5">
               <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
                 {() => uiText("远程", "Remote")}
               </Text>
               <Input
-                class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
+                class={`w-full h-[30px] px-2.5 ${palette().inputClass}`}
                 placeholder="origin"
                 value={newTargetRemote()}
                 onChange={({ value }: { value: string }) => newTargetRemote.set(value)}
@@ -413,13 +416,13 @@ export function AutomationsPanel() {
             </View>
           </View>
 
-          <View class="flex-row items-end gap-2.5">
-            <View class="w-[160px] flex-col gap-1.5">
+          <View class="flex-row items-end gap-3">
+            <View class="w-[200px] flex-col gap-1.5">
               <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
                 {() => uiText("自定义命令（可选）", "Hook command (optional)")}
               </Text>
               <Input
-                class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
+                class={`w-full h-[30px] px-2.5 ${palette().inputClass}`}
                 placeholder="pnpm"
                 value={newCmdProgram()}
                 onChange={({ value }: { value: string }) => newCmdProgram.set(value)}
@@ -430,7 +433,7 @@ export function AutomationsPanel() {
                 {() => uiText("命令参数", "Arguments")}
               </Text>
               <Input
-                class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
+                class={`w-full h-[30px] px-2.5 ${palette().inputClass}`}
                 placeholder="test --run"
                 value={newCmdArgs()}
                 onChange={({ value }: { value: string }) => newCmdArgs.set(value)}
@@ -440,6 +443,7 @@ export function AutomationsPanel() {
               label={() => uiText("添加规则", "Add rule")}
               size="sm"
               variant="primary"
+              class="w-[96px]"
               disabled={() => !newName().trim() || !newPattern().trim()}
               onPress={() => void handleAddRule()}
             />

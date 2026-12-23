@@ -20,7 +20,6 @@ import { formatCoreError, localeSignal, setLocale, t, uiText, type MessageKey } 
 import { displayShortcut, shortcutActions, shortcutGroups } from "../../domain/shortcuts";
 import {
   activeRepository,
-  adjustZoom,
   collapseUnchanged,
   diffLayout,
   externalEditor,
@@ -30,20 +29,18 @@ import {
   pushNotice,
   refreshAiConfigured,
   resetShortcutBindings,
-  resetZoom,
   setActivePage,
   setDiffLayout,
-  setThemeMode,
   shortcutPreferences,
   taskRetentionDays,
-  themeMode,
   toggleCollapseUnchanged,
   toggleFullFileDiffMode,
   toggleIgnoreWhitespace,
-  zoomFactor,
 } from "../../stores";
+import { previewTheme } from "../../theme/appearanceStore";
 import { palette } from "../../theme/tokens";
 import { AutomationsPanel } from "../pipelines/AutomationsPanel";
+import { AppearanceSection } from "./AppearanceSection";
 
 type SettingsSectionId =
   | "general"
@@ -78,47 +75,6 @@ const BUILTIN_LANGUAGES: ReadonlyArray<{ name: string; exts: string }> = [
   { name: "TOML", exts: ".toml" },
   { name: "Markdown", exts: ".md" },
 ];
-
-const THEME_SWATCHES = [
-  {
-    id: "dark" as const,
-    nameKey: "theme.builtIn.gitcrestDark" as MessageKey,
-    baseKey: "appearance.baseDark" as MessageKey,
-    usedKey: "appearance.usedDark" as MessageKey,
-    colors: {
-      canvas: "#171b21",
-      surface: "#1d232b",
-      surfaceRaised: "#232a33",
-      line: "#333b46",
-      text: "#e6eaf0",
-      textSecondary: "#a4afbd",
-      textMuted: "#8693a2",
-      accent: "#6db6d8",
-      gitAdded: "#8fcba0",
-      gitModified: "#81c8e8",
-      gitDeleted: "#d98787",
-    },
-  },
-  {
-    id: "light" as const,
-    nameKey: "theme.builtIn.gitcrestLight" as MessageKey,
-    baseKey: "appearance.baseLight" as MessageKey,
-    usedKey: "appearance.usedLight" as MessageKey,
-    colors: {
-      canvas: "#f1f3f5",
-      surface: "#fafbfc",
-      surfaceRaised: "#ffffff",
-      line: "#dfe4e9",
-      text: "#1d2732",
-      textSecondary: "#505c6a",
-      textMuted: "#646f7d",
-      accent: "#147ba5",
-      gitAdded: "#287b46",
-      gitModified: "#086d98",
-      gitDeleted: "#ab4d4d",
-    },
-  },
-] as const;
 
 function SegmentedOption(props: {
   label: () => string;
@@ -204,6 +160,7 @@ export function SettingsPage() {
   });
 
   function closeSettings() {
+    previewTheme(undefined);
     setActivePage(activeRepository() ? "workspace" : "welcome");
   }
 
@@ -280,6 +237,9 @@ export function SettingsPage() {
 
   effect(() => {
     const sec = section();
+    if (sec !== "appearance") {
+      previewTheme(undefined);
+    }
     queueMicrotask(() => {
       if (sec === "general") void loadIdentitySection();
       if (sec === "accounts") void loadAccountsSection();
@@ -293,28 +253,45 @@ export function SettingsPage() {
       <View
         class={`h-[48px] flex-row items-center justify-between px-6 border-b ${palette().border} ${palette().surface}`}
       >
-        <Text class={`text-[16px] font-semibold ${palette().text}`}>
-          {() => t("settings.title")}
-        </Text>
-        <IconButton
-          svgIcon="close"
-          iconSize={15}
-          size="sm"
-          tooltip={() => t("settings.closeTitle")}
-          onPress={closeSettings}
-        />
+        <View class="flex-row items-center gap-2.5">
+          <Text class={`text-[16px] font-semibold ${palette().text}`}>
+            {() => t("settings.title")}
+          </Text>
+          <Text class={`text-[13px] ${palette().textMuted}`}>/</Text>
+          <Text class={`text-[13px] font-medium ${palette().textSecondary}`}>
+            {() => {
+              const cur = SETTINGS_SECTIONS.find((s) => s.id === section());
+              return cur ? t(cur.labelKey) : "";
+            }}
+          </Text>
+        </View>
+        <View class="flex-row items-center gap-2">
+          <View
+            onPress={closeSettings}
+            class={`px-1.5 py-[2px] rounded-[4px] border cursor-pointer ${palette().borderStrong} ${palette().canvas}`}
+          >
+            <Text class={`text-[11px] leading-none font-mono ${palette().textMuted}`}>Esc</Text>
+          </View>
+          <IconButton
+            svgIcon="close"
+            iconSize={15}
+            size="sm"
+            tooltip={() => t("settings.closeTitle")}
+            onPress={closeSettings}
+          />
+        </View>
       </View>
 
-      {/* Body Grid: 200px Left Nav Rail + Spacious Right Content Column */}
+      {/* Body Grid: 212px Left Nav Rail + Centered Balanced Right Content Column */}
       <View class="flex-1 flex-row min-h-0 min-w-0">
-        {/* Left Navigation Rail matching Electron `.settingsNav` (200px) */}
+        {/* Left Navigation Rail matching Electron `.settingsNav` */}
         <View
-          class={`w-[200px] flex-col border-r ${palette().border} ${palette().surface} py-4 px-2.5 gap-0.5 min-h-0`}
+          class={`w-[212px] shrink-0 flex-col border-r ${palette().border} ${palette().surface} py-5 px-3 gap-1 min-h-0`}
         >
           {SETTINGS_SECTIONS.map((item) => (
             <View
               onPress={() => section.set(item.id)}
-              class={`px-2.5 py-[7px] rounded-[5px] cursor-pointer flex-row items-center ${
+              class={`px-3 py-2 rounded-[6px] cursor-pointer flex-row items-center ${
                 section() === item.id ? palette().accentSoftBg : palette().hoverSurface
               }`}
             >
@@ -331,9 +308,10 @@ export function SettingsPage() {
           ))}
         </View>
 
-        {/* Right Scrollable Settings Content Column matching Electron `.settingsColumn` */}
+        {/* Right Scrollable Settings Content Column — centered with balanced breathing room */}
         <Scroll class="flex-1 min-h-0">
-          <View class="max-w-[820px] px-6 py-5 pb-14 flex-col gap-5">
+          <View class="w-full items-center px-8 pt-6 pb-16">
+            <View class="w-full max-w-[920px] flex-col gap-5">
             {() => {
               const sec = section();
 
@@ -350,13 +328,13 @@ export function SettingsPage() {
                     </Text>
 
                     {/* Subgroup 1: Git & Identity */}
-                    <Text class={`text-[13px] font-semibold ${palette().textSecondary}`}>
+                    <Text class={`text-[13px] font-semibold mt-1 ${palette().textSecondary}`}>
                       {() => t("settings.subgroup.gitIdentity")}
                     </Text>
 
                     {/* Commit Author Card (Global + Repo Override) */}
                     <View
-                      class={`p-4 rounded-[8px] border ${palette().border} ${palette().surface} flex-col gap-3.5`}
+                      class={`p-5 rounded-[8px] border ${palette().border} ${palette().surface} flex-col gap-4`}
                     >
                       <View class="flex-col gap-0.5">
                         <Text class={`text-[13px] font-semibold ${palette().text}`}>
@@ -378,7 +356,7 @@ export function SettingsPage() {
                             {() => uiText("全局作者名", "Global author name")}
                           </Text>
                           <Input
-                            class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
+                            class={`w-full h-[30px] px-2.5 ${palette().inputClass}`}
                             placeholder={uiText("例如：Zhang San", "Author name")}
                             value={gName()}
                             onChange={({ value }: { value: string }) => gName.set(value)}
@@ -389,7 +367,7 @@ export function SettingsPage() {
                             {() => uiText("全局邮箱", "Global email")}
                           </Text>
                           <Input
-                            class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
+                            class={`w-full h-[30px] px-2.5 ${palette().inputClass}`}
                             placeholder="name@example.com"
                             value={gEmail()}
                             onChange={({ value }: { value: string }) => gEmail.set(value)}
@@ -399,6 +377,7 @@ export function SettingsPage() {
                           label={() => uiText("保存全局", "Save global")}
                           size="sm"
                           variant="primary"
+                          class="w-[96px]"
                           onPress={async () => {
                             try {
                               const updated = await GitCrest.setIdentity(
@@ -420,7 +399,7 @@ export function SettingsPage() {
                       </View>
 
                       {/* Repository Local Override */}
-                      <View class={`pt-3.5 border-t ${palette().border} flex-col gap-2.5`}>
+                      <View class={`pt-4 border-t ${palette().border} flex-col gap-2.5`}>
                         <View class="flex-row items-center justify-between gap-2">
                           <Text class={`text-[13px] font-semibold ${palette().text}`}>
                             {() =>
@@ -458,7 +437,7 @@ export function SettingsPage() {
                                 {() => uiText("本地作者名", "Local name")}
                               </Text>
                               <Input
-                                class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
+                                class={`w-full h-[30px] px-2.5 ${palette().inputClass}`}
                                 placeholder={globalIdentity().name || uiText("继承全局", "Inherit global")}
                                 value={rName()}
                                 onChange={({ value }: { value: string }) => rName.set(value)}
@@ -469,7 +448,7 @@ export function SettingsPage() {
                                 {() => uiText("本地邮箱", "Local email")}
                               </Text>
                               <Input
-                                class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
+                                class={`w-full h-[30px] px-2.5 ${palette().inputClass}`}
                                 placeholder={globalIdentity().email || uiText("继承全局", "Inherit global")}
                                 value={rEmail()}
                                 onChange={({ value }: { value: string }) => rEmail.set(value)}
@@ -479,6 +458,7 @@ export function SettingsPage() {
                               label={() => uiText("保存本地", "Save local")}
                               size="sm"
                               variant="secondary"
+                              class="w-[96px]"
                               onPress={async () => {
                                 try {
                                   const updated = await GitCrest.setIdentity(
@@ -750,7 +730,7 @@ export function SettingsPage() {
                             {() => uiText("外部编辑器命令", "External editor command")}
                           </Text>
                           <Input
-                            class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
+                            class={`w-full h-[30px] px-2.5 ${palette().inputClass}`}
                             placeholder="code"
                             value={externalEditor()}
                             onChange={({ value }: { value: string }) => externalEditor.set(value)}
@@ -761,7 +741,7 @@ export function SettingsPage() {
                             {() => uiText("外部终端命令", "External terminal command")}
                           </Text>
                           <Input
-                            class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
+                            class={`w-full h-[30px] px-2.5 ${palette().inputClass}`}
                             placeholder="wt"
                             value={externalTerminal()}
                             onChange={({ value }: { value: string }) => externalTerminal.set(value)}
@@ -931,7 +911,7 @@ export function SettingsPage() {
                               {() => uiText("主机地址", "Host")}
                             </Text>
                             <Input
-                              class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
+                              class={`w-full h-[30px] px-2.5 ${palette().inputClass}`}
                               placeholder="github.com"
                               value={accHost()}
                               onChange={({ value }: { value: string }) => accHost.set(value)}
@@ -942,7 +922,7 @@ export function SettingsPage() {
                               {() => uiText("个人访问令牌", "Personal access token")}
                             </Text>
                             <Input
-                              class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
+                              class={`w-full h-[30px] px-2.5 ${palette().inputClass}`}
                               placeholder="ghp_… / glpat-…"
                               value={accToken()}
                               onChange={({ value }: { value: string }) => accToken.set(value)}
@@ -1007,7 +987,7 @@ export function SettingsPage() {
                             {() => uiText("主机", "Host")}
                           </Text>
                           <Input
-                            class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
+                            class={`w-full h-[30px] px-2.5 ${palette().inputClass}`}
                             placeholder="github.com"
                             value={credHost()}
                             onChange={({ value }: { value: string }) => credHost.set(value)}
@@ -1018,7 +998,7 @@ export function SettingsPage() {
                             {() => uiText("用户名", "Username")}
                           </Text>
                           <Input
-                            class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
+                            class={`w-full h-[30px] px-2.5 ${palette().inputClass}`}
                             placeholder="git"
                             value={credUser()}
                             onChange={({ value }: { value: string }) => credUser.set(value)}
@@ -1029,7 +1009,7 @@ export function SettingsPage() {
                             {() => uiText("令牌 / 密码", "Token / Password")}
                           </Text>
                           <Input
-                            class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
+                            class={`w-full h-[30px] px-2.5 ${palette().inputClass}`}
                             placeholder={uiText("输入密码或 PAT", "Token or password")}
                             value={credToken()}
                             onChange={({ value }: { value: string }) => credToken.set(value)}
@@ -1083,222 +1063,9 @@ export function SettingsPage() {
                 );
               }
 
-              // 3. Appearance (Electron Color Mode + Visual Theme Swatch Gallery + Zoom + Live Preview)
+              // 3. Appearance (Full Electron-parity 10-Theme Gallery, Custom Theme Editor, Style & Typography)
               if (sec === "appearance") {
-                return (
-                  <View class="flex-col gap-4">
-                    <Text class={`text-[16px] font-semibold ${palette().text}`}>
-                      {() => t("settings.section.appearance")}
-                    </Text>
-
-                    {/* Color Mode Card */}
-                    <View
-                      class={`p-4 rounded-[8px] border ${palette().border} ${palette().surface} flex-row items-center justify-between gap-4`}
-                    >
-                      <View class="flex-col gap-0.5 flex-1">
-                        <Text class={`text-[13px] font-semibold ${palette().text}`}>
-                          {() => t("appearance.mode")}
-                        </Text>
-                        <Text class={`text-[12px] ${palette().textMuted}`}>
-                          {() =>
-                            uiText(
-                              "同步主窗口、独立差异窗口与冲突解决窗口的原生外观。",
-                              "Synchronizes native GPUI chrome across Main, Diff, and Conflict windows.",
-                            )
-                          }
-                        </Text>
-                      </View>
-                      <View
-                        class={`flex-row items-center gap-0.5 p-[2px] rounded-[6px] border ${palette().borderStrong} ${palette().canvas}`}
-                      >
-                        <SegmentedOption
-                          label={() => t("theme.dark")}
-                          selected={() => themeMode() === "dark"}
-                          onPress={() => setThemeMode("dark")}
-                        />
-                        <SegmentedOption
-                          label={() => t("theme.light")}
-                          selected={() => themeMode() === "light"}
-                          onPress={() => setThemeMode("light")}
-                        />
-                      </View>
-                    </View>
-
-                    {/* Visual Theme Swatch Gallery matching Electron `.themeGallery` */}
-                    <View
-                      class={`p-4 rounded-[8px] border ${palette().border} ${palette().surface} flex-col gap-3`}
-                    >
-                      <View class="flex-col gap-0.5">
-                        <Text class={`text-[13px] font-semibold ${palette().text}`}>
-                          {() => t("appearance.themes")}
-                        </Text>
-                        <Text class={`text-[12px] ${palette().textMuted}`}>
-                          {() =>
-                            uiText(
-                              "点击主题预览卡立即切换整个工作台的配色方案。",
-                              "Click a theme preview card to switch the entire workbench palette immediately.",
-                            )
-                          }
-                        </Text>
-                      </View>
-
-                      <View class="flex-row gap-3">
-                        {THEME_SWATCHES.map((theme) => {
-                          const isSelected = () => themeMode() === theme.id;
-                          const c = theme.colors;
-                          return (
-                            <View
-                              onPress={() => setThemeMode(theme.id)}
-                              class={`w-[220px] p-2.5 rounded-[8px] border cursor-pointer flex-col gap-2 ${
-                                isSelected()
-                                  ? `${palette().accentBorder} ${palette().accentSoftBg}`
-                                  : `${palette().border} ${palette().surfaceSoft} ${palette().hoverSurface}`
-                              }`}
-                            >
-                              {/* Miniature Workbench Swatch matching Electron `.themeSwatch` */}
-                              <View
-                                style={{ backgroundColor: c.canvas, borderColor: c.line }}
-                                class="h-[80px] p-1.5 rounded-[6px] border flex-row gap-1.5"
-                              >
-                                <View
-                                  style={{ backgroundColor: c.surface, borderColor: c.line }}
-                                  class="w-[32%] h-full rounded-[4px] border p-1.5 flex-col gap-1.5"
-                                >
-                                  <View
-                                    style={{ backgroundColor: c.textMuted }}
-                                    class="h-[4px] w-[80%] rounded-[2px]"
-                                  />
-                                  <View
-                                    style={{ backgroundColor: c.accent }}
-                                    class="h-[4px] w-[58%] rounded-[2px]"
-                                  />
-                                  <View
-                                    style={{ backgroundColor: c.textMuted }}
-                                    class="h-[4px] w-[68%] rounded-[2px] opacity-50"
-                                  />
-                                </View>
-                                <View
-                                  style={{ backgroundColor: c.surfaceRaised, borderColor: c.line }}
-                                  class="relative flex-1 h-full rounded-[4px] border p-1.5 flex-col gap-1.5"
-                                >
-                                  <View
-                                    style={{ backgroundColor: c.text }}
-                                    class="h-[4px] w-[72%] rounded-[2px]"
-                                  />
-                                  <View
-                                    style={{ backgroundColor: c.textSecondary }}
-                                    class="h-[4px] w-[48%] rounded-[2px]"
-                                  />
-                                  <View class="flex-row items-center gap-1 pt-0.5">
-                                    <View
-                                      style={{ backgroundColor: c.gitAdded }}
-                                      class="w-[6px] h-[6px] rounded-full"
-                                    />
-                                    <View
-                                      style={{ backgroundColor: c.gitModified }}
-                                      class="w-[6px] h-[6px] rounded-full"
-                                    />
-                                    <View
-                                      style={{ backgroundColor: c.gitDeleted }}
-                                      class="w-[6px] h-[6px] rounded-full"
-                                    />
-                                  </View>
-                                  <View
-                                    style={{ backgroundColor: c.accent }}
-                                    class="absolute right-1.5 bottom-1.5 w-[26px] h-[9px] rounded-[3px]"
-                                  />
-                                </View>
-                              </View>
-
-                              {/* Swatch Footer */}
-                              <View class="flex-row items-center justify-between gap-2 px-0.5">
-                                <Text class={`text-[13px] font-semibold ${palette().text}`}>
-                                  {() => t(theme.nameKey)}
-                                </Text>
-                                {isSelected() ? (
-                                  <Icon name="check" size={14} tone="accentStrong" />
-                                ) : null}
-                              </View>
-                              <Text
-                                class={`text-[12px] px-0.5 ${
-                                  isSelected() ? palette().accentStrongText : palette().textMuted
-                                }`}
-                              >
-                                {() =>
-                                  isSelected()
-                                    ? `${t(theme.usedKey)} · ${t("appearance.showingNow")}`
-                                    : t(theme.baseKey)
-                                }
-                              </Text>
-                            </View>
-                          );
-                        })}
-                      </View>
-                    </View>
-
-                    {/* Interface Zoom Card */}
-                    <View
-                      class={`p-4 rounded-[8px] border ${palette().border} ${palette().surface} flex-row items-center justify-between gap-4`}
-                    >
-                      <View class="flex-col gap-0.5 flex-1">
-                        <Text class={`text-[13px] font-semibold ${palette().text}`}>
-                          {() => `${t("appearance.zoom")} (${Math.round(zoomFactor() * 100)}%)`}
-                        </Text>
-                        <Text class={`text-[12px] ${palette().textMuted}`}>
-                          {() => t("appearance.zoomHelp")}
-                        </Text>
-                      </View>
-                      <View class="flex-row items-center gap-1.5">
-                        <Button
-                          label="−"
-                          size="xs"
-                          tooltip={() => t("appearance.zoomOut")}
-                          onPress={() => adjustZoom(-0.1)}
-                        />
-                        <Button
-                          label={() => t("appearance.zoomReset")}
-                          size="xs"
-                          variant="ghost"
-                          onPress={resetZoom}
-                        />
-                        <Button
-                          label="+"
-                          size="xs"
-                          tooltip={() => t("appearance.zoomIn")}
-                          onPress={() => adjustZoom(0.1)}
-                        />
-                      </View>
-                    </View>
-
-                    {/* Live Typography & Diff Preview matching Electron `.typographyPreview` */}
-                    <View
-                      class={`p-4 rounded-[8px] border ${palette().border} ${palette().surface} flex-col gap-3`}
-                    >
-                      <View class="flex-col gap-0.5">
-                        <Text class={`text-[13px] font-semibold ${palette().text}`}>
-                          {() => t("appearance.preview")}
-                        </Text>
-                        <Text class={`text-[12px] ${palette().textMuted}`}>
-                          {() => t("appearance.previewUi")}
-                        </Text>
-                      </View>
-                      <View
-                        class={`p-3 rounded-[6px] border border-dashed ${palette().borderStrong} ${palette().canvas} flex-col gap-1.5`}
-                      >
-                        <View class={`px-2 py-0.5 rounded-[3px] ${palette().dangerBg}`}>
-                          <Text class={`text-[13px] font-mono ${palette().dangerText}`}>
-                            - const theme = "dark";
-                          </Text>
-                        </View>
-                        <View class={`px-2 py-0.5 rounded-[3px] ${palette().successBg}`}>
-                          <Text class={`text-[13px] font-mono ${palette().successText}`}>
-                            + const theme = loadTheme(user);
-                          </Text>
-                        </View>
-                      </View>
-                    </View>
-                  </View>
-                );
+                return <AppearanceSection />;
               }
 
               // 4. Languages (Native Rust Tree-sitter Syntax Highlighting)
@@ -1329,23 +1096,31 @@ export function SettingsPage() {
                         <Badge label={() => uiText("Tree-sitter 原生", "Tree-sitter Native")} tone="success" />
                       </View>
 
-                      <View class="flex-row flex-wrap gap-2 pt-1">
-                        {BUILTIN_LANGUAGES.map((lang) => (
-                          <View
-                            class={`w-[240px] px-3 py-2 rounded-[6px] border ${palette().border} ${palette().surfaceSoft} flex-row items-center justify-between gap-2`}
-                          >
-                            <View class="flex-col gap-0.5">
-                              <Text class={`text-[13px] font-medium ${palette().text}`}>
-                                {lang.name}
-                              </Text>
-                              <Text class={`text-[12px] font-mono ${palette().textMuted}`}>
-                                {lang.exts}
-                              </Text>
-                            </View>
-                            <View
-                              style={{ backgroundColor: palette().hex.green }}
-                              class="w-[7px] h-[7px] rounded-full"
-                            />
+                      {/* Balanced 2-Column Language Grid (flush left & right edges) */}
+                      <View class="flex-col gap-2 pt-1">
+                        {Array.from(
+                          { length: Math.ceil(BUILTIN_LANGUAGES.length / 2) },
+                          (_, rowIdx) => BUILTIN_LANGUAGES.slice(rowIdx * 2, rowIdx * 2 + 2),
+                        ).map((pair) => (
+                          <View class="flex-row gap-2.5">
+                            {pair.map((lang) => (
+                              <View
+                                class={`flex-1 px-3.5 py-2.5 rounded-[6px] border ${palette().border} ${palette().surfaceSoft} flex-row items-center justify-between gap-2`}
+                              >
+                                <View class="flex-col gap-0.5">
+                                  <Text class={`text-[13px] font-medium ${palette().text}`}>
+                                    {lang.name}
+                                  </Text>
+                                  <Text class={`text-[12px] font-mono ${palette().textMuted}`}>
+                                    {lang.exts}
+                                  </Text>
+                                </View>
+                                <View
+                                  style={{ backgroundColor: palette().hex.green }}
+                                  class="w-[7px] h-[7px] rounded-full"
+                                />
+                              </View>
+                            ))}
                           </View>
                         ))}
                       </View>
@@ -1360,7 +1135,7 @@ export function SettingsPage() {
                   <View class="flex-col gap-4">
                     <View class="flex-row items-center justify-between gap-3">
                       <Text class={`text-[16px] font-semibold ${palette().text}`}>
-                        {() => t("settings.shortcuts")}
+                        {() => t("settings.section.shortcuts")}
                       </Text>
                       <Button
                         label={() => t("settings.restoreDefaults")}
@@ -1374,21 +1149,25 @@ export function SettingsPage() {
                     </View>
 
                     <View
-                      class={`p-4 rounded-[8px] border ${palette().border} ${palette().surface} flex-col gap-4`}
+                      class={`p-5 rounded-[8px] border ${palette().border} ${palette().surface} flex-col gap-4`}
                     >
-                      <Text class={`text-[12px] ${palette().textMuted}`}>
-                        {() => t("settings.shortcutsHelp")}
-                      </Text>
+                      <View class="flex-row items-center justify-between gap-4">
+                        <Text class={`text-[12px] flex-1 ${palette().textMuted}`}>
+                          {() => t("settings.shortcutsHelp")}
+                        </Text>
 
-                      {/* Search Shortcuts Input */}
-                      <View class="flex-row items-center gap-2 max-w-[360px]">
-                        <Icon name="search" size={14} tone="muted" />
-                        <Input
-                          class={`flex-1 h-[32px] px-2.5 ${palette().inputClass}`}
-                          placeholder={t("settings.searchShortcuts")}
-                          value={shortcutQuery()}
-                          onChange={({ value }: { value: string }) => shortcutQuery.set(value)}
-                        />
+                        {/* Search Shortcuts Input (magnifying glass integrated inside input border) */}
+                        <View
+                          class={`flex-row items-center gap-2 w-[260px] h-[30px] px-2.5 rounded-[5px] border ${palette().borderStrong} ${palette().canvas}`}
+                        >
+                          <Icon name="search" size={14} tone="muted" />
+                          <Input
+                            class={`flex-1 bg-transparent text-[13px] ${palette().text} placeholder:text-[#8693a2]`}
+                            placeholder={t("settings.searchShortcuts")}
+                            value={shortcutQuery()}
+                            onChange={({ value }: { value: string }) => shortcutQuery.set(value)}
+                          />
+                        </View>
                       </View>
 
                       {/* 5 Categorized Shortcut Groups */}
@@ -1403,12 +1182,16 @@ export function SettingsPage() {
                         }
                         return (
                           <View class="flex-col gap-4">
-                            {groups.map((group) => (
-                              <View class="flex-col gap-1.5">
-                                <Text class={`text-[12px] font-semibold ${palette().textSecondary}`}>
+                            {groups.map((group, idx) => (
+                              <View
+                                class={`flex-col gap-1.5 ${
+                                  idx > 0 ? `pt-3.5 border-t ${palette().border}` : ""
+                                }`}
+                              >
+                                <Text class={`text-[12px] font-semibold px-2.5 ${palette().textSecondary}`}>
                                   {() => t(`settings.shortcutGroup.${group.id}` as MessageKey)}
                                 </Text>
-                                <View class="flex-col gap-1">
+                                <View class="flex-col gap-0.5">
                                   {group.actions.map((id) => {
                                     const item = actionById.get(id);
                                     return (
@@ -1588,7 +1371,7 @@ export function SettingsPage() {
                               {() => uiText("服务商名称", "Provider name")}
                             </Text>
                             <Input
-                              class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
+                              class={`w-full h-[30px] px-2.5 ${palette().inputClass}`}
                               placeholder={uiText("例如：OpenAI / 本地 Ollama", "e.g. OpenAI / Local Ollama")}
                               value={aiName()}
                               onChange={({ value }: { value: string }) => aiName.set(value)}
@@ -1599,7 +1382,7 @@ export function SettingsPage() {
                               {() => uiText("模型名称", "Model")}
                             </Text>
                             <Input
-                              class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
+                              class={`w-full h-[30px] px-2.5 ${palette().inputClass}`}
                               placeholder="gpt-4o-mini"
                               value={aiModel()}
                               onChange={({ value }: { value: string }) => aiModel.set(value)}
@@ -1613,7 +1396,7 @@ export function SettingsPage() {
                               Base URL
                             </Text>
                             <Input
-                              class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
+                              class={`w-full h-[30px] px-2.5 ${palette().inputClass}`}
                               placeholder="http://127.0.0.1:11434/v1"
                               value={aiBaseUrl()}
                               onChange={({ value }: { value: string }) => aiBaseUrl.set(value)}
@@ -1624,7 +1407,7 @@ export function SettingsPage() {
                               {() => uiText("API 密钥（本地 Ollama 可留空）", "API Key (optional for localhost)")}
                             </Text>
                             <Input
-                              class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
+                              class={`w-full h-[30px] px-2.5 ${palette().inputClass}`}
                               placeholder="sk-…"
                               value={aiApiKey()}
                               onChange={({ value }: { value: string }) => aiApiKey.set(value)}
@@ -1776,6 +1559,7 @@ export function SettingsPage() {
                 </View>
               );
             }}
+            </View>
           </View>
         </Scroll>
       </View>

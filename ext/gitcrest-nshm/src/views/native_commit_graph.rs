@@ -3,38 +3,21 @@ use std::sync::Arc;
 use gpui_kit::{
     AnyElement, App, Bounds, FocusHandle, InteractiveElement, IntoElement, MouseButton,
     ParentElement, PathBuilder, Pixels, SharedString, Styled,
-    UniformListScrollHandle, Window, canvas, component::ActiveTheme, div, fill, point, px, rgb,
+    UniformListScrollHandle, Window, canvas, div, fill, point, px, rgb,
     rgba, size, uniform_list,
 };
 use nsh_platform_gpui::{ComponentContext, NativeComponent};
 use serde_json::{Value, json};
 
-use crate::sessions::SESSIONS;
+use crate::{
+    sessions::SESSIONS,
+    theme::{NativeThemePalette, current_palette},
+};
 
 pub const NAME: &str = "gitcrest.commitGraph";
 
-const ROW_HEIGHT: f32 = 32.0;
 const LANE_SPACING: f32 = 15.0;
 const LANE_OFFSET_X: f32 = 16.0;
-
-// Exact GitCrest v0.1.13 `--graph-lane-1..6` palette from `src/styles/tokens.css`.
-const DARK_LANE_PALETTE: [u32; 6] = [
-    0x6db6d8, // lane 1 (accent)
-    0xd86db6, // lane 2
-    0xb6d86d, // lane 3
-    0x8f6dd8, // lane 4
-    0xd88f6d, // lane 5
-    0x6dd88f, // lane 6
-];
-
-const LIGHT_LANE_PALETTE: [u32; 6] = [
-    0x147ba5, // lane 1 (accent)
-    0xa5147b, // lane 2
-    0x6f9512, // lane 3
-    0x3e14a5, // lane 4
-    0xa53e14, // lane 5
-    0x139d3b, // lane 6
-];
 
 pub struct NativeCommitGraph {
     context: ComponentContext,
@@ -79,25 +62,22 @@ impl NativeComponent for NativeCommitGraph {
 
     fn render(&mut self, _: &mut Window, cx: &mut App) -> Option<AnyElement> {
         let focus = self.focus.get_or_insert_with(|| cx.focus_handle()).clone();
-        let is_dark = cx.theme().is_dark();
-        let lane_palette = if is_dark {
-            DARK_LANE_PALETTE
-        } else {
-            LIGHT_LANE_PALETTE
-        };
-        let bg = if is_dark { rgb(0x171b21) } else { rgb(0xf1f3f5) };
-        let fg = if is_dark { rgb(0xe6eaf0) } else { rgb(0x1d2732) };
-        let secondary = if is_dark { rgb(0xa4afbd) } else { rgb(0x505c6a) };
-        let muted = if is_dark { rgb(0x8693a2) } else { rgb(0x646f7d) };
-        let row_line = if is_dark { rgba(0x333b46b5) } else { rgba(0xdfe4e9cc) };
-        let hover_bg = if is_dark { rgba(0x232a33b8) } else { rgba(0xeef2f6cc) };
-        let sel_bg = if is_dark { rgba(0x6db6d822) } else { rgba(0x147ba518) };
-        let badge_bg = if is_dark { rgb(0x232a33) } else { rgb(0xffffff) };
-        let badge_border = if is_dark { rgb(0x424c59) } else { rgb(0xcbd3dc) };
-        let accent_strong = if is_dark { rgb(0x81c8e8) } else { rgb(0x086d98) };
-        let head_badge_bg = if is_dark { rgba(0x6db6d82c) } else { rgba(0x147ba51a) };
-        let head_badge_border = if is_dark { rgb(0x6db6d8) } else { rgb(0x147ba5) };
-        let amber = if is_dark { rgb(0xd4b477) } else { rgb(0x8a641f) };
+        let pal = current_palette();
+        let lane_palette = pal.effective_lanes();
+        let row_height = pal.graph_row_height;
+        let bg = rgb(pal.canvas);
+        let fg = rgb(pal.text);
+        let secondary = rgb(pal.text_secondary);
+        let muted = rgb(pal.text_muted);
+        let row_line = NativeThemePalette::with_alpha(pal.line, if pal.is_dark { 0xb5 } else { 0xcc });
+        let hover_bg = NativeThemePalette::with_alpha(pal.surface_raised, if pal.is_dark { 0xb8 } else { 0xcc });
+        let sel_bg = NativeThemePalette::with_alpha(pal.accent, if pal.is_dark { 0x22 } else { 0x18 });
+        let badge_bg = rgb(pal.surface_raised);
+        let badge_border = rgb(pal.line_strong);
+        let accent_strong = rgb(pal.accent_strong);
+        let head_badge_bg = NativeThemePalette::with_alpha(pal.accent, if pal.is_dark { 0x2c } else { 0x1a });
+        let head_badge_border = rgb(pal.accent);
+        let amber = rgb(pal.amber);
 
         let Some(graph) = SESSIONS.get_graph(&self.graph_id) else {
             return Some(
@@ -145,8 +125,8 @@ impl NativeComponent for NativeCommitGraph {
                         move |bounds: Bounds<Pixels>, (), window: &mut Window, _cx: &mut App| {
                             let origin_x: f32 = bounds.origin.x.into();
                             let origin_y: f32 = bounds.origin.y.into();
-                            let mid_y = origin_y + ROW_HEIGHT * 0.5;
-                            let bot_y = origin_y + ROW_HEIGHT;
+                            let mid_y = origin_y + row_height * 0.5;
+                            let bot_y = origin_y + row_height;
 
                             for edge in &visible_edges {
                                 let color_hex = lane_palette[edge.to_lane % lane_palette.len()];
@@ -165,8 +145,8 @@ impl NativeComponent for NativeCommitGraph {
                                     } else {
                                         path.cubic_bezier_to(
                                             point(px(to_x), px(bot_y)),
-                                            point(px(from_x), px(mid_y + ROW_HEIGHT * 0.45)),
-                                            point(px(to_x), px(mid_y + ROW_HEIGHT * 0.15)),
+                                            point(px(from_x), px(mid_y + row_height * 0.45)),
+                                            point(px(to_x), px(mid_y + row_height * 0.15)),
                                         );
                                     }
                                 } else if edge.to == row {
@@ -240,7 +220,7 @@ impl NativeComponent for NativeCommitGraph {
                     let meta_color = if is_selected { secondary } else { muted };
                     let mut row_div = div()
                         .id(("graph-row", row))
-                        .h(px(ROW_HEIGHT))
+                        .h(px(row_height))
                         .w_full()
                         .bg(if is_selected { sel_bg } else { rgba(0x00000000) })
                         .border_b_1()

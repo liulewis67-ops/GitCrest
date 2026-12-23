@@ -27,6 +27,10 @@ pub enum HostCommand {
         task_id: String,
     },
     SetThemeDark(bool),
+    SyncAppearance {
+        dark: bool,
+        payload_json: String,
+    },
     ChooseFolder {
         title: String,
         reply: oneshot::Sender<Option<String>>,

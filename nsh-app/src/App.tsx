@@ -56,6 +56,7 @@ import {
   toggleTaskDrawer,
   type WorkspaceMode,
 } from "./stores";
+import { initAppearance } from "./theme/appearanceStore";
 import { palette } from "./theme/tokens";
 
 function MainWindowApp() {
@@ -535,6 +536,7 @@ function MainWindowApp() {
 }
 
 function RootRouter() {
+  initAppearance();
   const params = (host.params ?? {}) as Record<string, unknown>;
   if (params.role === "diff") {
     const initial: DiffWindowParams = {

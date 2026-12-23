@@ -901,7 +901,25 @@ impl GitCrest {
 
     /// Synchronize native GPUI theme (`ThemeMode::Dark` / `Light`) across all open windows.
     pub fn set_native_theme(dark: bool) -> Result<bool, String> {
+        crate::theme::set_default_for_mode(dark);
         send_host_command(HostCommand::SetThemeDark(dark))?;
+        Ok(true)
+    }
+
+    /// Read persisted `appearance.json` preferences (empty string when unset).
+    pub fn read_appearance_json() -> Result<String, String> {
+        Ok(crate::theme::read_appearance_json())
+    }
+
+    /// Persist `appearance.json` preferences atomically beside `gitcrest.sqlite`.
+    pub fn write_appearance_json(json: String) -> Result<bool, String> {
+        crate::theme::write_appearance_json(&json)
+    }
+
+    /// Apply a full resolved theme palette to all 120Hz GPUI views and broadcast to secondary windows.
+    pub fn sync_native_appearance(payload_json: String) -> Result<bool, String> {
+        let dark = crate::theme::apply_native_palette_json(&payload_json)?;
+        send_host_command(HostCommand::SyncAppearance { dark, payload_json })?;
         Ok(true)
     }
 

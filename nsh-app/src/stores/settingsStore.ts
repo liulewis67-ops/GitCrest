@@ -8,11 +8,15 @@ import {
   type ShortcutAction,
   type ShortcutPreferences,
 } from "../domain/shortcuts";
+import { resolvedBase, setAppearanceMode } from "../theme/appearanceStore";
 
 export type ThemeMode = "dark" | "light";
 export type DiffLayoutMode = "split" | "unified";
 
-export const themeMode = signal<ThemeMode>("dark");
+/** Backward-compatible reactive getter returning the resolved theme base (`"dark"` | `"light"`). */
+export function themeMode(): ThemeMode {
+  return resolvedBase();
+}
 export const diffLayout = signal<DiffLayoutMode>("split");
 export const fullFileDiffMode = signal(false);
 export const ignoreWhitespace = signal(false);
@@ -42,16 +46,11 @@ export async function refreshAiConfigured(): Promise<boolean> {
 }
 
 export function setThemeMode(mode: ThemeMode) {
-  themeMode.set(mode);
-  try {
-    GitCrest.setNativeTheme(mode === "dark");
-  } catch {
-    // Ignore if called before host command channel is ready
-  }
+  setAppearanceMode(mode);
 }
 
 export function cycleThemeMode() {
-  setThemeMode(themeMode() === "dark" ? "light" : "dark");
+  setAppearanceMode(resolvedBase() === "dark" ? "light" : "dark");
 }
 
 export function toggleDiffLayout() {
