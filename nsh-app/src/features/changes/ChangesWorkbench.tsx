@@ -5,7 +5,7 @@
 // popover, Focus toggle, Blame strip, 120Hz NativeDiffView / ImageDiffView, and AST StructureOutline.
 
 import { Scroll, signal, Text, View } from "nsh";
-import { Input } from "nsh/base";
+import { Input, ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { GitCrest, NativeDiffView, type VirtualStatusRow } from "../../api/native";
 import {
   Button,
@@ -19,13 +19,22 @@ import { t, uiText } from "../../domain/i18n";
 import {
   activeRepository,
   collapseUnchanged,
+  COMMIT_COMPOSER_HEIGHT,
+  commitComposerCollapsedHeight,
+  commitComposerExpandedHeight,
+  commitDescriptionOpen,
   diffLayout,
   focusMode,
   fullFileDiffMode,
   ignoreWhitespace,
+  leftRailWidth,
   openDialog,
   pushNotice,
+  setCommitComposerCollapsedHeight,
+  setCommitComposerExpandedHeight,
   setDiffLayout,
+  setLeftRailWidth,
+  SIDEBAR_WIDTH,
   sidebarVisible,
   toggleCollapseUnchanged,
   toggleFocusMode,
@@ -61,6 +70,57 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
   const diffOptionsOpen = signal(false);
   const outlineVisible = signal(false);
   const panelTab = signal<"commit" | "shelves" | "stash">("commit");
+  const commitAiOpen = signal(false);
+  const commitAiHeight = signal<number>(COMMIT_COMPOSER_HEIGHT.aiMin);
+
+  const effectiveCommitComposerHeight = () => {
+    const hasSensitive = props.scope.statusSummary().hasSensitiveSelected;
+    const sensitiveExtra = hasSensitive ? 40 : 0;
+    if (commitAiOpen()) {
+      return Math.max(commitAiHeight(), COMMIT_COMPOSER_HEIGHT.aiMin + sensitiveExtra);
+    }
+    if (commitDescriptionOpen()) {
+      return Math.max(
+        commitComposerExpandedHeight(),
+        COMMIT_COMPOSER_HEIGHT.autoExpandThreshold + sensitiveExtra,
+      );
+    }
+    return commitComposerCollapsedHeight() + sensitiveExtra;
+  };
+
+  const commitComposerMinHeight = () => {
+    const hasSensitive = props.scope.statusSummary().hasSensitiveSelected;
+    const sensitiveExtra = hasSensitive ? 40 : 0;
+    if (commitAiOpen()) return 260 + sensitiveExtra;
+    return COMMIT_COMPOSER_HEIGHT.min + sensitiveExtra;
+  };
+
+  function handleCommitComposerResize(size: number) {
+    const hasSensitive = props.scope.statusSummary().hasSensitiveSelected;
+    const sensitiveExtra = hasSensitive ? 40 : 0;
+    const normalized = Math.round(size - sensitiveExtra);
+    if (commitAiOpen()) {
+      commitAiHeight.set(
+        Math.min(COMMIT_COMPOSER_HEIGHT.max, Math.max(260, Math.round(size))),
+      );
+      return;
+    }
+    if (commitDescriptionOpen()) {
+      if (normalized < COMMIT_COMPOSER_HEIGHT.autoCollapseThreshold) {
+        commitDescriptionOpen.set(false);
+        setCommitComposerCollapsedHeight(COMMIT_COMPOSER_HEIGHT.collapsed);
+      } else {
+        setCommitComposerExpandedHeight(normalized);
+      }
+      return;
+    }
+    if (normalized >= COMMIT_COMPOSER_HEIGHT.autoExpandThreshold) {
+      commitDescriptionOpen.set(true);
+      setCommitComposerExpandedHeight(normalized);
+    } else {
+      setCommitComposerCollapsedHeight(normalized);
+    }
+  }
 
   function fileMenuItems(row: VirtualStatusRow): MenuActionItem[] {
     const repo = activeRepository();
@@ -149,58 +209,74 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
   }
 
   return (
-    <View class="flex-1 flex-row min-h-0 min-w-0">
-      {/* Left Commit Panel (`w-[300px]`, v0.1.13 `.commitPanel`) */}
-      {() =>
-        sidebarVisible() ? (
+    <View class="flex-1 min-h-0 min-w-0">
+      <ResizablePanelGroup
+        axis="horizontal"
+        handleClass={palette().resizeHandleClass}
+        handleThumbClass={palette().resizeThumbClass}
+      >
+        {/* Left Commit Panel (resizable horizontally, v0.1.13 `.commitPanel`) */}
+        <ResizablePanel
+          size={leftRailWidth()}
+          minSize={SIDEBAR_WIDTH.min}
+          maxSize={SIDEBAR_WIDTH.max}
+          fixed={true}
+          visible={sidebarVisible()}
+          onResize={({ size }: { size: number }) => setLeftRailWidth(size)}
+          class={`${palette().surface} flex-col min-h-0`}
+        >
+          {/* Top Tool-Window Tabs: Commit | Shelves | Stash (v0.1.13 `.commitPanelTabs`) */}
           <View
-            class={`w-[300px] border-r ${palette().border} ${palette().surface} flex-col min-h-0`}
+            class={`shrink-0 h-[38px] flex-row items-stretch gap-1 px-2 border-b ${palette().border}`}
           >
-            {/* Top Tool-Window Tabs: Commit | Shelves | Stash (v0.1.13 `.commitPanelTabs`) */}
-            <View
-              class={`h-[38px] flex-row items-stretch gap-1 px-2 border-b ${palette().border}`}
-            >
-              {(
-                [
-                  { id: "commit", label: () => t("cp.commitTab") },
-                  { id: "shelves", label: () => t("nav.shelves") },
-                  { id: "stash", label: () => uiText("储藏", "Stash") },
-                ] as const
-              ).map((tab) => (
-                <View
-                  onPress={() => panelTab.set(tab.id)}
-                  class={`relative flex-row items-center px-2.5 cursor-pointer rounded-t-[4px] ${
-                    panelTab() === tab.id ? "" : palette().hoverSoft
+            {(
+              [
+                { id: "commit", label: () => t("cp.commitTab") },
+                { id: "shelves", label: () => t("nav.shelves") },
+                { id: "stash", label: () => uiText("储藏", "Stash") },
+              ] as const
+            ).map((tab) => (
+              <View
+                onPress={() => panelTab.set(tab.id)}
+                class={`relative flex-row items-center px-2.5 cursor-pointer rounded-t-[4px] ${
+                  panelTab() === tab.id ? "" : palette().hoverSoft
+                }`}
+              >
+                <Text
+                  class={`text-[12px] font-semibold ${
+                    panelTab() === tab.id ? palette().text : palette().textMuted
                   }`}
                 >
-                  <Text
-                    class={`text-[12px] font-semibold ${
-                      panelTab() === tab.id ? palette().text : palette().textMuted
-                    }`}
-                  >
-                    {() => tab.label()}
-                  </Text>
-                  {panelTab() === tab.id ? (
-                    <View
-                      class={`absolute left-2 right-2 bottom-0 h-[2px] rounded-t-[2px] ${palette().accentBg}`}
-                    />
-                  ) : null}
-                </View>
-              ))}
-            </View>
+                  {() => tab.label()}
+                </Text>
+                {panelTab() === tab.id ? (
+                  <View
+                    class={`absolute left-2 right-2 bottom-0 h-[2px] rounded-t-[2px] ${palette().accentBg}`}
+                  />
+                ) : null}
+              </View>
+            ))}
+          </View>
 
-            {/* Tab Panel Body */}
-            {() => {
-              const tab = panelTab();
-              if (tab === "shelves") {
-                return <ShelfCenter scope={props.scope} />;
-              }
-              if (tab === "stash") {
-                return <StashList scope={props.scope} />;
-              }
+          {/* Tab Panel Body */}
+          {() => {
+            const tab = panelTab();
+            if (tab === "shelves") {
+              return <ShelfCenter scope={props.scope} />;
+            }
+            if (tab === "stash") {
+              return <StashList scope={props.scope} />;
+            }
 
-              return (
-                <View class="flex-1 flex-col min-h-0">
+            return (
+              <View class="flex-1 min-h-0 min-w-0">
+                <ResizablePanelGroup
+                  axis="vertical"
+                  handleClass={palette().resizeHandleClass}
+                  handleThumbClass={palette().resizeThumbClass}
+                >
+                  {/* Top: Toolbar + Filter + Borderless Change Tree + Optional Pager */}
+                  <ResizablePanel minSize={120} class="flex-col min-w-0">
                   {/* Compact Commit Panel Icon Toolbar (v0.1.13 `.commitPanelToolbar`) */}
                   <View
                     class={`relative z-20 flex-row items-center justify-between px-2 py-1 border-b ${palette().border} ${palette().surfaceSoft} gap-1`}
@@ -606,17 +682,38 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                     );
                   }}
 
-                  {/* Commit Composer anchored inside left panel */}
-                  <CommitWorkbench scope={props.scope} />
-                </View>
-              );
-            }}
-          </View>
-        ) : null
-      }
+                  {/* Commit Composer anchored inside left panel (resizable vertically) */}
+                  </ResizablePanel>
 
-      {/* Main Diff Panel (`flex-1`, v0.1.13 `.diffPanel`) */}
-      <View class={`flex-1 flex-col min-w-0 min-h-0 ${palette().canvas}`}>
+                  <ResizablePanel
+                    size={effectiveCommitComposerHeight()}
+                    minSize={commitComposerMinHeight()}
+                    maxSize={COMMIT_COMPOSER_HEIGHT.max}
+                    fixed={true}
+                    onResize={({ size }: { size: number }) => handleCommitComposerResize(size)}
+                    class={`flex-col min-w-0 ${palette().surface}`}
+                  >
+                    <CommitWorkbench
+                      scope={props.scope}
+                      showDescription={() => commitDescriptionOpen()}
+                      onShowDescriptionChange={(open) => {
+                        commitDescriptionOpen.set(open);
+                        if (open && commitComposerExpandedHeight() < COMMIT_COMPOSER_HEIGHT.expanded) {
+                          setCommitComposerExpandedHeight(COMMIT_COMPOSER_HEIGHT.expanded);
+                        }
+                      }}
+                      aiOpen={() => commitAiOpen()}
+                      onAiOpenChange={(open) => commitAiOpen.set(open)}
+                    />
+                  </ResizablePanel>
+                </ResizablePanelGroup>
+              </View>
+            );
+          }}
+        </ResizablePanel>
+
+        {/* Main Diff Panel (`flex-1`, v0.1.13 `.diffPanel`) */}
+        <ResizablePanel minSize={320} class={`flex-col min-h-0 ${palette().canvas}`}>
         {() => {
           const selPath = props.scope.selectedFilePath();
           if (!selPath) {
@@ -989,7 +1086,8 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
             </View>
           );
         }}
-      </View>
+        </ResizablePanel>
+      </ResizablePanelGroup>
     </View>
   );
 }

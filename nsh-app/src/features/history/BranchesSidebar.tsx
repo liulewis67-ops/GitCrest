@@ -152,7 +152,7 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
 
   return (
     <View
-      class={`w-[272px] border-r ${palette().border} ${palette().surface} flex-col min-h-0`}
+      class={`flex-1 min-h-0 min-w-0 ${palette().surface} flex-col`}
     >
       {/* 36px Side Panel Header (v0.1.13 `.sidePanelHeader`) */}
       <View class="h-[36px] flex-row items-center justify-between pl-3 pr-2 gap-1.5">

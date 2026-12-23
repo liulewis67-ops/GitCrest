@@ -3,7 +3,7 @@
 // inline selected commit file diff + CommitInspector).
 
 import { signal, Text, View } from "nsh";
-import { Input } from "nsh/base";
+import { Input, ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { GitCrest, NativeCommitGraph, NativeDiffView } from "../../api/native";
 import {
   Badge,
@@ -22,10 +22,19 @@ import { t, uiText } from "../../domain/i18n";
 import {
   activeRepository,
   diffLayout,
+  HISTORY_DIFF_HEIGHT,
+  historyDiffHeight,
+  INSPECTOR_WIDTH,
   inspectorVisible,
+  inspectorWidth,
+  leftRailWidth,
   openDialog,
   pushNotice,
   setDiffLayout,
+  setHistoryDiffHeight,
+  setInspectorWidth,
+  setLeftRailWidth,
+  SIDEBAR_WIDTH,
   sidebarVisible,
   type RepoWorkspaceScope,
 } from "../../stores";
@@ -240,12 +249,27 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
   }
 
   return (
-    <View class="flex-1 flex-row min-h-0 min-w-0">
-      {/* Left Rail: Branches, Tags, Worktrees, Submodules */}
-      {() => (sidebarVisible() ? <BranchesSidebar scope={props.scope} /> : null)}
+    <View class="flex-1 min-h-0 min-w-0">
+      <ResizablePanelGroup
+        axis="horizontal"
+        handleClass={palette().resizeHandleClass}
+        handleThumbClass={palette().resizeThumbClass}
+      >
+        {/* Left Rail: Branches, Tags, Worktrees, Submodules */}
+        <ResizablePanel
+          size={leftRailWidth()}
+          minSize={SIDEBAR_WIDTH.min}
+          maxSize={SIDEBAR_WIDTH.max}
+          fixed={true}
+          visible={sidebarVisible()}
+          onResize={({ size }: { size: number }) => setLeftRailWidth(size)}
+          class={`flex-col min-h-0 ${palette().surface}`}
+        >
+          <BranchesSidebar scope={props.scope} />
+        </ResizablePanel>
 
-      {/* Center Column: Compact Search/Filter Bar + 120Hz Commit Graph + Selected Commit Diff */}
-      <View class={`flex-1 flex-col min-w-0 min-h-0 ${palette().canvas}`}>
+        {/* Center Column: Compact Search/Filter Bar + 120Hz Commit Graph + Selected Commit Diff */}
+        <ResizablePanel minSize={320} class={`flex-col min-h-0 ${palette().canvas}`}>
         {/* Compact Single-Row Search Bar + Advanced Filter Popover (DESIGN.md) */}
         <View
           class={`flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surface} gap-2`}
@@ -477,120 +501,147 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
           );
         }}
 
-        {/* Top: 120Hz Native Commit Graph */}
-        <View class="flex-1 min-h-0 flex-col">
-          <NativeCommitGraph
-            class="flex-1 min-h-0"
-            graphId={props.scope.graphId()}
-            selectedOid={props.scope.selectedCommitOid()}
-            onSelectCommit={(e: { oid: string; subject: string }) => {
-              contextTarget.set(null);
-              void props.scope.inspectCommit(e.oid);
-            }}
-            onContextCommit={(e: { oid: string; subject: string }) => {
-              void props.scope.inspectCommit(e.oid);
-              contextTarget.set({ oid: e.oid, subject: e.subject });
-            }}
-          />
-        </View>
+        {/* Top: 120Hz Native Commit Graph + Resizable Bottom Selected Commit File Diff */}
+        <View class="flex-1 min-h-0 min-w-0">
+          <ResizablePanelGroup
+            axis="vertical"
+            handleClass={palette().resizeHandleClass}
+            handleThumbClass={palette().resizeThumbClass}
+          >
+            <ResizablePanel minSize={140} class="flex-col min-w-0">
+              <NativeCommitGraph
+                class="flex-1 min-h-0"
+                graphId={props.scope.graphId()}
+                selectedOid={props.scope.selectedCommitOid()}
+                onSelectCommit={(e: { oid: string; subject: string }) => {
+                  contextTarget.set(null);
+                  void props.scope.inspectCommit(e.oid);
+                }}
+                onContextCommit={(e: { oid: string; subject: string }) => {
+                  void props.scope.inspectCommit(e.oid);
+                  contextTarget.set({ oid: e.oid, subject: e.subject });
+                }}
+              />
+            </ResizablePanel>
 
-        {/* Bottom Split: Selected Commit File Diff */}
-        {() => {
-          const filePath = props.scope.selectedCommitFilePath();
-          const oid = props.scope.selectedCommitOid();
-          if (!filePath || !oid) return null;
-          return (
-            <View
-              class={`h-[300px] border-t ${palette().borderStrong} flex-col min-h-0 ${palette().canvas}`}
+            {/* Bottom Split: Selected Commit File Diff */}
+            <ResizablePanel
+              size={historyDiffHeight()}
+              minSize={HISTORY_DIFF_HEIGHT.min}
+              maxSize={HISTORY_DIFF_HEIGHT.max}
+              fixed={true}
+              visible={Boolean(props.scope.selectedCommitFilePath() && props.scope.selectedCommitOid())}
+              onResize={({ size }: { size: number }) => setHistoryDiffHeight(size)}
+              class={`flex-col min-w-0 ${palette().canvas}`}
             >
-              <View
-                class={`h-[36px] flex-row items-center justify-between px-3 border-b ${palette().border} ${palette().surface}`}
-              >
-                <View class="flex-row items-center gap-2 flex-1 min-w-0">
-                  <Badge label={oid.slice(0, 7)} tone="accent" />
-                  <Text class={`text-[13px] font-mono truncate ${palette().text}`}>{filePath}</Text>
-                </View>
-                <View class="flex-row items-center gap-1.5">
-                  <View
-                    class={`flex-row items-stretch rounded-[5px] border overflow-hidden ${palette().border}`}
-                  >
+              {() => {
+                const filePath = props.scope.selectedCommitFilePath();
+                const oid = props.scope.selectedCommitOid();
+                if (!filePath || !oid) return null;
+                return (
+                  <View class={`flex-1 flex-col min-h-0 ${palette().canvas}`}>
                     <View
-                      onPress={() => setDiffLayout("split")}
-                      class={`px-2 py-0.5 cursor-pointer ${
-                        diffLayout() === "split" ? palette().accentSoftBg : palette().hoverSoft
-                      }`}
+                      class={`h-[36px] flex-row items-center justify-between px-3 border-b ${palette().border} ${palette().surface}`}
                     >
-                      <Text
-                        class={`text-[12px] ${
-                          diffLayout() === "split"
-                            ? `font-medium ${palette().accentStrongText}`
-                            : palette().textMuted
-                        }`}
-                      >
-                        {() => t("dw.split")}
-                      </Text>
+                      <View class="flex-row items-center gap-2 flex-1 min-w-0">
+                        <Badge label={oid.slice(0, 7)} tone="accent" />
+                        <Text class={`text-[13px] font-mono truncate ${palette().text}`}>{filePath}</Text>
+                      </View>
+                      <View class="flex-row items-center gap-1.5">
+                        <View
+                          class={`flex-row items-stretch rounded-[5px] border overflow-hidden ${palette().border}`}
+                        >
+                          <View
+                            onPress={() => setDiffLayout("split")}
+                            class={`px-2 py-0.5 cursor-pointer ${
+                              diffLayout() === "split" ? palette().accentSoftBg : palette().hoverSoft
+                            }`}
+                          >
+                            <Text
+                              class={`text-[12px] ${
+                                diffLayout() === "split"
+                                  ? `font-medium ${palette().accentStrongText}`
+                                  : palette().textMuted
+                              }`}
+                            >
+                              {() => t("dw.split")}
+                            </Text>
+                          </View>
+                          <View
+                            onPress={() => setDiffLayout("unified")}
+                            class={`px-2 py-0.5 border-l cursor-pointer ${palette().border} ${
+                              diffLayout() === "unified" ? palette().accentSoftBg : palette().hoverSoft
+                            }`}
+                          >
+                            <Text
+                              class={`text-[12px] ${
+                                diffLayout() === "unified"
+                                  ? `font-medium ${palette().accentStrongText}`
+                                  : palette().textMuted
+                              }`}
+                            >
+                              {() => t("dw.unified")}
+                            </Text>
+                          </View>
+                        </View>
+
+                        <IconButton
+                          svgIcon="external"
+                          iconSize={14}
+                          size="xs"
+                          tooltip={() => t("ctx.openDiffWindow")}
+                          onPress={() => {
+                            GitCrest.openDiffWindow(props.scope.repoId, filePath, "commit", oid, "", "");
+                          }}
+                        />
+                        <IconButton
+                          svgIcon="close"
+                          iconSize={13}
+                          size="xs"
+                          tooltip={() => t("common.close")}
+                          onPress={() => {
+                            props.scope.selectedCommitFilePath.set("");
+                            props.scope.commitDiffSessionId.set("");
+                            props.scope.commitImageDiff.set(null);
+                          }}
+                        />
+                      </View>
                     </View>
-                    <View
-                      onPress={() => setDiffLayout("unified")}
-                      class={`px-2 py-0.5 border-l cursor-pointer ${palette().border} ${
-                        diffLayout() === "unified" ? palette().accentSoftBg : palette().hoverSoft
-                      }`}
-                    >
-                      <Text
-                        class={`text-[12px] ${
-                          diffLayout() === "unified"
-                            ? `font-medium ${palette().accentStrongText}`
-                            : palette().textMuted
-                        }`}
-                      >
-                        {() => t("dw.unified")}
-                      </Text>
+                    <View class="flex-1 min-h-0 flex-col">
+                      {() =>
+                        props.scope.commitImageDiff() ? (
+                          <ImageDiffView diff={() => props.scope.commitImageDiff()} />
+                        ) : (
+                          <NativeDiffView
+                            class="flex-1 min-h-0"
+                            sessionId={props.scope.commitDiffSessionId()}
+                            layout={diffLayout()}
+                            interactiveStaging={false}
+                          />
+                        )
+                      }
                     </View>
                   </View>
+                );
+              }}
+            </ResizablePanel>
+          </ResizablePanelGroup>
+        </View>
+        </ResizablePanel>
 
-                  <IconButton
-                    svgIcon="external"
-                    iconSize={14}
-                    size="xs"
-                    tooltip={() => t("ctx.openDiffWindow")}
-                    onPress={() => {
-                      GitCrest.openDiffWindow(props.scope.repoId, filePath, "commit", oid, "", "");
-                    }}
-                  />
-                  <IconButton
-                    svgIcon="close"
-                    iconSize={13}
-                    size="xs"
-                    tooltip={() => t("common.close")}
-                    onPress={() => {
-                      props.scope.selectedCommitFilePath.set("");
-                      props.scope.commitDiffSessionId.set("");
-                      props.scope.commitImageDiff.set(null);
-                    }}
-                  />
-                </View>
-              </View>
-              <View class="flex-1 min-h-0 flex-col">
-                {() =>
-                  props.scope.commitImageDiff() ? (
-                    <ImageDiffView diff={() => props.scope.commitImageDiff()} />
-                  ) : (
-                    <NativeDiffView
-                      class="flex-1 min-h-0"
-                      sessionId={props.scope.commitDiffSessionId()}
-                      layout={diffLayout()}
-                      interactiveStaging={false}
-                    />
-                  )
-                }
-              </View>
-            </View>
-          );
-        }}
-      </View>
-
-      {/* Right Rail: Commit Inspector */}
-      {() => (inspectorVisible() ? <CommitInspector scope={props.scope} /> : null)}
+        {/* Right Rail: Commit Inspector */}
+        <ResizablePanel
+          size={inspectorWidth()}
+          minSize={INSPECTOR_WIDTH.min}
+          maxSize={INSPECTOR_WIDTH.max}
+          fixed={true}
+          visible={inspectorVisible()}
+          onResize={({ size }: { size: number }) => setInspectorWidth(size)}
+          class={`flex-col min-h-0 ${palette().surface}`}
+        >
+          <CommitInspector scope={props.scope} />
+        </ResizablePanel>
+      </ResizablePanelGroup>
     </View>
   );
 }

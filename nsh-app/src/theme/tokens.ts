@@ -83,6 +83,8 @@ export interface ThemePalette {
   radiusMd: string;
   radiusLg: string;
   inputClass: string;
+  resizeHandleClass: string;
+  resizeThumbClass: string;
 }
 
 let cachedKey = "";
@@ -212,6 +214,8 @@ function buildThemePalette(): ThemePalette {
     radiusMd: `rounded-[${rMd}px]`,
     radiusLg: `rounded-[${rLg}px]`,
     inputClass: `rounded-[${controlRadius}px] border border-[${p.lineStrong}] bg-[${dark ? p.canvas : p.surfaceRaised}] text-[${typography.uiFontSize}px] text-[${p.text}] placeholder:text-[${p.textMuted}] focus:border-[${focusBorder}] focus:bg-[${p.surfaceRaised}]`,
+    resizeHandleClass: `bg-[${p.line}] group-hover:bg-[${p.accent}] group-active:bg-[${p.accentStrong}]`,
+    resizeThumbClass: `h-6 w-[3px] rounded-full bg-[${p.accent}] opacity-0 group-hover:opacity-80 group-active:opacity-100`,
   };
 
   cachedKey = key;

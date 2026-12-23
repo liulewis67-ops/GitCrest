@@ -29,7 +29,7 @@ export interface CommitInspectorProps {
 export function CommitInspector(props: CommitInspectorProps) {
   return (
     <View
-      class={`w-[300px] border-l ${palette().border} ${palette().surface} flex-col min-h-0`}
+      class={`flex-1 min-h-0 min-w-0 ${palette().surface} flex-col`}
     >
       {/* 36px Inspector Header */}
       <View

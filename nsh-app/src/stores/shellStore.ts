@@ -17,9 +17,69 @@ export const openPopoverCount = signal(0);
 export const sidebarVisible = signal(true);
 export const inspectorVisible = signal(true);
 export const focusMode = signal(false);
+export const SIDEBAR_WIDTH = { fallback: 300, min: 220, max: 640 } as const;
+export const INSPECTOR_WIDTH = { fallback: 320, min: 240, max: 520 } as const;
+export const COMMIT_COMPOSER_HEIGHT = {
+  collapsed: 132,
+  expanded: 220,
+  aiMin: 360,
+  min: 124,
+  max: 520,
+  autoExpandThreshold: 172,
+  autoCollapseThreshold: 154,
+} as const;
+export const HISTORY_DIFF_HEIGHT = { fallback: 300, min: 160, max: 640 } as const;
+
+function clampSize(value: number, min: number, max: number, fallback: number): number {
+  if (!Number.isFinite(value)) return fallback;
+  return Math.round(Math.min(max, Math.max(min, value)));
+}
+
 export const zoomFactor = signal(1.0);
-export const leftRailWidth = signal(280);
-export const inspectorWidth = signal(340);
+export const leftRailWidth = signal<number>(SIDEBAR_WIDTH.fallback);
+export const inspectorWidth = signal<number>(INSPECTOR_WIDTH.fallback);
+export const commitDescriptionOpen = signal<boolean>(false);
+export const commitComposerCollapsedHeight = signal<number>(COMMIT_COMPOSER_HEIGHT.collapsed);
+export const commitComposerExpandedHeight = signal<number>(COMMIT_COMPOSER_HEIGHT.expanded);
+export const historyDiffHeight = signal<number>(HISTORY_DIFF_HEIGHT.fallback);
+
+export function setLeftRailWidth(next: number) {
+  leftRailWidth.set(clampSize(next, SIDEBAR_WIDTH.min, SIDEBAR_WIDTH.max, SIDEBAR_WIDTH.fallback));
+}
+
+export function setInspectorWidth(next: number) {
+  inspectorWidth.set(
+    clampSize(next, INSPECTOR_WIDTH.min, INSPECTOR_WIDTH.max, INSPECTOR_WIDTH.fallback),
+  );
+}
+
+export function setCommitComposerCollapsedHeight(next: number) {
+  commitComposerCollapsedHeight.set(
+    clampSize(
+      next,
+      COMMIT_COMPOSER_HEIGHT.min,
+      COMMIT_COMPOSER_HEIGHT.max,
+      COMMIT_COMPOSER_HEIGHT.collapsed,
+    ),
+  );
+}
+
+export function setCommitComposerExpandedHeight(next: number) {
+  commitComposerExpandedHeight.set(
+    clampSize(
+      next,
+      COMMIT_COMPOSER_HEIGHT.min,
+      COMMIT_COMPOSER_HEIGHT.max,
+      COMMIT_COMPOSER_HEIGHT.expanded,
+    ),
+  );
+}
+
+export function setHistoryDiffHeight(next: number) {
+  historyDiffHeight.set(
+    clampSize(next, HISTORY_DIFF_HEIGHT.min, HISTORY_DIFF_HEIGHT.max, HISTORY_DIFF_HEIGHT.fallback),
+  );
+}
 
 export function setActivePage(page: ShellPage) {
   quickSettingsOpen.set(false);
