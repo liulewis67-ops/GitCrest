@@ -1,7 +1,8 @@
 // 1. Shell Store — global chrome, active page, panels, zoom, command palette, and native host metrics.
 
-import { signal } from "nsh";
+import { signal, untracked } from "nsh";
 import { GitCrest, type DesktopState } from "../api/native";
+import type { MenuActionItem } from "../components/Overlays";
 
 export type ShellPage = "welcome" | "workspace" | "settings";
 
@@ -81,9 +82,118 @@ export function setHistoryDiffHeight(next: number) {
   );
 }
 
+export interface FloatingCommitMenuState {
+  repoId: string;
+  oid: string;
+  subject: string;
+  x: number;
+  y: number;
+  windowWidth: number;
+  windowHeight: number;
+  parentOids?: readonly string[];
+  childOids?: readonly string[];
+  firstParentParentOids?: readonly string[];
+}
+
+export interface PointerPositionEvent {
+  pagePosition?: { x: number; y: number };
+}
+
+export interface FloatingContextMenuState {
+  x: number;
+  y: number;
+  width?: number;
+  items: readonly MenuActionItem[];
+}
+
+export interface ToolbarPickerState {
+  kind: "branch" | "worktree";
+  repoId: string;
+}
+
+export const windowBounds = signal<{ width: number; height: number }>({ width: 1240, height: 760 });
+export const floatingCommitMenu = signal<FloatingCommitMenuState | null>(null);
+export const floatingContextMenu = signal<FloatingContextMenuState | null>(null);
+export const toolbarPicker = signal<ToolbarPickerState | null>(null);
+
+export function eventMenuPoint(
+  event?: PointerPositionEvent,
+  fallbackX = 240,
+  fallbackY = 180,
+): { x: number; y: number } {
+  const pos = event?.pagePosition;
+  if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.y) && (pos.x > 0 || pos.y > 0)) {
+    return { x: pos.x, y: pos.y };
+  }
+  return { x: fallbackX, y: fallbackY };
+}
+
+export function openFloatingCommitMenu(state: FloatingCommitMenuState) {
+  floatingContextMenu.set(null);
+  toolbarPicker.set(null);
+  floatingCommitMenu.set(state);
+}
+
+export function closeFloatingCommitMenu() {
+  floatingCommitMenu.set(null);
+}
+
+export function openFloatingContextMenu(state: FloatingContextMenuState) {
+  floatingCommitMenu.set(null);
+  floatingContextMenu.set(state);
+}
+
+export function closeFloatingContextMenu() {
+  floatingContextMenu.set(null);
+}
+
+export function openBranchPicker(repoId: string) {
+  quickSettingsOpen.set(false);
+  newRepoMenuOpen.set(false);
+  floatingCommitMenu.set(null);
+  floatingContextMenu.set(null);
+  toolbarPicker.set({ kind: "branch", repoId });
+}
+
+export function openWorktreePicker(repoId: string) {
+  quickSettingsOpen.set(false);
+  newRepoMenuOpen.set(false);
+  floatingCommitMenu.set(null);
+  floatingContextMenu.set(null);
+  toolbarPicker.set({ kind: "worktree", repoId });
+}
+
+export function toggleBranchPicker(repoId: string) {
+  const cur = toolbarPicker();
+  if (cur?.kind === "branch" && cur.repoId === repoId) {
+    floatingContextMenu.set(null);
+    toolbarPicker.set(null);
+  } else {
+    openBranchPicker(repoId);
+  }
+}
+
+export function toggleWorktreePicker(repoId: string) {
+  const cur = toolbarPicker();
+  if (cur?.kind === "worktree" && cur.repoId === repoId) {
+    floatingContextMenu.set(null);
+    toolbarPicker.set(null);
+  } else {
+    openWorktreePicker(repoId);
+  }
+}
+
+export function closeToolbarPicker() {
+  floatingContextMenu.set(null);
+  toolbarPicker.set(null);
+}
+
 export function setActivePage(page: ShellPage) {
   quickSettingsOpen.set(false);
   newRepoMenuOpen.set(false);
+  floatingCommitMenu.set(null);
+  floatingContextMenu.set(null);
+  toolbarPicker.set(null);
   activePage.set(page);
 }
 
@@ -93,15 +203,18 @@ export function closeTitlebarMenus() {
 }
 
 export function dismissPopovers() {
+  floatingCommitMenu.set(null);
+  floatingContextMenu.set(null);
+  toolbarPicker.set(null);
   popoverCloseTick.set(popoverCloseTick() + 1);
 }
 
 export function registerOpenPopover() {
-  openPopoverCount.set(openPopoverCount() + 1);
+  untracked(() => openPopoverCount.set(openPopoverCount() + 1));
 }
 
 export function unregisterOpenPopover() {
-  openPopoverCount.set(Math.max(0, openPopoverCount() - 1));
+  untracked(() => openPopoverCount.set(Math.max(0, openPopoverCount() - 1)));
 }
 
 export function toggleQuickSettings(force?: boolean) {

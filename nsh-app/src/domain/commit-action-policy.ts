@@ -2,6 +2,7 @@
 
 export { isFullGitObjectId } from "../../../src/features/history/model/git-object-id";
 export {
+  buildCommitActionContext,
   buildHeadIdentity,
   type CommitActionAvailability,
   type CommitActionContext,

@@ -151,6 +151,10 @@ export function Button(props: ButtonProps) {
   );
 }
 
+export interface PointerPressEvent {
+  pagePosition?: { x: number; y: number };
+}
+
 export interface IconButtonProps {
   icon?: string | (() => string);
   svgIcon?: IconName | (() => IconName);
@@ -161,7 +165,7 @@ export interface IconButtonProps {
   tooltip?: string | (() => string);
   active?: boolean | (() => boolean);
   disabled?: boolean | (() => boolean);
-  onPress: () => void;
+  onPress: (event?: PointerPressEvent) => void;
 }
 
 export function IconButton(props: IconButtonProps) {
@@ -172,8 +176,8 @@ export function IconButton(props: IconButtonProps) {
   return (
     <View
       tooltip={makeTooltip(props.tooltip ?? props.title)}
-      onPress={() => {
-        if (!readBool(props.disabled)) props.onPress();
+      onPress={(event?: PointerPressEvent) => {
+        if (!readBool(props.disabled)) props.onPress(event);
       }}
       class={(() => {
         const p = palette();

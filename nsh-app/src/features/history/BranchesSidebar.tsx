@@ -5,20 +5,23 @@
 
 import { computed, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import { GitCrest, type BranchDto } from "../../api/native";
+import { GitCrest, type BranchDto, type WorktreeDto } from "../../api/native";
 import {
   Badge,
   Button,
-  ContextMenu,
   Icon,
   IconButton,
   type MenuActionItem,
 } from "../../components";
 import { t, uiText } from "../../domain/i18n";
 import {
+  eventMenuPoint,
+  openBranchPicker,
   openDialog,
+  openFloatingContextMenu,
   openRepository,
   pushNotice,
+  type PointerPositionEvent,
   type RepoWorkspaceScope,
 } from "../../stores";
 import { palette } from "../../theme/tokens";
@@ -34,7 +37,6 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
   const worktreesOpen = signal(true);
   const tagsOpen = signal(false);
   const submodulesOpen = signal(false);
-  const menuBranch = signal<BranchDto | null>(null);
 
   const filteredBranches = computed(() => {
     const q = filter().trim().toLowerCase();
@@ -143,11 +145,100 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
         label: uiText("删除本地分支", "Delete local branch"),
         icon: "close",
         danger: true,
-        disabled: isRemote || branch.isCurrent,
+        disabled: isRemote || branch.isCurrent || Boolean(branch.worktreePath),
+        hint: branch.worktreePath ? t("br.removeWorktreeFirst") : undefined,
         separatorBefore: true,
         onSelect: () => void props.scope.deleteBranch(branch.name, false),
       },
     ];
+  }
+
+  function worktreeMenuItems(wt: WorktreeDto): MenuActionItem[] {
+    const removeBlocked = wt.isMain
+      ? t("rw.isMain")
+      : wt.isCurrent
+        ? t("rw.isCurrent")
+        : wt.locked
+          ? t("rw.isLocked")
+          : wt.prunable
+            ? t("wt.missing")
+            : undefined;
+    return [
+      {
+        id: "open",
+        label: t("wt.menuOpen"),
+        icon: "folder",
+        disabled: wt.isCurrent || wt.prunable,
+        onSelect: () => void openRepository(wt.path),
+      },
+      {
+        id: "new-from",
+        label: t("wt.menuNewFrom"),
+        icon: "folderPlus",
+        disabled: !wt.head,
+        onSelect: () =>
+          openDialog({
+            kind: "addWorktree",
+            repoId: props.scope.repoId,
+            branch: wt.branch || wt.head.slice(0, 7),
+            fromRemote: false,
+          }),
+      },
+      {
+        id: "reveal",
+        label: t("ctx.revealExplorer"),
+        icon: "external",
+        separatorBefore: true,
+        disabled: wt.prunable,
+        onSelect: () => GitCrest.revealInFolder(wt.path),
+      },
+      {
+        id: "copy-path",
+        label: t("ctx.copyPath"),
+        icon: "copy",
+        onSelect: () => {
+          GitCrest.copyToClipboard(wt.path);
+          pushNotice("info", uiText("已复制路径", "Copied path"), wt.path);
+        },
+      },
+      {
+        id: "remove",
+        label: t("wt.menuRemove"),
+        icon: "close",
+        danger: true,
+        separatorBefore: true,
+        disabled: Boolean(removeBlocked),
+        hint: removeBlocked,
+        onSelect: () =>
+          openDialog({
+            kind: "removeWorktree",
+            repoId: props.scope.repoId,
+            path: wt.path,
+            branch: wt.branch,
+            isDirty: wt.isDirty,
+          }),
+      },
+    ];
+  }
+
+  function openBranchContextMenu(branch: BranchDto, event?: PointerPositionEvent) {
+    const pt = eventMenuPoint(event, 220, 220);
+    openFloatingContextMenu({
+      x: pt.x,
+      y: pt.y,
+      width: 236,
+      items: branchMenuItems(branch),
+    });
+  }
+
+  function openWorktreeContextMenu(wt: WorktreeDto, event?: PointerPositionEvent) {
+    const pt = eventMenuPoint(event, 220, 420);
+    openFloatingContextMenu({
+      x: pt.x,
+      y: pt.y,
+      width: 236,
+      items: worktreeMenuItems(wt),
+    });
   }
 
   return (
@@ -167,7 +258,7 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
             label={() => t("bs.switcher")}
             size="xs"
             variant="secondary"
-            onPress={() => openDialog({ kind: "branchSwitcher", repoId: props.scope.repoId })}
+            onPress={() => openBranchPicker(props.scope.repoId)}
           />
           <IconButton
             svgIcon="plus"
@@ -175,18 +266,6 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
             size="xs"
             tooltip={() => uiText("新建分支", "Create branch")}
             onPress={() => openDialog({ kind: "createBranch", repoId: props.scope.repoId })}
-          />
-          <IconButton
-            svgIcon="refresh"
-            iconSize={13}
-            size="xs"
-            tooltip={() => uiText("刷新引用列表", "Refresh references")}
-            onPress={() => {
-              void props.scope.refreshBranches();
-              void props.scope.refreshWorktrees();
-              void props.scope.refreshTags();
-              void props.scope.refreshSubmodules();
-            }}
           />
         </View>
       </View>
@@ -200,29 +279,6 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
           onChange={({ value }: { value: string }) => filter.set(value)}
         />
       </View>
-
-      {/* Active Branch Context Menu */}
-      {() => {
-        const b = menuBranch();
-        if (!b) return null;
-        return (
-          <View class="relative z-40">
-            <View
-              class={`px-3 py-1 border-y ${palette().border} ${palette().accentSoftBg} flex-row items-center justify-between`}
-            >
-              <Text class={`text-[12px] font-medium truncate ${palette().accentStrongText}`}>
-                {b.name}
-              </Text>
-              <IconButton svgIcon="close" iconSize={12} size="xs" onPress={() => menuBranch.set(null)} />
-            </View>
-            <ContextMenu
-              open={() => Boolean(menuBranch())}
-              items={() => branchMenuItems(b)}
-              onClose={() => menuBranch.set(null)}
-            />
-          </View>
-        );
-      }}
 
       {/* Scrollable Sections */}
       <Scroll class="flex-1 min-h-0 px-2 pb-3">
@@ -280,7 +336,7 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                 const isSelected = () => props.scope.historyBranchFilter() === branch.name;
                 return (
                   <View
-                    onContextMenu={() => menuBranch.set(branch)}
+                    onContextMenu={(event?: PointerPositionEvent) => openBranchContextMenu(branch, event)}
                     class={`flex-row items-center justify-between min-h-[28px] ml-2.5 pl-2 pr-1 rounded-[5px] gap-1 cursor-pointer ${
                       isSelected()
                         ? palette().accentSoftBg
@@ -347,7 +403,7 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                         />
                       </View>
                       <View
-                        onPress={() => menuBranch.set(branch)}
+                        onPress={(event?: PointerPositionEvent) => openBranchContextMenu(branch, event)}
                         class={`w-[20px] h-[20px] items-center justify-center rounded-[4px] ${palette().hoverSurface}`}
                       >
                         <Icon name="more" size={12} tone="muted" />
@@ -384,7 +440,7 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                 const slash = branch.name.indexOf("/");
                 return (
                   <View
-                    onContextMenu={() => menuBranch.set(branch)}
+                    onContextMenu={(event?: PointerPositionEvent) => openBranchContextMenu(branch, event)}
                     class={`flex-row items-center justify-between min-h-[28px] ml-2.5 pl-2 pr-1 rounded-[5px] gap-1 cursor-pointer ${
                       isSelected()
                         ? palette().accentSoftBg
@@ -411,7 +467,7 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                       </View>
                     </View>
                     <View
-                      onPress={() => menuBranch.set(branch)}
+                      onPress={(event?: PointerPositionEvent) => openBranchContextMenu(branch, event)}
                       class={`w-[20px] h-[20px] items-center justify-center rounded-[4px] ${palette().hoverSurface}`}
                     >
                       <Icon name="more" size={12} tone="muted" />
@@ -484,43 +540,59 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
 
         {() =>
           worktreesOpen()
-            ? props.scope.worktrees().map((wt) => (
-                <View
-                  class={`flex-row items-center justify-between px-2 py-1.5 rounded-[5px] gap-1 ${
-                    wt.isCurrent ? palette().accentSoftBg : palette().hoverSoft
-                  }`}
-                >
+            ? props.scope.worktrees().map((wt) => {
+                const wtName = wt.path.split(/[\\/]/).filter(Boolean).pop() || wt.path;
+                const branchLabel = wt.prunable
+                  ? t("wt.missing")
+                  : wt.branch || (wt.detached ? t("wt.detached", { oid: wt.head.slice(0, 7) }) : wtName);
+                return (
                   <View
-                    onPress={() => {
-                      if (!wt.isCurrent) void openRepository(wt.path);
-                    }}
-                    class="flex-col flex-1 min-w-0 cursor-pointer"
+                    onContextMenu={(event?: PointerPositionEvent) => openWorktreeContextMenu(wt, event)}
+                    class={`flex-row items-center justify-between px-2 py-1.5 rounded-[5px] gap-1 ${
+                      wt.isCurrent ? palette().accentSoftBg : palette().hoverSoft
+                    }`}
                   >
-                    <View class="flex-row items-center gap-1.5">
-                      <Icon name="folder" size={12} tone={wt.isCurrent ? "accentStrong" : "muted"} />
-                      <Text
-                        class={`text-[13px] truncate ${
-                          wt.isCurrent ? `font-semibold ${palette().text}` : palette().textSecondary
-                        }`}
-                      >
-                        {wt.branch || (wt.detached ? uiText("分离 HEAD", "detached") : uiText("工作树", "worktree"))}
+                    <View
+                      onPress={() => {
+                        if (!wt.isCurrent && !wt.prunable) void openRepository(wt.path);
+                      }}
+                      class={`flex-col flex-1 min-w-0 ${wt.prunable ? "opacity-55" : "cursor-pointer"}`}
+                    >
+                      <View class="flex-row items-center gap-1.5">
+                        <Icon
+                          name={wt.isCurrent ? "check" : "folder"}
+                          size={12}
+                          tone={wt.isCurrent ? "accentStrong" : "muted"}
+                        />
+                        <Text
+                          class={`text-[13px] truncate ${
+                            wt.isCurrent ? `font-semibold ${palette().text}` : palette().textSecondary
+                          }`}
+                        >
+                          {branchLabel}
+                        </Text>
+                        {wt.isCurrent ? (
+                          <Badge label={() => t("wt.openLabel")} tone="accent" />
+                        ) : null}
+                        {wt.isDirty && !wt.isCurrent ? (
+                          <Badge label={() => uiText("有改动", "dirty")} tone="warning" />
+                        ) : null}
+                        {wt.locked ? <Icon name="lock" size={11} tone="muted" /> : null}
+                      </View>
+                      <Text class={`text-[11px] truncate pl-4 ${palette().textMuted}`}>
+                        {wtName}
                       </Text>
-                      {wt.isDirty ? <Badge label={() => uiText("有改动", "dirty")} tone="warning" /> : null}
                     </View>
-                    <Text class={`text-[12px] truncate pl-4 ${palette().textMuted}`}>
-                      {wt.path.split(/[\\/]/).pop() || wt.path}
-                    </Text>
-                  </View>
-                  {!wt.isMain && !wt.isCurrent ? (
                     <IconButton
-                      svgIcon="close"
+                      svgIcon="more"
                       iconSize={12}
                       size="xs"
-                      onPress={() => void GitCrest.removeWorktree(props.scope.repoId, wt.path, false)}
+                      tooltip={() => uiText("工作树操作", "Worktree actions")}
+                      onPress={(event?: PointerPositionEvent) => openWorktreeContextMenu(wt, event)}
                     />
-                  ) : null}
-                </View>
-              ))
+                  </View>
+                );
+              })
             : null
         }
 

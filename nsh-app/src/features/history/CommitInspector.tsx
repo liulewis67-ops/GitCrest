@@ -1,11 +1,12 @@
 // Commit Inspector faithfully styled after v0.1.13 `.inspector` / `.commitDetails`.
 
-import { Scroll, Text, View } from "nsh";
+import { Scroll, signal, Text, View } from "nsh";
 import { GitCrest } from "../../api/native";
-import { Badge, Button, Icon, IconButton } from "../../components";
+import { Badge, Button, ContextMenu, Icon, IconButton } from "../../components";
 import { t, uiText } from "../../domain/i18n";
 import { openDialog, pushNotice, type RepoWorkspaceScope } from "../../stores";
 import { palette } from "../../theme/tokens";
+import { buildCommitActionItems } from "./commitMenuItems";
 
 function formatCommitDate(ms: number): string {
   if (!ms) return "";
@@ -27,26 +28,61 @@ export interface CommitInspectorProps {
 }
 
 export function CommitInspector(props: CommitInspectorProps) {
+  const actionsOpen = signal(false);
+
   return (
     <View
       class={`flex-1 min-h-0 min-w-0 ${palette().surface} flex-col`}
     >
-      {/* 36px Inspector Header */}
+      {/* 36px Inspector Header with CommitActionsMenu (`...`, v0.1.13) */}
       <View
-        class={`h-[36px] flex-row items-center justify-between px-3 border-b ${palette().border}`}
+        class={`relative z-30 h-[36px] flex-row items-center justify-between px-3 border-b ${palette().border}`}
       >
         <Text class={`text-[13px] font-semibold ${palette().text}`}>
           {() => uiText("提交详情", "Commit details")}
         </Text>
         {() => {
           const detail = props.scope.selectedCommitDetail();
-          return detail ? <Badge label={detail.shortOid} tone="accent" /> : null;
+          const oid = detail?.oid || props.scope.selectedCommitOid();
+          if (!oid) return null;
+          const subject = detail
+            ? detail.message.split(/\r?\n/)[0] ?? ""
+            : props.scope.selectedCommitSubject();
+          return (
+            <View class="relative flex-row items-center gap-1.5">
+              <Badge label={detail ? detail.shortOid : oid.slice(0, 7)} tone="accent" />
+              <IconButton
+                svgIcon="more"
+                iconSize={14}
+                size="xs"
+                tooltip={() => t("hv.actions")}
+                active={() => actionsOpen()}
+                onPress={() => actionsOpen.set(!actionsOpen())}
+              />
+              <ContextMenu
+                open={() => actionsOpen()}
+                onClose={() => actionsOpen.set(false)}
+                widthClass="w-64"
+                items={() =>
+                  buildCommitActionItems(props.scope, {
+                    oid,
+                    subject,
+                    parentOids: detail?.parents,
+                  })
+                }
+              />
+            </View>
+          );
         }}
       </View>
 
       {() => {
+        const selectedOid = props.scope.selectedCommitOid();
+        const loading = props.scope.commitDetailLoading();
+        const error = props.scope.commitDetailError();
         const detail = props.scope.selectedCommitDetail();
-        if (!detail) {
+
+        if (!selectedOid && !detail) {
           return (
             <View class="flex-1 items-center justify-center p-6 flex-col gap-2">
               <View
@@ -55,19 +91,38 @@ export function CommitInspector(props: CommitInspectorProps) {
                 <Icon name="commit" size={16} tone="muted" />
               </View>
               <Text class={`text-[13px] font-medium ${palette().textSecondary}`}>
-                {() => uiText("未选择提交", "No commit selected")}
+                {() => t("cd.none")}
               </Text>
               <Text class={`text-[12px] text-center ${palette().textMuted}`}>
-                {() =>
-                  uiText(
-                    "在提交图中点击任意提交，查看详情和变更文件。",
-                    "Select a commit in the graph to inspect its metadata and changed files.",
-                  )
-                }
+                {() => t("cd.noneHint")}
               </Text>
             </View>
           );
         }
+
+        if (loading && (!detail || detail.oid !== selectedOid)) {
+          return (
+            <View class="flex-1 items-center justify-center p-6 flex-col gap-2">
+              <Text class={`text-[12px] ${palette().textMuted}`}>{() => t("cd.loading")}</Text>
+            </View>
+          );
+        }
+
+        if (error && (!detail || detail.oid !== selectedOid)) {
+          return (
+            <View class="flex-1 items-center justify-center p-6 flex-col gap-2.5">
+              <Text class={`text-[12px] text-center ${palette().dangerText}`}>{error}</Text>
+              <Button
+                label={() => t("hv.retryCommit")}
+                size="xs"
+                variant="secondary"
+                onPress={() => void props.scope.inspectCommit(selectedOid)}
+              />
+            </View>
+          );
+        }
+
+        if (!detail) return null;
 
         const lines = detail.message.split(/\r?\n/);
         const subject = lines[0] ?? "";
@@ -96,18 +151,27 @@ export function CommitInspector(props: CommitInspectorProps) {
                 <Text class={`text-[12px] ${palette().textMuted}`}>
                   {formatCommitDate(detail.committedAtMs)}
                 </Text>
-                <View class="flex-row items-center gap-1.5 pt-0.5">
+                <View class="flex-row items-center gap-1.5 flex-wrap pt-0.5">
                   <Text class={`text-[12px] font-mono ${palette().textMuted}`}>
                     {detail.oid.slice(0, 14)}
                   </Text>
                   <Button
-                    label={() => uiText("复制 SHA", "Copy SHA")}
+                    label={() => t("cd.copySha")}
                     icon="copy"
                     size="xs"
                     variant="ghost"
                     onPress={() => {
                       GitCrest.copyToClipboard(detail.oid);
                       pushNotice("info", uiText("已复制提交 SHA", "Copied commit SHA"), detail.shortOid);
+                    }}
+                  />
+                  <Button
+                    label={() => t("cd.copyMessage")}
+                    size="xs"
+                    variant="ghost"
+                    onPress={() => {
+                      GitCrest.copyToClipboard(detail.message);
+                      pushNotice("info", uiText("已复制提交信息", "Copied commit message"));
                     }}
                   />
                 </View>

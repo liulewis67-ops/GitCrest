@@ -4,7 +4,18 @@
 
 import { effect, host, mount, Scroll, signal, Text, View } from "nsh";
 import { fileUriToLocalPath, GitCrest, NativeLogConsole } from "./api/native";
-import { Badge, Button, Dialog, Icon, ShortcutRecorder, TitlebarOverlays, ToastHost } from "./components";
+import {
+  Badge,
+  Button,
+  Dialog,
+  groupMenuItems,
+  Icon,
+  IconButton,
+  ShortcutRecorder,
+  TitlebarOverlays,
+  ToastHost,
+  type MenuActionItem,
+} from "./components";
 import { t, uiText } from "./domain/i18n";
 import { shortcutActions } from "./domain/shortcuts";
 import { ChangesWorkbench } from "./features/changes/ChangesWorkbench";
@@ -13,6 +24,7 @@ import { Phase3Dialogs } from "./features/dialogs/Phase3Dialogs";
 import { Phase4Dialogs } from "./features/dialogs/Phase4Dialogs";
 import { DiffWindowApp, type DiffWindowParams } from "./features/diff/DiffWindowApp";
 import { HistoryWorkbench } from "./features/history/HistoryWorkbench";
+import { buildCommitActionItems } from "./features/history/commitMenuItems";
 import { OperationRecoveryBanner } from "./features/operations/OperationRecoveryBanner";
 import { SettingsPage } from "./features/settings/SettingsPage";
 import { AppTitlebar } from "./features/titlebar/AppTitlebar";
@@ -25,6 +37,7 @@ import {
 } from "./features/titlebar/useGlobalShortcuts";
 import { WelcomePage } from "./features/welcome/WelcomePage";
 import { WorkspaceToolbar } from "./features/workspace/WorkspaceToolbar";
+import { ToolbarPickers } from "./features/workspace/ToolbarPickers";
 import {
   activateRepoTab,
   activeDialog,
@@ -32,8 +45,13 @@ import {
   activeRepoId,
   activeRepository,
   closeDialog,
+  closeFloatingCommitMenu,
+  closeFloatingContextMenu,
+  closeToolbarPicker,
   commandPaletteOpen,
   desktopState,
+  floatingCommitMenu,
+  floatingContextMenu,
   focusMode,
   getOrCreateRepoScope,
   highlightedTaskId,
@@ -54,6 +72,8 @@ import {
   taskDrawerOpen,
   tasks,
   toggleTaskDrawer,
+  toolbarPicker,
+  windowBounds,
   type WorkspaceMode,
 } from "./stores";
 import { initAppearance } from "./theme/appearanceStore";
@@ -64,6 +84,19 @@ function MainWindowApp() {
   const fallbackMode = signal<WorkspaceMode>("changes");
   const selectedTaskId = signal<string | null>(null);
   const taskLogRevision = signal(1);
+  const expandedCommitMenuGroups = signal<Record<string, boolean>>({});
+  const expandedContextMenuGroups = signal<Record<string, boolean>>({});
+
+  effect(() => {
+    // Reset folded groups whenever the floating commit menu opens for another commit or closes.
+    floatingCommitMenu();
+    expandedCommitMenuGroups.set({});
+  });
+
+  effect(() => {
+    floatingContextMenu();
+    expandedContextMenuGroups.set({});
+  });
 
   // Sync overlay-active state to hosted GPUI native views (NativeDiffView / NativeCommitGraph)
   // so popovers, menus, command palette, and dialogs painted over them always receive clicks.
@@ -74,6 +107,9 @@ function MainWindowApp() {
       commandPaletteOpen() ||
       activeDialog() !== null ||
       taskDrawerOpen() ||
+      floatingCommitMenu() !== null ||
+      floatingContextMenu() !== null ||
+      toolbarPicker() !== null ||
       openPopoverCount() > 0;
     try {
       GitCrest.setOverlayActive(active);
@@ -171,6 +207,8 @@ function MainWindowApp() {
   };
 
   function setActiveMode(next: WorkspaceMode) {
+    closeFloatingCommitMenu();
+    closeToolbarPicker();
     const normalized: WorkspaceMode = next === "history" ? "history" : "changes";
     const scope = currentScope();
     if (scope) {
@@ -206,6 +244,13 @@ function MainWindowApp() {
 
   return (
     <View
+      onLayout={(ev: { bounds?: { width: number; height: number } }) => {
+        const w = ev?.bounds?.width;
+        const h = ev?.bounds?.height;
+        if (w && h && w > 0 && h > 0) {
+          windowBounds.set({ width: w, height: h });
+        }
+      }}
       onFileDragEnter={() => dragOver.set(true)}
       onFileDragLeave={() => dragOver.set(false)}
       onFileDrop={(ev: { files?: string[] } | string[]) => void handleFileDrop(ev)}
@@ -528,6 +573,301 @@ function MainWindowApp() {
           }}
         </View>
       </Dialog>
+
+      {/* Window-Root Topmost Floating Commit Context Menu (v0.1.13 collapsible groups) */}
+      {() => {
+        const target = floatingCommitMenu();
+        if (!target) return null;
+        const scope = getOrCreateRepoScope(target.repoId);
+        const p = palette();
+        const items = buildCommitActionItems(scope, target);
+        const entries = groupMenuItems(items);
+        const expandedMap = expandedCommitMenuGroups();
+        const toggleGroup = (id: string) => {
+          const cur = expandedCommitMenuGroups();
+          expandedCommitMenuGroups.set({ ...cur, [id]: !cur[id] });
+        };
+
+        let visibleRows = 0;
+        for (const entry of entries) {
+          visibleRows += 1;
+          if (entry.kind === "group" && expandedMap[entry.id]) {
+            visibleRows += entry.items.length;
+          }
+        }
+        const menuWidth = 268;
+        const winW = target.windowWidth > 0 ? target.windowWidth : 1240;
+        const winH = target.windowHeight > 0 ? target.windowHeight : 760;
+        const maxMenuHeight = Math.max(220, Math.min(540, winH - 28));
+        const scrollMaxHeight = Math.max(160, maxMenuHeight - 36);
+        const estHeight = Math.min(maxMenuHeight, visibleRows * 30 + 52);
+        const clampedLeft = Math.max(8, Math.min(Math.round(target.x), Math.round(winW - menuWidth - 8)));
+        const clampedTop = Math.max(8, Math.min(Math.round(target.y), Math.round(winH - estHeight - 8)));
+
+        const renderMenuItem = (item: MenuActionItem, indented = false) => (
+          <View
+            onPress={() => {
+              if (item.disabled) return;
+              closeFloatingCommitMenu();
+              item.onSelect();
+            }}
+            class={`flex-row items-center justify-between gap-2 ${
+              indented ? "pl-5 pr-2.5" : "px-2.5"
+            } py-1.5 rounded-[4px] ${
+              item.disabled ? "opacity-45" : `cursor-pointer ${p.hoverAccentSoft}`
+            }`}
+          >
+            <View class="flex-row items-center gap-2 flex-1 min-w-0">
+              {item.icon ? (
+                <Icon
+                  name={item.icon}
+                  size={13}
+                  tone={item.danger ? "danger" : "muted"}
+                />
+              ) : (
+                <View class="w-[13px]" />
+              )}
+              <View class="flex-col gap-0.5 flex-1 min-w-0">
+                <Text
+                  class={`text-[12.5px] truncate ${
+                    item.danger ? p.dangerText : p.text
+                  }`}
+                >
+                  {item.label}
+                </Text>
+                {item.disabled && item.hint ? (
+                  <Text class={`text-[11px] ${p.textMuted}`}>{item.hint}</Text>
+                ) : null}
+              </View>
+            </View>
+          </View>
+        );
+
+        return (
+          <View class="absolute inset-0 z-50">
+            <View
+              onPress={closeFloatingCommitMenu}
+              onContextMenu={closeFloatingCommitMenu}
+              class="absolute inset-0"
+            />
+            <View
+              style={{
+                left: clampedLeft,
+                top: clampedTop,
+                width: menuWidth,
+              }}
+              class={`absolute z-50 rounded-[7px] border ${p.borderStrong} ${p.surfaceRaised} shadow-2xl flex-col overflow-hidden`}
+            >
+              <View
+                class={`shrink-0 px-2.5 py-1.5 border-b ${p.border} ${p.surfaceSoft} flex-row items-center justify-between gap-2`}
+              >
+                <View class="flex-row items-center gap-1.5 flex-1 min-w-0">
+                  <Text class={`text-[11px] font-mono font-semibold ${p.accentStrongText}`}>
+                    {target.oid.slice(0, 7)}
+                  </Text>
+                  <Text class={`text-[12px] truncate flex-1 ${p.textSecondary}`}>
+                    {target.subject}
+                  </Text>
+                </View>
+                <IconButton
+                  svgIcon="close"
+                  iconSize={11}
+                  size="xs"
+                  onPress={closeFloatingCommitMenu}
+                />
+              </View>
+              <Scroll style={{ maxHeight: scrollMaxHeight }} class="p-1">
+                <View class="flex-col gap-0.5">
+                  {entries.map((entry) => {
+                    if (entry.kind === "item") {
+                      return (
+                        <View class="flex-col">
+                          {entry.separated ? <View class={`my-1 border-b ${p.border}`} /> : null}
+                          {renderMenuItem(entry.item)}
+                        </View>
+                      );
+                    }
+                    const isExpanded = Boolean(expandedMap[entry.id]);
+                    return (
+                      <View class="flex-col">
+                        {entry.separated ? <View class={`my-1 border-b ${p.border}`} /> : null}
+                        <View
+                          onPress={() => toggleGroup(entry.id)}
+                          class={`flex-row items-center justify-between gap-2 px-2.5 py-1.5 rounded-[4px] cursor-pointer ${p.hoverAccentSoft}`}
+                        >
+                          <View class="flex-row items-center gap-2 flex-1 min-w-0">
+                            <View class="w-[13px]" />
+                            <Text class={`text-[12.5px] font-medium truncate ${p.textSecondary}`}>
+                              {entry.label}
+                            </Text>
+                          </View>
+                          <Icon
+                            name={isExpanded ? "chevronDown" : "chevronRight"}
+                            size={12}
+                            tone="muted"
+                          />
+                        </View>
+                        {isExpanded ? (
+                          <View class="flex-col gap-0.5">
+                            {entry.items.map(({ item }, subIndex) => {
+                              const subSeparated =
+                                subIndex > 0 &&
+                                Boolean(item.danger) !== Boolean(entry.items[subIndex - 1].item.danger);
+                              return (
+                                <View class="flex-col">
+                                  {subSeparated ? <View class={`my-1 border-b ${p.border}`} /> : null}
+                                  {renderMenuItem(item, true)}
+                                </View>
+                              );
+                            })}
+                          </View>
+                        ) : null}
+                      </View>
+                    );
+                  })}
+                </View>
+              </Scroll>
+            </View>
+          </View>
+        );
+      }}
+
+      {/* Window-Root Anchored Branch & Worktree Switcher Dropdowns (v0.1.13) */}
+      <ToolbarPickers />
+
+      {/* Window-Root Topmost Floating Context Menu (branches, worktrees, etc.) */}
+      {() => {
+        const menu = floatingContextMenu();
+        if (!menu || menu.items.length === 0) return null;
+        const p = palette();
+        const entries = groupMenuItems(menu.items);
+        const expandedMap = expandedContextMenuGroups();
+        const toggleGroup = (id: string) => {
+          const cur = expandedContextMenuGroups();
+          expandedContextMenuGroups.set({ ...cur, [id]: !cur[id] });
+        };
+
+        let visibleRows = 0;
+        for (const entry of entries) {
+          visibleRows += 1;
+          if (entry.kind === "group" && expandedMap[entry.id]) {
+            visibleRows += entry.items.length;
+          }
+        }
+        const menuWidth = menu.width ?? 236;
+        const bounds = windowBounds();
+        const winW = bounds.width > 0 ? bounds.width : 1240;
+        const winH = bounds.height > 0 ? bounds.height : 760;
+        const maxMenuHeight = Math.max(180, Math.min(480, winH - 24));
+        const estHeight = Math.min(maxMenuHeight, visibleRows * 30 + 24);
+        const clampedLeft = Math.max(8, Math.min(Math.round(menu.x), Math.round(winW - menuWidth - 8)));
+        const clampedTop = Math.max(8, Math.min(Math.round(menu.y), Math.round(winH - estHeight - 8)));
+
+        const renderMenuItem = (item: MenuActionItem, indented = false) => (
+          <View
+            onPress={() => {
+              if (item.disabled) return;
+              closeFloatingContextMenu();
+              item.onSelect();
+            }}
+            class={`flex-row items-center justify-between gap-2 ${
+              indented ? "pl-5 pr-2.5" : "px-2.5"
+            } py-1.5 rounded-[4px] ${
+              item.disabled ? "opacity-45" : `cursor-pointer ${p.hoverAccentSoft}`
+            }`}
+          >
+            <View class="flex-row items-center gap-2 flex-1 min-w-0">
+              {item.icon ? (
+                <Icon
+                  name={item.icon}
+                  size={13}
+                  tone={item.danger ? "danger" : "muted"}
+                />
+              ) : (
+                <View class="w-[13px]" />
+              )}
+              <View class="flex-col gap-0.5 flex-1 min-w-0">
+                <Text
+                  class={`text-[12.5px] truncate ${
+                    item.danger ? p.dangerText : p.text
+                  }`}
+                >
+                  {item.label}
+                </Text>
+                {item.disabled && item.hint ? (
+                  <Text class={`text-[11px] ${p.textMuted}`}>{item.hint}</Text>
+                ) : null}
+              </View>
+            </View>
+          </View>
+        );
+
+        return (
+          <View class="absolute inset-0 z-50">
+            <View
+              onPress={closeFloatingContextMenu}
+              onContextMenu={closeFloatingContextMenu}
+              class="absolute inset-0"
+            />
+            <View
+              style={{ left: clampedLeft, top: clampedTop, width: menuWidth }}
+              class={`absolute z-50 rounded-[7px] border ${p.borderStrong} ${p.surfaceRaised} shadow-2xl p-1 flex-col overflow-hidden`}
+            >
+              <Scroll style={{ maxHeight: maxMenuHeight }}>
+                <View class="flex-col gap-0.5">
+                  {entries.map((entry) => {
+                    if (entry.kind === "item") {
+                      return (
+                        <View class="flex-col">
+                          {entry.separated ? <View class={`my-1 border-b ${p.border}`} /> : null}
+                          {renderMenuItem(entry.item)}
+                        </View>
+                      );
+                    }
+                    const isExpanded = Boolean(expandedMap[entry.id]);
+                    return (
+                      <View class="flex-col">
+                        {entry.separated ? <View class={`my-1 border-b ${p.border}`} /> : null}
+                        <View
+                          onPress={() => toggleGroup(entry.id)}
+                          class={`flex-row items-center justify-between gap-2 px-2.5 py-1.5 rounded-[4px] cursor-pointer ${p.hoverAccentSoft}`}
+                        >
+                          <View class="flex-row items-center gap-2 flex-1 min-w-0">
+                            <View class="w-[13px]" />
+                            <Text class={`text-[12.5px] font-medium truncate ${p.textSecondary}`}>
+                              {entry.label}
+                            </Text>
+                          </View>
+                          <Icon
+                            name={isExpanded ? "chevronDown" : "chevronRight"}
+                            size={12}
+                            tone="muted"
+                          />
+                        </View>
+                        {isExpanded ? (
+                          <View class="flex-col gap-0.5">
+                            {entry.items.map(({ item }, subIndex) => {
+                              const subSeparated =
+                                subIndex > 0 &&
+                                Boolean(item.danger) !== Boolean(entry.items[subIndex - 1].item.danger);
+                              return (
+                                <View class="flex-col">
+                                  {subSeparated ? <View class={`my-1 border-b ${p.border}`} /> : null}
+                                  {renderMenuItem(item, true)}
+                                </View>
+                              );
+                            })}
+                          </View>
+                        ) : null}
+                      </View>
+                    );
+                  })}
+                </View>
+              </Scroll>
+            </View>
+          </View>
+        );
+      }}
 
       {/* Bottom-center Floating Toast Notices */}
       <ToastHost />

@@ -1,10 +1,9 @@
-use std::sync::Arc;
+use std::{cell::Cell, rc::Rc, sync::Arc};
 
 use gpui_kit::{
-    AnyElement, App, Bounds, FocusHandle, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, PathBuilder, Pixels, SharedString, Styled,
-    UniformListScrollHandle, Window, canvas, div, fill, point, px, rgb,
-    rgba, size, uniform_list,
+    AnyElement, App, AppContext, Bounds, Entity, FocusHandle, InteractiveElement, IntoElement,
+    MouseButton, ParentElement, PathBuilder, Pixels, ScrollStrategy, SharedString, Styled,
+    UniformListScrollHandle, Window, canvas, div, fill, point, px, rgb, rgba, size, uniform_list,
 };
 use nsh_platform_gpui::{ComponentContext, NativeComponent};
 use serde_json::{Value, json};
@@ -25,6 +24,8 @@ pub struct NativeCommitGraph {
     selected_oid: String,
     scroll_handle: UniformListScrollHandle,
     focus: Option<FocusHandle>,
+    state_entity: Option<Entity<u64>>,
+    placed_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
 }
 
 impl NativeCommitGraph {
@@ -35,26 +36,57 @@ impl NativeCommitGraph {
             selected_oid: String::new(),
             scroll_handle: UniformListScrollHandle::new(),
             focus: None,
+            state_entity: None,
+            placed_bounds: Rc::new(Cell::new(None)),
         })
+    }
+
+    fn bump_state(&self, cx: &mut App) {
+        if let Some(ref entity) = self.state_entity {
+            cx.update_entity(entity, |rev, cx| {
+                *rev = rev.wrapping_add(1);
+                cx.notify();
+            });
+        }
+        self.context.redraw();
     }
 }
 
 impl NativeComponent for NativeCommitGraph {
+    fn placed(&mut self, bounds: Option<Bounds<Pixels>>) {
+        self.placed_bounds.set(bounds);
+    }
+
     fn takes_pointer(&self) -> bool {
-        false
+        !crate::is_overlay_active()
     }
 
     fn focus_handle(&self) -> Option<FocusHandle> {
         self.focus.clone()
     }
 
-    fn set_prop(&mut self, name: &str, value: Option<&Value>, _: &mut Window, _: &mut App) {
+    fn set_prop(&mut self, name: &str, value: Option<&Value>, _: &mut Window, cx: &mut App) {
         match name {
             "graphId" => {
-                self.graph_id = value.and_then(Value::as_str).unwrap_or("").to_owned();
+                let next = value.and_then(Value::as_str).unwrap_or("").to_owned();
+                if next != self.graph_id {
+                    self.graph_id = next;
+                    self.bump_state(cx);
+                }
             }
             "selectedOid" => {
-                self.selected_oid = value.and_then(Value::as_str).unwrap_or("").to_owned();
+                let next = value.and_then(Value::as_str).unwrap_or("").to_owned();
+                if next != self.selected_oid {
+                    self.selected_oid = next.clone();
+                    if !next.is_empty()
+                        && let Some(graph) = SESSIONS.get_graph(&self.graph_id)
+                        && let Some(target_row) = graph.nodes.iter().position(|n| n.oid == next)
+                    {
+                        self.scroll_handle
+                            .scroll_to_item(target_row, ScrollStrategy::Nearest);
+                    }
+                    self.bump_state(cx);
+                }
             }
             _ => {}
         }
@@ -62,6 +94,10 @@ impl NativeComponent for NativeCommitGraph {
 
     fn render(&mut self, _: &mut Window, cx: &mut App) -> Option<AnyElement> {
         let focus = self.focus.get_or_insert_with(|| cx.focus_handle()).clone();
+        let state_entity = self
+            .state_entity
+            .get_or_insert_with(|| cx.new(|_| 0u64))
+            .clone();
         let pal = current_palette();
         let lane_palette = pal.effective_lanes();
         let row_height = pal.graph_row_height;
@@ -96,11 +132,13 @@ impl NativeComponent for NativeCommitGraph {
 
         let row_count = graph.nodes.len();
         let selected_oid = self.selected_oid.clone();
-        let overlay_active = crate::is_overlay_active();
         let context = self.context.clone();
         let graph_for_list = Arc::clone(&graph);
+        let placed_bounds = Rc::clone(&self.placed_bounds);
 
-        let list = uniform_list("gitcrest-native-commit-graph", row_count, move |range, _, _| {
+        let mut list = uniform_list("gitcrest-native-commit-graph", row_count, move |range, _, cx| {
+            // Track entity dependency so gpui-fast list layers invalidate rows on graph/selection changes.
+            let _rev = *state_entity.read(cx);
             range
                 .map(|row| {
                     let node = &graph_for_list.nodes[row];
@@ -212,10 +250,16 @@ impl NativeComponent for NativeCommitGraph {
 
                     let oid_click = node.oid.clone();
                     let subject_click = node.subject.clone();
+                    let parents_click = node.parents.clone();
                     let ctx_click = context.clone();
+                    let graph_click = Arc::clone(&graph_for_list);
+
                     let oid_ctx = node.oid.clone();
                     let subject_ctx = node.subject.clone();
+                    let parents_ctx = node.parents.clone();
                     let ctx_right = context.clone();
+                    let graph_right = Arc::clone(&graph_for_list);
+                    let placed_right = Rc::clone(&placed_bounds);
 
                     let meta_color = if is_selected { secondary } else { muted };
                     let mut row_div = div()
@@ -229,25 +273,88 @@ impl NativeComponent for NativeCommitGraph {
                         .flex_row()
                         .items_center()
                         .gap(px(8.0))
-                        .pr(px(12.0));
-                    if !overlay_active {
-                        row_div = row_div
-                            .hover(move |s| s.bg(if is_selected { sel_bg } else { hover_bg }))
-                            .cursor_pointer()
-                            .on_mouse_down(MouseButton::Left, move |_, _, _| {
-                                ctx_click.emit(
-                                    "selectCommit",
-                                    json!({ "oid": oid_click, "row": row, "subject": subject_click }),
-                                );
-                            })
-                            .on_mouse_down(MouseButton::Right, move |_, _, _| {
-                                ctx_right.emit(
-                                    "contextCommit",
-                                    json!({ "oid": oid_ctx, "row": row, "subject": subject_ctx }),
-                                );
-                            });
-                    }
-                    row_div = row_div.child(lane_canvas);
+                        .pr(px(12.0))
+                        .hover(move |s| s.bg(if is_selected { sel_bg } else { hover_bg }))
+                        .cursor_pointer()
+                        .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                            if crate::is_overlay_active() {
+                                return;
+                            }
+                            cx.stop_propagation();
+                            let child_oids: Vec<String> = graph_click
+                                .nodes
+                                .iter()
+                                .filter(|n| n.parents.iter().any(|p| p == &oid_click))
+                                .map(|n| n.oid.clone())
+                                .collect();
+                            ctx_click.emit(
+                                "selectCommit",
+                                json!({
+                                    "oid": oid_click,
+                                    "row": row,
+                                    "subject": subject_click,
+                                    "parentOids": parents_click,
+                                    "childOids": child_oids,
+                                }),
+                            );
+                        })
+                        .on_mouse_down(MouseButton::Right, move |event, window, cx| {
+                            if crate::is_overlay_active() {
+                                return;
+                            }
+                            cx.stop_propagation();
+                            let child_oids: Vec<String> = graph_right
+                                .nodes
+                                .iter()
+                                .filter(|n| n.parents.iter().any(|p| p == &oid_ctx))
+                                .map(|n| n.oid.clone())
+                                .collect();
+                            let first_parent_parents: Option<Vec<String>> = if parents_ctx.len() == 1
+                            {
+                                graph_right
+                                    .nodes
+                                    .iter()
+                                    .find(|n| n.oid == parents_ctx[0])
+                                    .map(|n| n.parents.clone())
+                            } else {
+                                None
+                            };
+                            let win_x = f32::from(event.position.x);
+                            let win_y = f32::from(event.position.y);
+                            let vp = window.viewport_size();
+                            let win_w = f32::from(vp.width).max(0.0);
+                            let win_h = f32::from(vp.height).max(0.0);
+                            let (local_x, local_y, vw, vh) = if let Some(b) = placed_right.get() {
+                                (
+                                    (win_x - f32::from(b.origin.x)).max(0.0),
+                                    (win_y - f32::from(b.origin.y)).max(0.0),
+                                    f32::from(b.size.width).max(0.0),
+                                    f32::from(b.size.height).max(0.0),
+                                )
+                            } else {
+                                (win_x, win_y, win_w, win_h)
+                            };
+                            ctx_right.emit(
+                                "contextCommit",
+                                json!({
+                                    "oid": oid_ctx,
+                                    "row": row,
+                                    "subject": subject_ctx,
+                                    "x": local_x,
+                                    "y": local_y,
+                                    "viewportWidth": vw,
+                                    "viewportHeight": vh,
+                                    "windowX": win_x,
+                                    "windowY": win_y,
+                                    "windowWidth": win_w,
+                                    "windowHeight": win_h,
+                                    "parentOids": parents_ctx,
+                                    "childOids": child_oids,
+                                    "firstParentParentOids": first_parent_parents,
+                                }),
+                            );
+                        })
+                        .child(lane_canvas);
 
                     for r in &node.refs {
                         let is_head_ref = r.starts_with("HEAD");
@@ -305,6 +412,9 @@ impl NativeComponent for NativeCommitGraph {
         })
         .size_full()
         .track_scroll(&self.scroll_handle);
+        if crate::is_overlay_active() {
+            list = list.overflow_y_hidden();
+        }
 
         Some(
             div()

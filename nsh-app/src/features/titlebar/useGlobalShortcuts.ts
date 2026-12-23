@@ -10,11 +10,14 @@ import {
   activeRepository,
   adjustZoom,
   closeDialog,
+  closeFloatingContextMenu,
   closeTitlebarMenus,
   commandPaletteOpen,
   dismissPopovers,
+  floatingContextMenu,
   getOrCreateRepoScope,
   newRepoMenuOpen,
+  openBranchPicker,
   openDialog,
   openRepository,
   quickSettingsOpen,
@@ -74,7 +77,7 @@ export function registerGlobalShortcuts(handlers: GlobalShortcutHandlers) {
     bind(prefs.initializeRepository, () => handlers.initLocalFolder());
     bind(prefs.branchSwitcher, () => {
       const repoId = activeRepoId();
-      if (repoId) openDialog({ kind: "branchSwitcher", repoId });
+      if (repoId) openBranchPicker(repoId);
     });
     bind(prefs.settings, () =>
       setActivePage(
@@ -194,6 +197,10 @@ export function registerGlobalShortcuts(handlers: GlobalShortcutHandlers) {
     });
 
     bind("escape", () => {
+      if (floatingContextMenu()) {
+        closeFloatingContextMenu();
+        return;
+      }
       dismissPopovers();
       if (quickSettingsOpen() || newRepoMenuOpen()) {
         closeTitlebarMenus();

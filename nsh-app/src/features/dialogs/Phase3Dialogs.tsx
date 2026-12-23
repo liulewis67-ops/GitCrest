@@ -10,10 +10,11 @@ import {
   type ReflogPageDto,
   type SubmoduleDto,
 } from "../../api/native";
-import { Badge, Button, Dialog } from "../../components";
-import { formatCoreError } from "../../domain/i18n";
+import { Badge, Button, Dialog, Icon } from "../../components";
+import { formatCoreError, t, uiText } from "../../domain/i18n";
 import {
   activeDialog,
+  activeRepository,
   closeDialog,
   getOrCreateRepoScope,
   openRepository,
@@ -43,9 +44,29 @@ export function Phase3Dialogs() {
   const tagName = signal("");
   const tagMessage = signal("");
 
-  // Add Worktree state
+  // Add / Remove Worktree state
   const wtBranch = signal("");
   const wtPath = signal("");
+  const wtPathEdited = signal(false);
+  const wtOpenAfter = signal(true);
+  const wtForceRemove = signal(false);
+  const wtBusy = signal(false);
+
+  function suggestSiblingWorktreePath(repoPath: string | undefined, branchName: string): string {
+    if (!repoPath) return "";
+    const trimmed = repoPath.replace(/[\\/]+$/, "");
+    const sep = trimmed.includes("\\") ? "\\" : "/";
+    const lastSep = Math.max(trimmed.lastIndexOf("\\"), trimmed.lastIndexOf("/"));
+    const parent = lastSep > 0 ? trimmed.slice(0, lastSep) : trimmed;
+    const repoLeaf = lastSep >= 0 ? trimmed.slice(lastSep + 1) : "repo";
+    const slug = branchName
+      .trim()
+      .replace(/^origin\//, "")
+      .replace(/[^a-zA-Z0-9._-]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+    if (!slug) return "";
+    return `${parent}${sep}${repoLeaf}-${slug}`;
+  }
 
   // Reflog state
   const reflogRef = signal("HEAD");
@@ -74,8 +95,15 @@ export function Phase3Dialogs() {
           .then((rule) => ignorePreview.set(rule))
           .catch(() => ignorePreview.set(null));
       } else if (dlg.kind === "addWorktree") {
-        wtBranch.set(dlg.branch ?? "");
-        wtPath.set("");
+        const initBranch = dlg.branch ?? "";
+        wtBranch.set(initBranch);
+        wtPathEdited.set(false);
+        wtOpenAfter.set(true);
+        wtBusy.set(false);
+        wtPath.set(suggestSiblingWorktreePath(activeRepository()?.path, initBranch));
+      } else if (dlg.kind === "removeWorktree") {
+        wtForceRemove.set(false);
+        wtBusy.set(false);
       } else if (dlg.kind === "reflog") {
         reflogLoading.set(true);
         void GitCrest.readReflog(dlg.repoId, reflogRef(), 0, 80)
@@ -83,9 +111,12 @@ export function Phase3Dialogs() {
           .catch((err) => pushNotice("error", formatCoreError(err)))
           .finally(() => reflogLoading.set(false));
       } else if (dlg.kind === "compare") {
-        if (dlg.base) compareBase.set(dlg.base);
-        if (dlg.head) compareHead.set(dlg.head);
+        if (dlg.base !== undefined) compareBase.set(dlg.base);
+        if (dlg.head !== undefined) compareHead.set(dlg.head);
         compareResult.set(null);
+        if (dlg.base) {
+          void runCompare(dlg.repoId);
+        }
       } else if (dlg.kind === "submodules") {
         submodulesLoading.set(true);
         void GitCrest.listSubmodules(dlg.repoId)
@@ -480,71 +511,231 @@ export function Phase3Dialogs() {
         </View>
       </Dialog>
 
-      {/* 8. Add Worktree Dialog */}
+      {/* 8. Add Worktree Dialog (v0.1.13 `NewWorktreeDialog`) */}
       <Dialog
         open={() => activeDialog()?.kind === "addWorktree"}
-        title="Add Linked Worktree"
-        subtitle="Check out a branch in a separate directory so you can work in parallel"
-        widthClass="w-[480px]"
+        title={() => t("nw.title")}
+        subtitle={() =>
+          uiText(
+            "在独立目录检出分支，以便在不中断当前工作的情况下并行开发。",
+            "Check out a branch in a separate folder so you can work in parallel.",
+          )
+        }
+        widthClass="w-[500px]"
         onClose={closeDialog}
         footer={
           <View class="flex-row items-center gap-2">
-            <Button label="Cancel" variant="ghost" onPress={closeDialog} />
+            <Button label={() => t("common.cancel")} variant="ghost" onPress={closeDialog} />
             <Button
-              label="Create Worktree"
+              label={() => (wtBusy() ? uiText("正在创建…", "Creating…") : t("picker.newWorktree"))}
               variant="primary"
-              disabled={() => !wtBranch().trim() || !wtPath().trim()}
+              disabled={() => wtBusy() || !wtBranch().trim() || !wtPath().trim()}
               onPress={async () => {
                 const dlg = activeDialog();
                 if (dlg?.kind !== "addWorktree") return;
+                const targetPath = wtPath().trim();
+                const targetBranch = wtBranch().trim();
+                wtBusy.set(true);
                 try {
                   const task = await GitCrest.addWorktree(
                     dlg.repoId,
-                    wtBranch().trim(),
-                    wtPath().trim(),
+                    targetBranch,
+                    targetPath,
                     Boolean(dlg.fromRemote),
                   );
                   upsertTask(task);
                   closeDialog();
-                  pushNotice("success", "Creating linked worktree...", wtPath().trim());
+                  pushNotice(
+                    "success",
+                    uiText(`已创建工作树：${targetBranch}`, `Created worktree: ${targetBranch}`),
+                    targetPath,
+                  );
+                  void getOrCreateRepoScope(dlg.repoId).refreshWorktrees();
+                  if (wtOpenAfter()) {
+                    void openRepository(targetPath);
+                  }
                 } catch (err) {
                   pushNotice("error", formatCoreError(err));
+                } finally {
+                  wtBusy.set(false);
                 }
               }}
             />
           </View>
         }
       >
-        <View class="flex-col gap-2">
-          <Input
-            class={`w-full px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
-            }
-            placeholder="Branch name..."
-            value={wtBranch()}
-            onChange={({ value }: { value: string }) => wtBranch.set(value)}
-          />
-          <View class="flex-row items-center gap-1.5">
+        <View class="flex-col gap-3">
+          <View class="flex-col gap-1">
+            <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
+              {() => uiText("分支名称", "Branch name")}
+            </Text>
             <Input
-              class={`flex-1 px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
-              }
-              placeholder="Target worktree folder path..."
-              value={wtPath()}
-              onChange={({ value }: { value: string }) => wtPath.set(value)}
-            />
-            <Button
-              label="Browse..."
-              size="sm"
-              onPress={async () => {
-                const dir = await GitCrest.chooseFolder("Select Parent Folder for Worktree");
-                if (dir) {
-                  const slug = wtBranch().trim().replace(/[^a-zA-Z0-9._-]+/g, "-") || "worktree";
-                  const sep = dir.includes("\\") ? "\\" : "/";
-                  wtPath.set(`${dir.replace(/[\\/]+$/, "")}${sep}${slug}`);
+              autoFocus={true}
+              class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
+              placeholder={uiText("输入已有或新分支名称…", "Existing or new branch name…")}
+              value={wtBranch()}
+              onChange={({ value }: { value: string }) => {
+                wtBranch.set(value);
+                if (!wtPathEdited()) {
+                  wtPath.set(suggestSiblingWorktreePath(activeRepository()?.path, value));
                 }
               }}
             />
           </View>
+
+          <View class="flex-col gap-1">
+            <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
+              {() => t("bs.newWorktreeFolder")}
+            </Text>
+            <View class="flex-row items-center gap-1.5">
+              <Input
+                class={`flex-1 h-[32px] px-2.5 ${palette().inputClass}`}
+                placeholder={uiText("选择或输入工作树目标目录路径…", "Target worktree folder path…")}
+                value={wtPath()}
+                onChange={({ value }: { value: string }) => {
+                  wtPathEdited.set(true);
+                  wtPath.set(value);
+                }}
+              />
+              <Button
+                label={() => t("bs.browse")}
+                size="sm"
+                variant="secondary"
+                onPress={async () => {
+                  const dir = await GitCrest.chooseFolder(
+                    uiText("选择工作树父目录", "Select Parent Folder for Worktree"),
+                  );
+                  if (dir) {
+                    const slug =
+                      wtBranch()
+                        .trim()
+                        .replace(/^origin\//, "")
+                        .replace(/[^a-zA-Z0-9._-]+/g, "-")
+                        .replace(/^-+|-+$/g, "") || "worktree";
+                    const sep = dir.includes("\\") ? "\\" : "/";
+                    wtPathEdited.set(true);
+                    wtPath.set(`${dir.replace(/[\\/]+$/, "")}${sep}${slug}`);
+                  }
+                }}
+              />
+            </View>
+          </View>
+
+          <View
+            onPress={() => wtOpenAfter.set(!wtOpenAfter())}
+            class="flex-row items-center gap-2 cursor-pointer pt-0.5"
+          >
+            <View
+              class={`w-[14px] h-[14px] rounded-[3px] border items-center justify-center ${
+                wtOpenAfter()
+                  ? `${palette().accentBg} ${palette().accentBorder}`
+                  : `${palette().borderStrong} ${palette().canvas}`
+              }`}
+            >
+              {wtOpenAfter() ? <Icon name="check" size={10} tone="onAccent" /> : null}
+            </View>
+            <Text class={`text-[12.5px] ${palette().textSecondary}`}>
+              {() => uiText("创建后立即在新标签页中打开该工作树", "Open the new worktree in a tab right after creation")}
+            </Text>
+          </View>
         </View>
+      </Dialog>
+
+      {/* 8b. Remove Worktree Confirmation Dialog (v0.1.13 `RemoveWorktreeDialog`) */}
+      <Dialog
+        open={() => activeDialog()?.kind === "removeWorktree"}
+        title={() => t("rw.title")}
+        subtitle={() =>
+          uiText(
+            "将解除该关联工作树并清理其本地目录（不会删除对应 Git 分支）。",
+            "Removes this linked worktree and its folder without deleting the Git branch.",
+          )
+        }
+        widthClass="w-[460px]"
+        onClose={closeDialog}
+        footer={
+          <View class="flex-row items-center gap-2">
+            <Button label={() => t("common.cancel")} variant="ghost" onPress={closeDialog} />
+            <Button
+              label={() => (wtBusy() ? uiText("正在移除…", "Removing…") : t("wt.menuRemove"))}
+              variant="danger"
+              disabled={() => {
+                const dlg = activeDialog();
+                if (dlg?.kind !== "removeWorktree") return true;
+                return wtBusy() || (Boolean(dlg.isDirty) && !wtForceRemove());
+              }}
+              onPress={async () => {
+                const dlg = activeDialog();
+                if (dlg?.kind !== "removeWorktree") return;
+                wtBusy.set(true);
+                try {
+                  const task = await GitCrest.removeWorktree(
+                    dlg.repoId,
+                    dlg.path,
+                    wtForceRemove(),
+                  );
+                  upsertTask(task);
+                  closeDialog();
+                  pushNotice("success", uiText("正在移除工作树…", "Removing worktree…"), dlg.path);
+                  void getOrCreateRepoScope(dlg.repoId).refreshWorktrees();
+                } catch (err) {
+                  pushNotice("error", formatCoreError(err));
+                } finally {
+                  wtBusy.set(false);
+                }
+              }}
+            />
+          </View>
+        }
+      >
+        {() => {
+          const dlg = activeDialog();
+          if (dlg?.kind !== "removeWorktree") return null;
+          return (
+            <View class="flex-col gap-2.5">
+              <View class={`p-2.5 rounded-[6px] border ${palette().border} ${palette().canvas} flex-col gap-1`}>
+                {dlg.branch ? (
+                  <Text class={`text-[13px] font-semibold ${palette().text}`}>{dlg.branch}</Text>
+                ) : null}
+                <Text class={`text-[12px] font-mono ${palette().textMuted}`}>{dlg.path}</Text>
+              </View>
+              {dlg.isDirty ? (
+                <View class="flex-col gap-2">
+                  <View
+                    class={`px-2.5 py-2 rounded-[5px] border ${palette().warningBorder} ${palette().warningBg} flex-row items-center gap-2`}
+                  >
+                    <Icon name="warning" size={14} tone="warning" />
+                    <Text class={`text-[12px] flex-1 ${palette().warningText}`}>
+                      {() =>
+                        uiText(
+                          "该工作树包含未提交改动，必须勾选强制移除才会删除。",
+                          "This worktree has uncommitted changes. Confirm force removal to proceed.",
+                        )
+                      }
+                    </Text>
+                  </View>
+                  <View
+                    onPress={() => wtForceRemove.set(!wtForceRemove())}
+                    class="flex-row items-center gap-2 cursor-pointer"
+                  >
+                    <View
+                      class={`w-[14px] h-[14px] rounded-[3px] border items-center justify-center ${
+                        wtForceRemove()
+                          ? `${palette().accentBg} ${palette().accentBorder}`
+                          : `${palette().borderStrong} ${palette().canvas}`
+                      }`}
+                    >
+                      {wtForceRemove() ? <Icon name="check" size={10} tone="onAccent" /> : null}
+                    </View>
+                    <Text class={`text-[12.5px] ${palette().dangerText}`}>
+                      {() => uiText("强制移除并丢弃未提交改动", "Force remove and discard uncommitted changes")}
+                    </Text>
+                  </View>
+                </View>
+              ) : null}
+            </View>
+          );
+        }}
       </Dialog>
 
       {/* 9. Reflog & Safety Backups Dialog */}

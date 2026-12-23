@@ -73,6 +73,7 @@ pub fn load_real_history_page(
             author: commit.author_name.clone(),
             time_ago: format_relative_ms(commit.committed_at_ms),
             refs: commit_refs,
+            parents: commit.parents.clone(),
             is_head,
             is_merge,
         });

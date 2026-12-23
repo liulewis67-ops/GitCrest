@@ -18,7 +18,64 @@ export interface MenuActionItem {
   danger?: boolean;
   disabled?: boolean;
   separatorBefore?: boolean;
+  collapsibleGroup?: { id: string; label: string };
   onSelect: () => void;
+}
+
+export type MenuRenderEntry<
+  T extends Pick<MenuActionItem, "id" | "danger" | "separatorBefore" | "collapsibleGroup">,
+> =
+  | { kind: "item"; item: T; index: number; separated: boolean }
+  | {
+      kind: "group";
+      id: string;
+      label: string;
+      items: Array<{ item: T; index: number }>;
+      separated: boolean;
+    };
+
+/** Ported from v0.1.13 `src/shared/ui/ContextMenu.tsx`: consecutive items sharing a
+ *  `collapsibleGroup.id` fold under one toggle row by default when >= 2 items are present.
+ */
+export function groupMenuItems<
+  T extends Pick<MenuActionItem, "id" | "danger" | "separatorBefore" | "collapsibleGroup">,
+>(items: readonly T[]): MenuRenderEntry<T>[] {
+  const entries: MenuRenderEntry<T>[] = [];
+  let i = 0;
+  while (i < items.length) {
+    const current = items[i];
+    if (current.collapsibleGroup) {
+      const { id, label } = current.collapsibleGroup;
+      const run: Array<{ item: T; index: number }> = [];
+      let j = i;
+      while (j < items.length && items[j].collapsibleGroup?.id === id) {
+        run.push({ item: items[j], index: j });
+        j += 1;
+      }
+      if (run.length >= 2) {
+        entries.push({
+          kind: "group",
+          id,
+          label,
+          items: run,
+          separated: Boolean(current.separatorBefore),
+        });
+        i = j;
+        continue;
+      }
+    }
+    const prev = i > 0 ? items[i - 1] : undefined;
+    entries.push({
+      kind: "item",
+      item: current,
+      index: i,
+      separated:
+        Boolean(current.separatorBefore) ||
+        (Boolean(prev) && Boolean(current.danger) !== Boolean(prev?.danger)),
+    });
+    i += 1;
+  }
+  return entries;
 }
 
 export interface PopoverProps {
@@ -41,10 +98,25 @@ export function Popover(props: PopoverProps) {
       }
     }
   });
+  let registered = false;
   effect(() => {
-    if (!props.open()) return;
-    registerOpenPopover();
-    return () => unregisterOpenPopover();
+    if (!props.open()) {
+      if (registered) {
+        registered = false;
+        unregisterOpenPopover();
+      }
+      return;
+    }
+    if (!registered) {
+      registered = true;
+      registerOpenPopover();
+    }
+    return () => {
+      if (registered) {
+        registered = false;
+        unregisterOpenPopover();
+      }
+    };
   });
   return (
     <>
@@ -73,6 +145,53 @@ export interface ContextMenuProps {
 }
 
 export function ContextMenu(props: ContextMenuProps) {
+  const expandedGroups = signal<Record<string, boolean>>({});
+  effect(() => {
+    if (!props.open()) {
+      expandedGroups.set({});
+    }
+  });
+
+  function toggleGroup(id: string) {
+    const cur = expandedGroups();
+    expandedGroups.set({ ...cur, [id]: !cur[id] });
+  }
+
+  function renderItemRow(item: MenuActionItem, indented = false) {
+    const p = palette();
+    return (
+      <View
+        onPress={() => {
+          if (item.disabled) return;
+          props.onClose();
+          item.onSelect();
+        }}
+        class={`flex-row items-center justify-between gap-2.5 ${
+          indented ? "pl-5 pr-2.5" : "px-2.5"
+        } py-1.5 rounded-[4px] ${
+          item.disabled ? "opacity-45" : `cursor-pointer ${p.hoverAccentSoft}`
+        }`}
+      >
+        <View class="flex-row items-center gap-2 flex-1 min-w-0">
+          {item.icon ? (
+            <Icon name={item.icon} size={14} tone={item.danger ? "danger" : "muted"} />
+          ) : (
+            <View class="w-[14px]" />
+          )}
+          <View class="flex-col gap-0.5 flex-1 min-w-0">
+            <Text class={`text-[13px] truncate ${item.danger ? p.dangerText : p.text}`}>
+              {item.label}
+            </Text>
+            {item.disabled && item.hint ? (
+              <Text class={`text-[11px] ${p.textMuted}`}>{item.hint}</Text>
+            ) : null}
+          </View>
+        </View>
+        {item.shortcut ? <Kbd label={item.shortcut} /> : null}
+      </View>
+    );
+  }
+
   return (
     <Popover
       open={props.open}
@@ -80,53 +199,58 @@ export function ContextMenu(props: ContextMenuProps) {
       widthClass={props.widthClass ?? "w-60"}
       align={props.align ?? "right"}
     >
-      <View class="flex-col gap-0.5">
-        {() =>
-          props.items().map((item) => (
-            <View class="flex-col">
-              {item.separatorBefore ? (
-                <View class={`my-1 border-b ${palette().border}`} />
-              ) : null}
-              <View
-                onPress={() => {
-                  if (item.disabled) return;
-                  props.onClose();
-                  item.onSelect();
-                }}
-                class={(() => {
-                  const p = palette();
-                  return `flex-row items-center justify-between gap-2.5 px-2.5 py-1.5 rounded-[4px] ${
-                    item.disabled ? "opacity-45" : `cursor-pointer ${p.hoverAccentSoft}`
-                  }`;
-                })()}
-              >
-                <View class="flex-row items-center gap-2 flex-1 min-w-0">
-                  {item.icon ? (
-                    <Icon
-                      name={item.icon}
-                      size={14}
-                      tone={item.danger ? "danger" : "muted"}
-                    />
-                  ) : null}
-                  <View class="flex-col gap-0.5 flex-1 min-w-0">
-                    <Text
-                      class={`text-[13px] ${
-                        item.danger ? palette().dangerText : palette().text
-                      }`}
-                    >
-                      {item.label}
-                    </Text>
-                    {item.hint ? (
-                      <Text class={`text-[12px] ${palette().textMuted}`}>{item.hint}</Text>
-                    ) : null}
+      <Scroll class="max-h-[420px]">
+        <View class="flex-col gap-0.5">
+          {() => {
+            const p = palette();
+            const entries = groupMenuItems(props.items());
+            const expandedMap = expandedGroups();
+            return entries.map((entry) => {
+              if (entry.kind === "item") {
+                return (
+                  <View class="flex-col">
+                    {entry.separated ? <View class={`my-1 border-b ${p.border}`} /> : null}
+                    {renderItemRow(entry.item)}
                   </View>
+                );
+              }
+              const isExpanded = Boolean(expandedMap[entry.id]);
+              return (
+                <View class="flex-col">
+                  {entry.separated ? <View class={`my-1 border-b ${p.border}`} /> : null}
+                  <View
+                    onPress={() => toggleGroup(entry.id)}
+                    class={`flex-row items-center justify-between gap-2 px-2.5 py-1.5 rounded-[4px] cursor-pointer ${p.hoverAccentSoft}`}
+                  >
+                    <View class="flex-row items-center gap-2 flex-1 min-w-0">
+                      <View class="w-[14px]" />
+                      <Text class={`text-[13px] font-medium truncate ${p.textSecondary}`}>
+                        {entry.label}
+                      </Text>
+                    </View>
+                    <Icon name={isExpanded ? "chevronDown" : "chevronRight"} size={12} tone="muted" />
+                  </View>
+                  {isExpanded ? (
+                    <View class="flex-col gap-0.5">
+                      {entry.items.map(({ item }, subIndex) => {
+                        const subSeparated =
+                          subIndex > 0 &&
+                          Boolean(item.danger) !== Boolean(entry.items[subIndex - 1].item.danger);
+                        return (
+                          <View class="flex-col">
+                            {subSeparated ? <View class={`my-1 border-b ${p.border}`} /> : null}
+                            {renderItemRow(item, true)}
+                          </View>
+                        );
+                      })}
+                    </View>
+                  ) : null}
                 </View>
-                {item.shortcut ? <Kbd label={item.shortcut} /> : null}
-              </View>
-            </View>
-          ))
-        }
-      </View>
+              );
+            });
+          }}
+        </View>
+      </Scroll>
     </Popover>
   );
 }

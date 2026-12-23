@@ -987,8 +987,29 @@ export const NativeDiffView = nativeComponent<
 export const NativeCommitGraph = nativeComponent<
   { graphId: string; selectedOid: string },
   {
-    selectCommit: { oid: string; row: number; subject: string };
-    contextCommit: { oid: string; row: number; subject: string };
+    selectCommit: {
+      oid: string;
+      row: number;
+      subject: string;
+      parentOids?: string[];
+      childOids?: string[];
+    };
+    contextCommit: {
+      oid: string;
+      row: number;
+      subject: string;
+      x?: number;
+      y?: number;
+      viewportWidth?: number;
+      viewportHeight?: number;
+      windowX?: number;
+      windowY?: number;
+      windowWidth?: number;
+      windowHeight?: number;
+      parentOids?: string[];
+      childOids?: string[];
+      firstParentParentOids?: string[];
+    };
   }
 >("gitcrest.commitGraph", {
   props: ["graphId", "selectedOid"],

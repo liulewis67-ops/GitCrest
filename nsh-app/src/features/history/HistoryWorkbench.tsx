@@ -8,19 +8,14 @@ import { GitCrest, NativeCommitGraph, NativeDiffView } from "../../api/native";
 import {
   Badge,
   Button,
-  ContextMenu,
   Icon,
   IconButton,
   Popover,
-  type MenuActionItem,
 } from "../../components";
-import {
-  buildHeadIdentity,
-  resolveCommitActionAvailability,
-} from "../../domain/commit-action-policy";
 import { t, uiText } from "../../domain/i18n";
 import {
   activeRepository,
+  closeFloatingCommitMenu,
   diffLayout,
   HISTORY_DIFF_HEIGHT,
   historyDiffHeight,
@@ -29,7 +24,7 @@ import {
   inspectorWidth,
   leftRailWidth,
   openDialog,
-  pushNotice,
+  openFloatingCommitMenu,
   setDiffLayout,
   setHistoryDiffHeight,
   setInspectorWidth,
@@ -48,204 +43,21 @@ export interface HistoryWorkbenchProps {
 }
 
 export function HistoryWorkbench(props: HistoryWorkbenchProps) {
-  const contextTarget = signal<{ oid: string; subject: string } | null>(null);
   const filtersOpen = signal(false);
 
   function runSearch() {
     filtersOpen.set(false);
+    closeFloatingCommitMenu();
     void props.scope.loadHistory(0, 100);
   }
 
   function clearFilters() {
+    closeFloatingCommitMenu();
     props.scope.historySearchQuery.set("");
     props.scope.historyAuthorFilter.set("");
     props.scope.historyPathFilter.set("");
     props.scope.historyBranchFilter.set("");
     void props.scope.loadHistory(0, 100);
-  }
-
-  function commitActionItems(target: { oid: string; subject: string }): MenuActionItem[] {
-    const repo = activeRepository();
-    const status = props.scope.statusSummary();
-    const headIdentity = buildHeadIdentity({
-      branch: repo?.branch || null,
-      detached: repo?.detached ?? false,
-      head: repo?.head || null,
-    });
-    const availability = resolveCommitActionAvailability({
-      connected: true,
-      repositoryAvailable: repo?.availability !== "missing",
-      repositoryState: repo?.state ?? "normal",
-      hasBlockingTask: false,
-      hasWorktreeChanges: status.totalFiles > 0,
-      headOid: repo?.head || undefined,
-      headIdentity,
-      target: {
-        oid: target.oid,
-        subject: target.subject,
-        isHead: Boolean(repo?.head && repo.head === target.oid),
-      },
-    });
-
-    return [
-      {
-        id: "copy-sha",
-        label: uiText(`复制提交 SHA (${target.oid.slice(0, 7)})`, `Copy commit SHA (${target.oid.slice(0, 7)})`),
-        icon: "copy",
-        onSelect: () => {
-          GitCrest.copyToClipboard(target.oid);
-          pushNotice("info", uiText("已复制提交 SHA", "Copied commit SHA"), target.oid.slice(0, 7));
-        },
-      },
-      {
-        id: "copy-subject",
-        label: uiText("复制提交信息", "Copy commit subject"),
-        icon: "copy",
-        onSelect: () => {
-          GitCrest.copyToClipboard(target.subject);
-          pushNotice("info", uiText("已复制提交信息", "Copied commit message"));
-        },
-      },
-      {
-        id: "create-branch",
-        label: uiText("在此处新建分支…", "Create branch here…"),
-        icon: "branch",
-        separatorBefore: true,
-        onSelect: () =>
-          openDialog({
-            kind: "createBranch",
-            repoId: props.scope.repoId,
-            startPoint: target.oid,
-          }),
-      },
-      {
-        id: "create-tag",
-        label: uiText("在此处新建标签…", "Create tag here…"),
-        icon: "tag",
-        onSelect: () =>
-          openDialog({
-            kind: "createTag",
-            repoId: props.scope.repoId,
-            oid: target.oid,
-          }),
-      },
-      {
-        id: "checkout-commit",
-        label: uiText("检出此提交（分离 HEAD）", "Checkout commit (detached HEAD)"),
-        icon: "cornerDownRight",
-        disabled: !availability.checkoutCommit.enabled,
-        onSelect: () => void props.scope.switchBranch(target.oid, false, true),
-      },
-      {
-        id: "cherry-pick",
-        label: uiText("遴选此提交 (Cherry-pick)…", "Cherry-pick commit…"),
-        icon: "commit",
-        separatorBefore: true,
-        disabled: !availability.cherryPick.enabled,
-        onSelect: () =>
-          openDialog({
-            kind: "workflow",
-            repoId: props.scope.repoId,
-            action: "cherryPick",
-            targetOid: target.oid,
-          }),
-      },
-      {
-        id: "revert",
-        label: uiText("还原此提交 (Revert)…", "Revert commit…"),
-        icon: "undo",
-        disabled: !availability.revert.enabled,
-        onSelect: () =>
-          openDialog({
-            kind: "workflow",
-            repoId: props.scope.repoId,
-            action: "revert",
-            targetOid: target.oid,
-          }),
-      },
-      {
-        id: "merge",
-        label: uiText("合并此提交到 HEAD…", "Merge commit into HEAD…"),
-        icon: "merge",
-        disabled: !availability.merge.enabled,
-        onSelect: () =>
-          openDialog({
-            kind: "workflow",
-            repoId: props.scope.repoId,
-            action: "merge",
-            targetOid: target.oid,
-          }),
-      },
-      {
-        id: "interactive-rebase",
-        label: uiText("交互式变基到此处…", "Interactive rebase onto here…"),
-        icon: "branch",
-        disabled: !availability.reset.enabled,
-        onSelect: () =>
-          openDialog({
-            kind: "interactiveRebase",
-            repoId: props.scope.repoId,
-            ontoOid: target.oid,
-          }),
-      },
-      {
-        id: "compare-head",
-        label: uiText("与 HEAD 对比…", "Compare with HEAD…"),
-        icon: "changes",
-        separatorBefore: true,
-        onSelect: () =>
-          openDialog({
-            kind: "compare",
-            repoId: props.scope.repoId,
-            base: target.oid,
-            head: "HEAD",
-          }),
-      },
-      {
-        id: "create-patch",
-        label: uiText("导出补丁 (.patch)…", "Export patch (.patch)…"),
-        icon: "download",
-        onSelect: () => void props.scope.exportCommitPatch(target.oid),
-      },
-      {
-        id: "reset-soft",
-        label: uiText("重置当前分支到此处 (Soft)…", "Reset current branch here (Soft)…"),
-        separatorBefore: true,
-        disabled: !availability.reset.enabled,
-        onSelect: () =>
-          openDialog({
-            kind: "reset",
-            repoId: props.scope.repoId,
-            targetOid: target.oid,
-            initialMode: "soft",
-          }),
-      },
-      {
-        id: "reset-mixed",
-        label: uiText("重置当前分支到此处 (Mixed)…", "Reset current branch here (Mixed)…"),
-        disabled: !availability.reset.enabled,
-        onSelect: () =>
-          openDialog({
-            kind: "reset",
-            repoId: props.scope.repoId,
-            targetOid: target.oid,
-            initialMode: "mixed",
-          }),
-      },
-      {
-        id: "reset-hard",
-        label: uiText("重置当前分支到此处 (Hard)…", "Reset current branch here (Hard)…"),
-        danger: true,
-        disabled: !availability.reset.enabled,
-        onSelect: () =>
-          openDialog({
-            kind: "reset",
-            repoId: props.scope.repoId,
-            targetOid: target.oid,
-            initialMode: "hard",
-          }),
-      },
-    ];
   }
 
   return (
@@ -473,53 +285,52 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
           );
         }}
 
-        {/* Right-Click Commit Actions Context Menu Bar */}
-        {() => {
-          const target = contextTarget();
-          if (!target) return null;
-          return (
-            <View class="relative z-40">
-              <View
-                class={`px-3 py-1 border-b ${palette().border} ${palette().accentSoftBg} flex-row items-center justify-between`}
-              >
-                <Text class={`text-[12px] font-medium truncate ${palette().accentStrongText}`}>
-                  {`${target.oid.slice(0, 7)} — ${target.subject}`}
-                </Text>
-                <IconButton
-                  svgIcon="close"
-                  iconSize={12}
-                  size="xs"
-                  onPress={() => contextTarget.set(null)}
-                />
-              </View>
-              <ContextMenu
-                open={() => Boolean(contextTarget())}
-                items={() => commitActionItems(target)}
-                onClose={() => contextTarget.set(null)}
-              />
-            </View>
-          );
-        }}
-
         {/* Top: 120Hz Native Commit Graph + Resizable Bottom Selected Commit File Diff */}
-        <View class="flex-1 min-h-0 min-w-0">
+        <View class="relative flex-1 min-h-0 min-w-0">
           <ResizablePanelGroup
             axis="vertical"
             handleClass={palette().resizeHandleClass}
             handleThumbClass={palette().resizeThumbClass}
           >
-            <ResizablePanel minSize={140} class="flex-col min-w-0">
+            <ResizablePanel minSize={140} class="relative flex-col min-w-0">
               <NativeCommitGraph
                 class="flex-1 min-h-0"
                 graphId={props.scope.graphId()}
                 selectedOid={props.scope.selectedCommitOid()}
                 onSelectCommit={(e: { oid: string; subject: string }) => {
-                  contextTarget.set(null);
+                  closeFloatingCommitMenu();
                   void props.scope.inspectCommit(e.oid);
                 }}
-                onContextCommit={(e: { oid: string; subject: string }) => {
-                  void props.scope.inspectCommit(e.oid);
-                  contextTarget.set({ oid: e.oid, subject: e.subject });
+                onContextCommit={(e: {
+                  oid: string;
+                  subject: string;
+                  x?: number;
+                  y?: number;
+                  viewportWidth?: number;
+                  viewportHeight?: number;
+                  windowX?: number;
+                  windowY?: number;
+                  windowWidth?: number;
+                  windowHeight?: number;
+                  parentOids?: string[];
+                  childOids?: string[];
+                  firstParentParentOids?: string[];
+                }) => {
+                  if (props.scope.selectedCommitOid() !== e.oid) {
+                    void props.scope.inspectCommit(e.oid);
+                  }
+                  openFloatingCommitMenu({
+                    repoId: props.scope.repoId,
+                    oid: e.oid,
+                    subject: e.subject,
+                    x: e.windowX ?? e.x ?? 280,
+                    y: e.windowY ?? e.y ?? 160,
+                    windowWidth: e.windowWidth ?? 1240,
+                    windowHeight: e.windowHeight ?? 760,
+                    parentOids: e.parentOids,
+                    childOids: e.childOids,
+                    firstParentParentOids: e.firstParentParentOids,
+                  });
                 }}
               />
             </ResizablePanel>

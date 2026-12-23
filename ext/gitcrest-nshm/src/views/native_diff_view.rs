@@ -2,9 +2,9 @@ use std::{ops::Range, sync::Arc};
 
 use gitcrest_syntax::HighlightTokenKind;
 use gpui_kit::{
-    AnyElement, App, FocusHandle, HighlightStyle, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, ScrollStrategy, SharedString, Styled, StyledText, UniformListScrollHandle,
-    Window, div, px, rgb, rgba, uniform_list,
+    AnyElement, App, AppContext, Entity, FocusHandle, HighlightStyle, InteractiveElement,
+    IntoElement, MouseButton, ParentElement, ScrollStrategy, SharedString, Styled, StyledText,
+    UniformListScrollHandle, Window, div, px, rgb, rgba, uniform_list,
 };
 use nsh_platform_gpui::{ComponentContext, NativeComponent};
 use serde_json::{Value, json};
@@ -24,6 +24,7 @@ pub struct NativeDiffView {
     scroll_to_line: u32,
     scroll_handle: UniformListScrollHandle,
     focus: Option<FocusHandle>,
+    state_entity: Option<Entity<u64>>,
 }
 
 impl NativeDiffView {
@@ -36,29 +37,43 @@ impl NativeDiffView {
             scroll_to_line: 0,
             scroll_handle: UniformListScrollHandle::new(),
             focus: None,
+            state_entity: None,
         })
+    }
+
+    fn bump_state(&self, cx: &mut App) {
+        if let Some(ref entity) = self.state_entity {
+            cx.update_entity(entity, |rev, cx| {
+                *rev = rev.wrapping_add(1);
+                cx.notify();
+            });
+        }
+        self.context.redraw();
     }
 }
 
 impl NativeComponent for NativeDiffView {
     fn takes_pointer(&self) -> bool {
-        false
+        !crate::is_overlay_active()
     }
 
     fn focus_handle(&self) -> Option<FocusHandle> {
         self.focus.clone()
     }
 
-    fn set_prop(&mut self, name: &str, value: Option<&Value>, _: &mut Window, _: &mut App) {
+    fn set_prop(&mut self, name: &str, value: Option<&Value>, _: &mut Window, cx: &mut App) {
         match name {
             "sessionId" => {
                 self.session_id = value.and_then(Value::as_str).unwrap_or("").to_owned();
+                self.bump_state(cx);
             }
             "layout" => {
                 self.split_layout = value.and_then(Value::as_str).unwrap_or("split") != "unified";
+                self.bump_state(cx);
             }
             "interactiveStaging" => {
                 self.interactive_staging = value.and_then(Value::as_bool).unwrap_or(true);
+                self.bump_state(cx);
             }
             "scrollToLine" => {
                 let next_line = value.and_then(Value::as_u64).unwrap_or(0) as u32;
@@ -73,6 +88,7 @@ impl NativeComponent for NativeDiffView {
                                 .scroll_to_item(target_idx, ScrollStrategy::Center);
                         }
                     }
+                    self.bump_state(cx);
                 } else if next_line == 0 {
                     self.scroll_to_line = 0;
                 }
@@ -83,6 +99,10 @@ impl NativeComponent for NativeDiffView {
 
     fn render(&mut self, _: &mut Window, cx: &mut App) -> Option<AnyElement> {
         let focus = self.focus.get_or_insert_with(|| cx.focus_handle()).clone();
+        let state_entity = self
+            .state_entity
+            .get_or_insert_with(|| cx.new(|_| 0u64))
+            .clone();
         let pal = current_palette();
         let bg = rgb(pal.surface);
         let canvas_sep = rgb(pal.canvas);
@@ -112,12 +132,14 @@ impl NativeComponent for NativeDiffView {
 
         let row_count = session_arc.read().unwrap().rows.len();
         let split_layout = self.split_layout;
-        let interactive = self.interactive_staging && !crate::is_overlay_active();
+        let interactive = self.interactive_staging;
         let context = self.context.clone();
         let session_for_list = Arc::clone(&session_arc);
 
-        let list = uniform_list("gitcrest-native-diff-list", row_count, move |range, _, _| {
+        let mut list = uniform_list("gitcrest-native-diff-list", row_count, move |range, _, cx| {
+            let _rev = *state_entity.read(cx);
             let guard = session_for_list.read().unwrap();
+            let state_for_click = state_entity.clone();
             range
                 .map(|row_idx| {
                     let row = &guard.rows[row_idx];
@@ -148,9 +170,14 @@ impl NativeComponent for NativeDiffView {
                     };
 
                     if interactive && row.is_change {
+                        let entity_click = state_for_click.clone();
                         row_el
                             .cursor_pointer()
-                            .on_mouse_down(MouseButton::Left, move |_, _, _| {
+                            .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                                if crate::is_overlay_active() {
+                                    return;
+                                }
+                                cx.stop_propagation();
                                 let mut w = session_click.write().unwrap();
                                 let now_selected = if w.selected_rows.contains(&row_idx) {
                                     w.selected_rows.remove(&row_idx);
@@ -160,6 +187,11 @@ impl NativeComponent for NativeDiffView {
                                     true
                                 };
                                 let count = w.selected_rows.len();
+                                drop(w);
+                                cx.update_entity(&entity_click, |rev, cx| {
+                                    *rev = rev.wrapping_add(1);
+                                    cx.notify();
+                                });
                                 ctx_click.emit(
                                     "selectLine",
                                     json!({
@@ -178,6 +210,9 @@ impl NativeComponent for NativeDiffView {
         })
         .size_full()
         .track_scroll(&self.scroll_handle);
+        if crate::is_overlay_active() {
+            list = list.overflow_y_hidden();
+        }
 
         Some(
             div()

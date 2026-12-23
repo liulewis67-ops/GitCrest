@@ -11,9 +11,10 @@ import {
   focusMode,
   inspectorVisible,
   openDialog,
-  sidebarVisible,
+  toggleBranchPicker,
   toggleInspector,
-  toggleSidebar,
+  toggleWorktreePicker,
+  toolbarPicker,
   type RepoWorkspaceScope,
   type WorkspaceMode,
 } from "../../stores";
@@ -42,47 +43,68 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
         const conflictCount = status.conflictedCount;
         const worktrees = scope.worktrees();
         const currentWt = worktrees.find((w) => w.isCurrent);
-        const wtName = currentWt
-          ? currentWt.path.split(/[\\/]/).filter(Boolean).pop() || currentWt.path
-          : "";
+        const wtPath = currentWt?.path || repo.path;
+        const wtName = wtPath.split(/[\\/]/).filter(Boolean).pop() || repo.name || wtPath;
         const mode = props.activeMode();
+        const activePicker = toolbarPicker();
+        const wtPickerOpen = activePicker?.kind === "worktree" && activePicker.repoId === repo.repoId;
+        const branchPickerOpen = activePicker?.kind === "branch" && activePicker.repoId === repo.repoId;
 
         return (
           <View
             class={`h-[44px] flex-row items-center justify-between px-3 border-b ${palette().border} ${palette().surface} gap-3`}
           >
-            {/* Left: Repository Context (Worktree + Branch) | Sync Group (Fetch / Pull / Push) + Fetch All */}
+            {/* Left: Repository Context (Worktree Switcher + Branch Switcher) | Sync Group (Fetch / Pull / Push) + Fetch All */}
             <View class="flex-row items-center gap-2 flex-1 min-w-0">
-              {/* Context group */}
+              {/* Context group matching v0.1.13 (`WorktreeSwitcher` + `BranchSelector`) */}
               <View class={`flex-row items-center gap-1 pr-2 border-r ${palette().border} min-w-0`}>
-                {worktrees.length > 1 && wtName ? (
+                {/* Worktree Switcher Trigger (always shown like v0.1.13) */}
+                {wtName ? (
                   <View
-                    onPress={() => openDialog({ kind: "branchSwitcher", repoId: repo.repoId })}
-                    class={`flex-row items-center gap-1.5 h-[30px] px-2 rounded-[5px] cursor-pointer max-w-[150px] ${palette().hoverSurface}`}
+                    tooltip={makeTooltip(() => t("wts.title", { path: wtPath }))}
+                    onPress={() => toggleWorktreePicker(repo.repoId)}
+                    class={`flex-row items-center gap-1.5 h-[30px] px-2 rounded-[5px] border cursor-pointer max-w-[160px] ${
+                      wtPickerOpen
+                        ? `${palette().accentSoftBg} ${palette().accentBorder}`
+                        : `border-transparent ${palette().hoverSurface}`
+                    }`}
                   >
-                    <Icon name="folder" size={14} tone="muted" />
-                    <Text class={`text-[13px] truncate ${palette().textSecondary}`}>{wtName}</Text>
+                    <Icon
+                      name="folder"
+                      size={14}
+                      tone={wtPickerOpen ? "accentStrong" : "muted"}
+                    />
+                    <Text
+                      class={`text-[13px] truncate ${
+                        wtPickerOpen ? `font-medium ${palette().text}` : palette().textSecondary
+                      }`}
+                    >
+                      {wtName}
+                    </Text>
+                    <Icon name="chevronDown" size={11} tone="muted" />
                   </View>
                 ) : null}
 
-                {/* Branch Selector Button */}
+                {/* Branch Selector Dropdown Trigger */}
                 <View
                   tooltip={makeTooltip(() =>
                     repo.detached
                       ? t("page.detached", { oid: repo.head ? repo.head.slice(0, 7) : "" })
                       : `${t("picker.branch")}: ${repo.branch || t("page.unbornBranch")}`,
                   )}
-                  onPress={() => openDialog({ kind: "branchSwitcher", repoId: repo.repoId })}
+                  onPress={() => toggleBranchPicker(repo.repoId)}
                   class={`flex-row items-center gap-1.5 h-[30px] px-2 rounded-[5px] border cursor-pointer max-w-[230px] ${
                     repo.detached
                       ? `${palette().warningBorder} ${palette().warningBg}`
-                      : `border-transparent ${palette().hoverSurface}`
+                      : branchPickerOpen
+                        ? `${palette().accentSoftBg} ${palette().accentBorder}`
+                        : `border-transparent ${palette().hoverSurface}`
                   }`}
                 >
                   <Icon
                     name="branch"
                     size={14}
-                    tone={repo.detached ? "warning" : "muted"}
+                    tone={repo.detached ? "warning" : branchPickerOpen ? "accentStrong" : "muted"}
                   />
                   <Text
                     class={`text-[13px] font-semibold truncate ${
@@ -239,16 +261,8 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
               </View>
             </View>
 
-            {/* Right: Panel Toggles (Sidebar + Inspector) */}
+            {/* Right: Panel Toggle (Inspector in History view) */}
             <View class="flex-1 flex-row items-center justify-end gap-1.5 min-w-[72px]">
-              <IconButton
-                svgIcon={() => (sidebarVisible() ? "sidebarActive" : "sidebar")}
-                iconSize={16}
-                size="sm"
-                tooltip={() => t("sc.toggleSidebar")}
-                active={() => sidebarVisible()}
-                onPress={toggleSidebar}
-              />
               {mode === "history" ? (
                 <IconButton
                   svgIcon={() => (inspectorVisible() ? "inspectorActive" : "inspector")}

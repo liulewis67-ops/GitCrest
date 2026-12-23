@@ -22,6 +22,7 @@ export type ActiveDialog =
   | { kind: "createBranch"; repoId: string; startPoint?: string }
   | { kind: "createTag"; repoId: string; oid: string }
   | { kind: "addWorktree"; repoId: string; branch?: string; fromRemote?: boolean }
+  | { kind: "removeWorktree"; repoId: string; path: string; branch?: string; isDirty?: boolean }
   | { kind: "reflog"; repoId: string }
   | { kind: "compare"; repoId: string; base?: string; head?: string }
   | { kind: "submodules"; repoId: string }

@@ -24,11 +24,13 @@ import {
   commitComposerExpandedHeight,
   commitDescriptionOpen,
   diffLayout,
+  eventMenuPoint,
   focusMode,
   fullFileDiffMode,
   ignoreWhitespace,
   leftRailWidth,
   openDialog,
+  openFloatingContextMenu,
   pushNotice,
   setCommitComposerCollapsedHeight,
   setCommitComposerExpandedHeight,
@@ -40,6 +42,7 @@ import {
   toggleFocusMode,
   toggleFullFileDiffMode,
   toggleIgnoreWhitespace,
+  type PointerPositionEvent,
   type RepoWorkspaceScope,
 } from "../../stores";
 import { gitStatusChipClasses, gitStatusTextColor, palette } from "../../theme/tokens";
@@ -65,7 +68,6 @@ export interface ChangesWorkbenchProps {
 }
 
 export function ChangesWorkbench(props: ChangesWorkbenchProps) {
-  const contextRow = signal<VirtualStatusRow | null>(null);
   const moreMenuOpen = signal(false);
   const diffOptionsOpen = signal(false);
   const outlineVisible = signal(false);
@@ -393,34 +395,6 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                     </View>
                   </View>
 
-                  {/* File Context Menu Overlay */}
-                  {() => {
-                    const target = contextRow();
-                    if (!target) return null;
-                    return (
-                      <View class="relative z-40">
-                        <View
-                          class={`px-2.5 py-1 border-y ${palette().border} ${palette().accentSoftBg} flex-row items-center justify-between`}
-                        >
-                          <Text class={`text-[12px] font-medium truncate ${palette().accentStrongText}`}>
-                            {target.label}
-                          </Text>
-                          <IconButton
-                            svgIcon="close"
-                            iconSize={12}
-                            size="xs"
-                            onPress={() => contextRow.set(null)}
-                          />
-                        </View>
-                        <ContextMenu
-                          open={() => Boolean(contextRow())}
-                          items={() => fileMenuItems(target)}
-                          onClose={() => contextRow.set(null)}
-                        />
-                      </View>
-                    );
-                  }}
-
                   {/* Borderless Change Tree (v0.1.13 `.changeTree`) */}
                   <Scroll class="flex-1 min-h-0 px-1.5 pb-2">
                     {() => {
@@ -552,10 +526,20 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                         const parts = splitPathParts(row.path);
                         const showDir = !props.scope.statusSummary().treeMode && parts.dir;
 
+                        const openFileMenuAt = (event?: PointerPositionEvent) => {
+                          const pt = eventMenuPoint(event, 220, 260);
+                          openFloatingContextMenu({
+                            x: pt.x,
+                            y: pt.y,
+                            width: 236,
+                            items: fileMenuItems(row),
+                          });
+                        };
+
                         return (
                           <View
                             style={{ paddingLeft: indentPx }}
-                            onContextMenu={() => contextRow.set(row)}
+                            onContextMenu={(event?: PointerPositionEvent) => openFileMenuAt(event)}
                             class={`flex-row items-center gap-1 pr-1.5 min-h-[28px] rounded-[5px] ${
                               isSelectedFile()
                                 ? palette().accentSoftBg
@@ -638,7 +622,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                             </View>
 
                             <View
-                              onPress={() => contextRow.set(row)}
+                              onPress={(event?: PointerPositionEvent) => openFileMenuAt(event)}
                               class={`w-[22px] h-[22px] items-center justify-center rounded-[4px] cursor-pointer ${palette().hoverSurface}`}
                             >
                               <Icon name="more" size={12} tone="muted" />

@@ -57,6 +57,7 @@ pub struct CommitRenderNode {
     pub author: String,
     pub time_ago: String,
     pub refs: Vec<String>,
+    pub parents: Vec<String>,
     pub is_head: bool,
     pub is_merge: bool,
 }
@@ -443,7 +444,7 @@ pub fn build_benchmark_graph(graph_id: String, count: usize) -> CommitGraphData 
         };
         inputs.push(CommitGraphNodeInput {
             oid: oid.clone(),
-            parents,
+            parents: parents.clone(),
         });
         nodes.push(CommitRenderNode {
             oid,
@@ -456,6 +457,7 @@ pub fn build_benchmark_graph(graph_id: String, count: usize) -> CommitGraphData 
             },
             time_ago: format!("{}m ago", i + 1),
             refs,
+            parents,
             is_head: i == 0,
             is_merge,
         });

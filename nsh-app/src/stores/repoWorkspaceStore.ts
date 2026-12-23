@@ -78,6 +78,8 @@ export interface RepoWorkspaceScope {
   readonly selectedCommitOid: Signal<string>;
   readonly selectedCommitSubject: Signal<string>;
   readonly selectedCommitDetail: Signal<CommitDetailDto | null>;
+  readonly commitDetailLoading: Signal<boolean>;
+  readonly commitDetailError: Signal<string>;
   readonly selectedCommitFilePath: Signal<string>;
   readonly commitDiffSessionId: Signal<string>;
   readonly commitImageDiff: Signal<ImageDiffDto | null>;
@@ -168,6 +170,8 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
   const selectedCommitOid = signal("");
   const selectedCommitSubject = signal("");
   const selectedCommitDetail = signal<CommitDetailDto | null>(null);
+  const commitDetailLoading = signal(false);
+  const commitDetailError = signal("");
   const selectedCommitFilePath = signal("");
   const commitDiffSessionId = signal("");
   const commitImageDiff = signal<ImageDiffDto | null>(null);
@@ -486,21 +490,43 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     }
   }
 
+  let inspectSeq = 0;
+
   async function inspectCommit(oid: string) {
     if (!repoId || !oid) return;
+    const seq = ++inspectSeq;
+    const prevFilePath = selectedCommitFilePath();
     selectedCommitOid.set(oid);
-    selectedCommitFilePath.set("");
-    commitDiffSessionId.set("");
-    commitImageDiff.set(null);
+    commitDetailLoading.set(true);
+    commitDetailError.set("");
+    if (selectedCommitDetail()?.oid !== oid) {
+      selectedCommitDetail.set(null);
+      selectedCommitFilePath.set("");
+      commitDiffSessionId.set("");
+      commitImageDiff.set(null);
+    }
     try {
       const detail = await GitCrest.readCommitDetail(repoId, oid, false);
+      if (seq !== inspectSeq) return;
       selectedCommitDetail.set(detail);
       selectedCommitSubject.set(detail.message.split("\n")[0] ?? "");
-      if (detail.files.length > 0) {
-        await openCommitFileDiff(oid, detail.files[0].path);
+      commitDetailLoading.set(false);
+      // Match v0.1.13 `CommitChanges`: preserve open file if touched by this commit, else open first file.
+      const nextFile =
+        detail.files.find((f) => f.path === prevFilePath)?.path ?? detail.files[0]?.path ?? "";
+      if (nextFile) {
+        await openCommitFileDiff(oid, nextFile);
+      } else {
+        selectedCommitFilePath.set("");
+        commitDiffSessionId.set("");
+        commitImageDiff.set(null);
       }
     } catch (err) {
-      pushNotice("error", formatCoreError(err));
+      if (seq !== inspectSeq) return;
+      const msg = formatCoreError(err);
+      commitDetailLoading.set(false);
+      commitDetailError.set(msg);
+      pushNotice("error", msg);
     }
   }
 
@@ -696,6 +722,8 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     selectedCommitOid,
     selectedCommitSubject,
     selectedCommitDetail,
+    commitDetailLoading,
+    commitDetailError,
     selectedCommitFilePath,
     commitDiffSessionId,
     commitImageDiff,
