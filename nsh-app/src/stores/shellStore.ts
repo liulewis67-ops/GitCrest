@@ -6,10 +6,21 @@ import type { MenuActionItem } from "../components/Overlays";
 
 export type ShellPage = "welcome" | "workspace" | "settings";
 
+export type SettingsSectionId =
+  | "general"
+  | "accounts"
+  | "appearance"
+  | "languages"
+  | "shortcuts"
+  | "ai"
+  | "automations"
+  | "updates";
+
 export const desktopState = signal<DesktopState>(GitCrest.snapshot());
 GitCrest.on("change", (next) => desktopState.set(next));
 
 export const activePage = signal<ShellPage>("workspace");
+export const settingsSection = signal<SettingsSectionId>("general");
 export const commandPaletteOpen = signal(false);
 export const quickSettingsOpen = signal(false);
 export const newRepoMenuOpen = signal(false);
@@ -195,6 +206,11 @@ export function setActivePage(page: ShellPage) {
   floatingContextMenu.set(null);
   toolbarPicker.set(null);
   activePage.set(page);
+}
+
+export function openSettingsSection(section: SettingsSectionId) {
+  settingsSection.set(section);
+  setActivePage("settings");
 }
 
 export function closeTitlebarMenus() {

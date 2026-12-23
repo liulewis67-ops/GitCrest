@@ -29,27 +29,69 @@ export function hasBlockingWriteTask(repoId: string): boolean {
 }
 
 export function toggleTaskDrawer(force?: boolean) {
-  taskDrawerOpen.set(force ?? !taskDrawerOpen());
+  const next = force ?? !taskDrawerOpen();
+  taskDrawerOpen.set(next);
+  if (!next) {
+    highlightedTaskId.set(null);
+  }
 }
 
 export function openTaskCenterForTask(taskId?: string | null) {
-  taskDrawerOpen.set(true);
   if (taskId) {
     highlightedTaskId.set(taskId);
   }
+  taskDrawerOpen.set(true);
 }
 
+let inFlightRefresh: Promise<TaskDto[]> | null = null;
+let trailingDirty = false;
+let coalesceTimer: ReturnType<typeof setTimeout> | undefined;
+
 export async function refreshTasks(): Promise<TaskDto[]> {
-  tasksLoading.set(true);
-  try {
-    const list = await GitCrest.listTasks();
-    tasks.set(list);
-    return list;
-  } catch {
-    return tasks();
-  } finally {
-    tasksLoading.set(false);
+  if (coalesceTimer !== undefined) {
+    clearTimeout(coalesceTimer);
+    coalesceTimer = undefined;
   }
+  if (inFlightRefresh) {
+    trailingDirty = true;
+    return inFlightRefresh;
+  }
+  tasksLoading.set(true);
+  const run = (async () => {
+    try {
+      const list = await GitCrest.listTasks();
+      tasks.set(list);
+      return list;
+    } catch {
+      return tasks();
+    } finally {
+      tasksLoading.set(false);
+      inFlightRefresh = null;
+      if (trailingDirty) {
+        trailingDirty = false;
+        void refreshTasks();
+      }
+    }
+  })();
+  inFlightRefresh = run;
+  return run;
+}
+
+/** Coalesced event-driven task refresh (matches v0.1.13 `useTaskCenter.scheduleRefresh`). */
+export function scheduleTaskRefresh(coalesceWindowMs = 120) {
+  if (inFlightRefresh) {
+    trailingDirty = true;
+    return;
+  }
+  if (coalesceWindowMs <= 0) {
+    void refreshTasks();
+    return;
+  }
+  if (coalesceTimer !== undefined) return;
+  coalesceTimer = setTimeout(() => {
+    coalesceTimer = undefined;
+    void refreshTasks();
+  }, coalesceWindowMs);
 }
 
 export function upsertTask(task: TaskDto) {
@@ -64,9 +106,9 @@ export function upsertTask(task: TaskDto) {
   }
 }
 
-// Fine-grained EventBus subscription: only refreshes tasks on task/pipeline events (zero polling storm).
+// Fine-grained EventBus subscription: coalesces rapid task/pipeline bursts into clean refreshes.
 GitCrest.onGlobalEvent((ev) => {
   if (ev.eventType.startsWith("task.") || ev.eventType.startsWith("pipeline.")) {
-    void refreshTasks();
+    scheduleTaskRefresh(120);
   }
 });

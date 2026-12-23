@@ -31,26 +31,18 @@ import {
   resetShortcutBindings,
   setActivePage,
   setDiffLayout,
+  settingsSection,
   shortcutPreferences,
   taskRetentionDays,
   toggleCollapseUnchanged,
   toggleFullFileDiffMode,
   toggleIgnoreWhitespace,
+  type SettingsSectionId,
 } from "../../stores";
 import { previewTheme } from "../../theme/appearanceStore";
 import { palette } from "../../theme/tokens";
 import { AutomationsPanel } from "../pipelines/AutomationsPanel";
 import { AppearanceSection } from "./AppearanceSection";
-
-type SettingsSectionId =
-  | "general"
-  | "accounts"
-  | "appearance"
-  | "languages"
-  | "shortcuts"
-  | "ai"
-  | "automations"
-  | "updates";
 
 const SETTINGS_SECTIONS: ReadonlyArray<{ id: SettingsSectionId; labelKey: MessageKey }> = [
   { id: "general", labelKey: "settings.section.general" },
@@ -102,7 +94,7 @@ function SegmentedOption(props: {
 }
 
 export function SettingsPage() {
-  const section = signal<SettingsSectionId>("general");
+  const section = settingsSection;
   const shortcutQuery = signal("");
 
   // Identity & Signing state

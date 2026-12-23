@@ -99,6 +99,7 @@ pub struct WorkflowRecoverySummary {
     pub head_oid: Option<String>,
     pub dirty_paths: Vec<String>,
     pub conflicted_paths: Vec<String>,
+    pub omitted_conflicted_path_count: u32,
     pub can_continue: bool,
     pub can_skip: bool,
     pub can_abort: bool,
@@ -170,6 +171,8 @@ pub struct DurableOperationSummary {
     pub phase: String,
     pub status: String,
     pub wait_reason: Option<String>,
+    pub failure_code: Option<String>,
+    pub retained_backup_count: u32,
     pub version: i64,
     pub allowed_actions: Vec<String>,
     pub updated_at_ms: i64,
@@ -321,6 +324,8 @@ pub struct PipelineStepSummary {
     pub target_branch: String,
     pub remote: String,
     pub state: String,
+    pub merge_oid: Option<String>,
+    pub repo_context: Option<String>,
     pub message: Option<String>,
     pub workspace_failed: bool,
 }
@@ -577,6 +582,8 @@ fn pipeline_run_to_summary(run: PipelineRunDto) -> PipelineRunSummary {
                 target_branch: s.target_branch,
                 remote: s.remote,
                 state: s.state.to_owned(),
+                merge_oid: s.merge_oid,
+                repo_context: s.repo_context,
                 message: s.message,
                 workspace_failed: s.workspace_failed,
             })
@@ -700,6 +707,7 @@ impl ScopedCoreHandle {
             head_oid: preview.head_oid,
             dirty_paths: preview.dirty_paths,
             conflicted_paths: preview.conflicted_paths,
+            omitted_conflicted_path_count: preview.omitted_conflicted_path_count,
             can_continue: preview.can_continue,
             can_skip: preview.can_skip,
             can_abort: preview.can_abort,
@@ -1190,6 +1198,13 @@ impl ScopedCoreHandle {
                         format!("Pull (rebase) {remote}/{branch}")
                     }
                 };
+                let retained_backup_count = op
+                    .backups
+                    .iter()
+                    .filter(|b| {
+                        b.disposition == crate::domain::operation::BackupDisposition::Retained
+                    })
+                    .count() as u32;
                 DurableOperationSummary {
                     operation_id: op.operation_id,
                     repo_id: op.repo_id,
@@ -1197,6 +1212,8 @@ impl ScopedCoreHandle {
                     phase: to_camel_json_str(&op.state.phase),
                     status: to_camel_json_str(&op.state.status),
                     wait_reason: op.state.wait_reason.as_ref().map(to_camel_json_str),
+                    failure_code: op.state.failure_code.as_ref().map(to_camel_json_str),
+                    retained_backup_count,
                     version: op.version,
                     allowed_actions: view.allowed_actions.iter().map(to_camel_json_str).collect(),
                     updated_at_ms: op.updated_at_ms,

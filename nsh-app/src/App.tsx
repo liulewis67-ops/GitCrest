@@ -3,9 +3,8 @@
 // + strictly two repository views (Changes & History) + WelcomePage + SettingsPage + Task Center.
 
 import { effect, host, mount, Scroll, signal, Text, View } from "nsh";
-import { fileUriToLocalPath, GitCrest, NativeLogConsole } from "./api/native";
+import { fileUriToLocalPath, GitCrest } from "./api/native";
 import {
-  Badge,
   Button,
   Dialog,
   groupMenuItems,
@@ -27,6 +26,7 @@ import { HistoryWorkbench } from "./features/history/HistoryWorkbench";
 import { buildCommitActionItems } from "./features/history/commitMenuItems";
 import { OperationRecoveryBanner } from "./features/operations/OperationRecoveryBanner";
 import { SettingsPage } from "./features/settings/SettingsPage";
+import { TaskCenterDialog } from "./features/tasks";
 import { AppTitlebar } from "./features/titlebar/AppTitlebar";
 import { CommandPalette } from "./features/titlebar/CommandPalette";
 import { QuickGuideAndBranchDialogs } from "./features/titlebar/QuickGuideAndBranchDialogs";
@@ -54,7 +54,6 @@ import {
   floatingContextMenu,
   focusMode,
   getOrCreateRepoScope,
-  highlightedTaskId,
   isOpeningRepository,
   newRepoMenuOpen,
   openDialog,
@@ -70,8 +69,6 @@ import {
   resetShortcutBindings,
   setActivePage,
   taskDrawerOpen,
-  tasks,
-  toggleTaskDrawer,
   toolbarPicker,
   windowBounds,
   type WorkspaceMode,
@@ -82,8 +79,6 @@ import { palette } from "./theme/tokens";
 function MainWindowApp() {
   const dragOver = signal(false);
   const fallbackMode = signal<WorkspaceMode>("changes");
-  const selectedTaskId = signal<string | null>(null);
-  const taskLogRevision = signal(1);
   const expandedCommitMenuGroups = signal<Record<string, boolean>>({});
   const expandedContextMenuGroups = signal<Record<string, boolean>>({});
 
@@ -126,27 +121,8 @@ function MainWindowApp() {
     if (rid && openRepoIds().includes(rid)) {
       activateRepoTab(rid);
     }
-    if (tid) {
-      selectedTaskId.set(tid);
-    }
     openTaskCenterForTask(tid || null);
     void refreshTasks();
-  });
-
-  effect(() => {
-    const tid = highlightedTaskId() || selectedTaskId();
-    if (!taskDrawerOpen() || !tid) return;
-    const task = tasks().find((item) => item.taskId === tid);
-    if (!task) return;
-    const lines =
-      task.logs && task.logs.length > 0
-        ? task.logs
-        : [
-            `[${task.status}] ${task.operation} — ${task.phase}`,
-            ...(task.message ? [task.message] : []),
-          ];
-    const rev = GitCrest.setLogConsole(`task:${task.taskId}`, `${task.operation} (${task.status})`, lines);
-    queueMicrotask(() => taskLogRevision.set(rev));
   });
 
   // Start on WelcomePage when no repository is currently open.
@@ -434,145 +410,8 @@ function MainWindowApp() {
         </Scroll>
       </Dialog>
 
-      {/* Task Center Dialog (v0.1.13 `.taskCenter` + `.taskLedger` + NativeLogConsole) */}
-      <Dialog
-        open={() => taskDrawerOpen()}
-        title={() => t("titlebar.tasks")}
-        widthClass="w-[740px]"
-        onClose={() => toggleTaskDrawer(false)}
-        footer={
-          <Button
-            label={() => t("common.close")}
-            variant="secondary"
-            size="sm"
-            onPress={() => toggleTaskDrawer(false)}
-          />
-        }
-      >
-        <View class="flex-col gap-3">
-          <Scroll class="max-h-60">
-            {() => {
-              const list = tasks();
-              if (list.length === 0) {
-                return (
-                  <View
-                    class={`py-9 px-4 rounded-[8px] border border-dashed ${palette().border} ${palette().surfaceRaised} items-center`}
-                  >
-                    <Text class={`text-[13px] ${palette().textMuted}`}>
-                      {() => uiText("暂无后台 Git 任务。", "No background Git tasks yet.")}
-                    </Text>
-                  </View>
-                );
-              }
-              return (
-                <View
-                  class={`rounded-[8px] border ${palette().border} ${palette().surfaceRaised} overflow-hidden flex-col`}
-                >
-                  {list.map((task, idx) => {
-                    const isSelected = (selectedTaskId() || highlightedTaskId()) === task.taskId;
-                    const glyph =
-                      task.status === "succeeded"
-                        ? "circleCheck"
-                        : task.status === "failed"
-                          ? "error"
-                          : task.status === "waitingForInput"
-                            ? "warning"
-                            : "circle";
-                    const glyphTone =
-                      task.status === "succeeded"
-                        ? "success"
-                        : task.status === "failed"
-                          ? "danger"
-                          : task.status === "waitingForInput"
-                            ? "warning"
-                            : task.status === "running"
-                              ? "accentStrong"
-                              : "muted";
-                    return (
-                      <View
-                        onPress={() => {
-                          selectedTaskId.set(task.taskId);
-                          highlightedTaskId.set(task.taskId);
-                        }}
-                        class={`flex-row items-center justify-between px-3.5 py-2.5 cursor-pointer gap-2.5 ${
-                          idx > 0 ? `border-t ${palette().border}` : ""
-                        } ${isSelected ? palette().accentSoftBg : palette().hoverSoft}`}
-                      >
-                        <View class="flex-row items-start gap-2.5 flex-1 min-w-0">
-                          <View class="pt-0.5">
-                            <Icon name={glyph} size={14} tone={glyphTone} />
-                          </View>
-                          <View class="flex-col gap-0.5 flex-1 min-w-0">
-                            <Text class={`text-[13px] font-semibold ${palette().text}`}>
-                              {task.operation}
-                            </Text>
-                            <Text class={`text-[12px] truncate ${palette().textSecondary}`}>
-                              {task.message || task.phase}
-                            </Text>
-                          </View>
-                        </View>
-                        <View class="flex-row items-center gap-2">
-                          {task.status === "waitingForInput" && task.repoId ? (
-                            <Button
-                              label={() => t("cf.title")}
-                              icon="external"
-                              size="xs"
-                              variant="primary"
-                              onPress={() => {
-                                GitCrest.openConflictWindow(task.repoId, task.taskId, "");
-                                toggleTaskDrawer(false);
-                              }}
-                            />
-                          ) : null}
-                          {task.status === "queued" || task.status === "running" ? (
-                            <Button
-                              label={() => uiText("取消", "Cancel")}
-                              size="xs"
-                              variant="danger"
-                              onPress={() =>
-                                void GitCrest.cancelTask(task.taskId).then(() => refreshTasks())
-                              }
-                            />
-                          ) : null}
-                          <Badge
-                            label={task.status}
-                            tone={
-                              task.status === "failed"
-                                ? "danger"
-                                : task.status === "succeeded"
-                                  ? "success"
-                                  : task.status === "waitingForInput"
-                                    ? "warning"
-                                    : task.status === "running"
-                                      ? "accent"
-                                      : "neutral"
-                            }
-                          />
-                        </View>
-                      </View>
-                    );
-                  })}
-                </View>
-              );
-            }}
-          </Scroll>
-
-          {() => {
-            const tid = selectedTaskId() || highlightedTaskId() || tasks()[0]?.taskId;
-            if (!tid) return null;
-            return (
-              <View class="h-[200px] w-full">
-                <NativeLogConsole
-                  class="flex-1 min-h-0"
-                  consoleId={`task:${tid}`}
-                  revision={taskLogRevision()}
-                  followTail={true}
-                />
-              </View>
-            );
-          }}
-        </View>
-      </Dialog>
+      {/* Task Center Dialog (v0.1.13 `.taskCenter` + `.taskLedger` + recovery & collapsible logs) */}
+      <TaskCenterDialog />
 
       {/* Window-Root Topmost Floating Commit Context Menu (v0.1.13 collapsible groups) */}
       {() => {

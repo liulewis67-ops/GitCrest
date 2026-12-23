@@ -203,8 +203,19 @@ export function Phase4Dialogs() {
         editingRemote.set(null);
         void loadRemotes(dlg.repoId);
       } else if (dlg.kind === "clone") {
-        cloneUrl.set("");
-        cloneDir.set("");
+        cloneUrl.set(dlg.initialUrl ?? "");
+        if (dlg.targetPath) {
+          const cleaned = dlg.targetPath.replace(/[\\/]+$/, "");
+          const lastSep = Math.max(cleaned.lastIndexOf("/"), cleaned.lastIndexOf("\\"));
+          if (lastSep > 0) {
+            cloneParent.set(cleaned.slice(0, lastSep));
+            cloneDir.set(cleaned.slice(lastSep + 1));
+          } else {
+            cloneDir.set(cleaned);
+          }
+        } else {
+          cloneDir.set("");
+        }
         cloneBusy.set(false);
       } else if (dlg.kind === "createStash") {
         stashMsg.set("");

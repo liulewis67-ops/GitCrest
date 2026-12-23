@@ -32,7 +32,7 @@ export type ActiveDialog =
   | { kind: "pull"; repoId: string }
   | { kind: "push"; repoId: string }
   | { kind: "remotes"; repoId: string }
-  | { kind: "clone" }
+  | { kind: "clone"; initialUrl?: string; targetPath?: string }
   | { kind: "createStash"; repoId: string; paths?: string[] }
   | { kind: "branchSwitcher"; repoId: string }
   | { kind: "quickGuide" }

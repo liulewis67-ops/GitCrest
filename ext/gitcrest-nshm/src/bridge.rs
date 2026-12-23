@@ -6,9 +6,9 @@ use std::{
 };
 
 use gitcrest_core::{
-    BranchKind, ChangeCategory, CommitRequest, CoreEngine, DiffContext, DiffScope, HistoryFilters,
-    IgnoreMode, IgnoreTarget, Repository, ScopedCoreHandle, StagingAction, StagingRequest,
-    TaskSnapshot, TaskStatus, WindowCapability,
+    BranchKind, ChangeCategory, CommitRequest, CoreEngine, DiffContext, DiffScope, GitFailureCode,
+    HistoryFilters, IgnoreMode, IgnoreTarget, Repository, ScopedCoreHandle, StagingAction,
+    StagingRequest, TaskErrorCategory, TaskSnapshot, TaskStatus, WindowCapability,
 };
 use nsh_core::prelude::*;
 use tokio::sync::{oneshot, watch};
@@ -124,13 +124,23 @@ pub struct BranchDto {
 pub struct TaskDto {
     pub task_id: String,
     pub repo_id: String,
+    pub target_path: String,
+    pub result_repo_id: String,
     pub operation: String,
     pub status: String,
     pub phase: String,
+    pub has_progress: bool,
     pub progress: u32,
     pub message: String,
+    pub error_category: String,
+    pub failure_code: String,
+    pub has_exit_code: bool,
+    pub command_exit_code: i32,
+    pub diagnostics_truncated: bool,
     pub logs: Vec<String>,
+    pub created_at_ms: f64,
     pub updated_at_ms: f64,
+    pub cancel_requested: bool,
 }
 
 fn repo_to_dto(repo: Repository) -> RepositoryDto {
@@ -154,6 +164,37 @@ fn repo_to_dto(repo: Repository) -> RepositoryDto {
     }
 }
 
+fn task_error_category_str(category: TaskErrorCategory) -> &'static str {
+    match category {
+        TaskErrorCategory::Authentication => "authentication",
+        TaskErrorCategory::Network => "network",
+        TaskErrorCategory::GitUnavailable => "gitUnavailable",
+        TaskErrorCategory::CommandFailed => "commandFailed",
+        TaskErrorCategory::PushRejected => "pushRejected",
+        TaskErrorCategory::OutcomeUnknown => "outcomeUnknown",
+    }
+}
+
+fn git_failure_code_str(code: GitFailureCode) -> &'static str {
+    match code {
+        GitFailureCode::LocalChangesWouldBeOverwritten => "LOCAL_CHANGES_WOULD_BE_OVERWRITTEN",
+        GitFailureCode::UntrackedFilesWouldBeOverwritten => "UNTRACKED_FILES_WOULD_BE_OVERWRITTEN",
+        GitFailureCode::HistoryConflict => "HISTORY_CONFLICT",
+        GitFailureCode::RestoreConflict => "RESTORE_CONFLICT",
+        GitFailureCode::GitOperationPaused => "GIT_OPERATION_PAUSED",
+        GitFailureCode::AuthenticationFailed => "AUTHENTICATION_FAILED",
+        GitFailureCode::RemotePolicyRejected => "REMOTE_POLICY_REJECTED",
+        GitFailureCode::LeaseStale => "LEASE_STALE",
+        GitFailureCode::PushRejected => "PUSH_REJECTED",
+        GitFailureCode::PreconditionChanged => "PRECONDITION_CHANGED",
+        GitFailureCode::OutcomeUnknown => "OUTCOME_UNKNOWN",
+        GitFailureCode::GitUnavailable => "GIT_UNAVAILABLE",
+        GitFailureCode::Network => "NETWORK",
+        GitFailureCode::TimedOut => "TIMED_OUT",
+        GitFailureCode::CommandFailed => "COMMAND_FAILED",
+    }
+}
+
 fn task_to_dto(task: TaskSnapshot) -> TaskDto {
     let status = match task.status {
         TaskStatus::Queued => "queued",
@@ -166,13 +207,31 @@ fn task_to_dto(task: TaskSnapshot) -> TaskDto {
     TaskDto {
         task_id: task.task_id,
         repo_id: task.repo_id.unwrap_or_default(),
+        target_path: task.target_path.unwrap_or_default(),
+        result_repo_id: task.result_repo_id.unwrap_or_default(),
         operation: task.operation,
         status: status.to_owned(),
         phase: task.phase,
+        has_progress: task.progress.is_some(),
         progress: task.progress.unwrap_or(0) as u32,
         message: task.message.unwrap_or_default(),
+        error_category: task
+            .error_category
+            .map(task_error_category_str)
+            .unwrap_or("")
+            .to_owned(),
+        failure_code: task
+            .failure_code
+            .map(git_failure_code_str)
+            .unwrap_or("")
+            .to_owned(),
+        has_exit_code: task.command_exit_code.is_some(),
+        command_exit_code: task.command_exit_code.unwrap_or(0),
+        diagnostics_truncated: task.diagnostics_truncated,
         logs: task.logs,
+        created_at_ms: task.created_at_ms as f64,
         updated_at_ms: task.updated_at_ms as f64,
+        cancel_requested: task.cancel_requested,
     }
 }
 

@@ -167,6 +167,7 @@ export interface WorkflowRecoveryDto {
   headOid: string;
   dirtyPaths: string[];
   conflictedPaths: string[];
+  omittedConflictedPathCount: number;
   canContinue: boolean;
   canSkip: boolean;
   canAbort: boolean;
@@ -229,6 +230,8 @@ export interface DurableOperationDto {
   phase: string;
   status: string;
   waitReason: string;
+  failureCode: string;
+  retainedBackupCount: number;
   version: number;
   allowedActions: string[];
   updatedAtMs: number;
@@ -352,6 +355,8 @@ export interface PipelineStepDto {
   targetBranch: string;
   remote: string;
   state: string;
+  mergeOid: string;
+  repoContext: string;
   message: string;
   workspaceFailed: boolean;
 }
@@ -429,13 +434,23 @@ export interface AiSettingsDto {
 export interface TaskDto {
   taskId: string;
   repoId: string;
+  targetPath: string;
+  resultRepoId: string;
   operation: string;
   status: "queued" | "running" | "waitingForInput" | "succeeded" | "failed" | "cancelled" | string;
   phase: string;
+  hasProgress: boolean;
   progress: number;
   message: string;
+  errorCategory: string;
+  failureCode: string;
+  hasExitCode: boolean;
+  commandExitCode: number;
+  diagnosticsTruncated: boolean;
   logs: string[];
+  createdAtMs: number;
   updatedAtMs: number;
+  cancelRequested: boolean;
 }
 
 export interface RepoEventDto {
