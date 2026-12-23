@@ -1,6 +1,6 @@
-// Automations & Pipelines Panel:
-// Hook/Pipeline rules CRUD (repo & global), manual run execution, run recovery actions,
-// and 120Hz <NativeLogConsole /> streaming step execution logs.
+// Automations & Pipelines Panel aligned with Electron v0.1.13 (`DESIGN.md` Hook scope):
+// Opens on Global (all projects) by default, clean segmented scope switch, consistent card & input tokens,
+// 12px typography floor, manual run execution, recovery controls, and 120Hz <NativeLogConsole />.
 
 import { effect, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
@@ -10,13 +10,14 @@ import {
   type PipelineRuleDto,
   type PipelineRunDto,
 } from "../../api/native";
-import { Badge, Button } from "../../components";
-import { formatCoreError } from "../../domain/i18n";
+import { Badge, Button, IconButton } from "../../components";
+import { formatCoreError, uiText } from "../../domain/i18n";
 import { activeRepository, pushNotice } from "../../stores";
 import { palette } from "../../theme/tokens";
 
 export function AutomationsPanel() {
-  const scopeTab = signal<"repo" | "global">("repo");
+  // Per DESIGN.md: Hook settings open on Global (all projects) by default.
+  const scopeTab = signal<"global" | "repo">("global");
   const rules = signal<PipelineRuleDto[]>([]);
   const runs = signal<PipelineRunDto[]>([]);
   const selectedRunId = signal<string>("");
@@ -58,7 +59,11 @@ export function AutomationsPanel() {
     if (run.recovery) {
       lines.push(`WARN recovery required: ${run.recovery}`);
     }
-    const rev = GitCrest.setLogConsole(`pipeline:${run.runId}`, `${run.ruleName} (${run.status})`, lines);
+    const rev = GitCrest.setLogConsole(
+      `pipeline:${run.runId}`,
+      `${run.ruleName} (${run.status})`,
+      lines,
+    );
     logRevision.set(rev);
   }
 
@@ -76,15 +81,14 @@ export function AutomationsPanel() {
       if (activeRepository()?.repoId) {
         const fetchedRuns = await GitCrest.listPipelineRuns(activeRepository()!.repoId, 25);
         runs.set(fetchedRuns);
-        const chosen =
-          fetchedRuns.find((r) => r.runId === selectedRunId()) ?? fetchedRuns[0];
+        const chosen = fetchedRuns.find((r) => r.runId === selectedRunId()) ?? fetchedRuns[0];
         if (chosen) {
           selectedRunId.set(chosen.runId);
           syncRunLogs(chosen);
         }
       }
     } catch (err) {
-      pushNotice("error", "Could not load automation rules", formatCoreError(err));
+      pushNotice("error", uiText("无法加载自动化规则", "Could not load automation rules"), formatCoreError(err));
     } finally {
       loading.set(false);
     }
@@ -101,9 +105,9 @@ export function AutomationsPanel() {
     try {
       const saved = await GitCrest.savePipelineRulesJson(rid, JSON.stringify(nextRules));
       rules.set(saved);
-      pushNotice("success", "Saved automation rules");
+      pushNotice("success", uiText("已保存自动化规则", "Saved automation rules"));
     } catch (err) {
-      pushNotice("error", "Failed to save rules", formatCoreError(err));
+      pushNotice("error", uiText("保存规则失败", "Failed to save rules"), formatCoreError(err));
     }
   }
 
@@ -118,10 +122,7 @@ export function AutomationsPanel() {
       ? [
           {
             program: newCmdProgram().trim(),
-            args: newCmdArgs()
-              .trim()
-              .split(/\s+/)
-              .filter(Boolean),
+            args: newCmdArgs().trim().split(/\s+/).filter(Boolean),
             timeoutSeconds: 60,
           },
         ]
@@ -149,192 +150,329 @@ export function AutomationsPanel() {
 
   return (
     <View class="flex-col gap-4">
-      <View class="flex-row items-center justify-between">
-        <View class="flex-row items-center gap-1.5">
-          <Button
-            label="Repository Rules"
-            size="xs"
-            active={() => scopeTab() === "repo"}
-            onPress={() => scopeTab.set("repo")}
-          />
-          <Button
-            label="Global Rules"
-            size="xs"
-            active={() => scopeTab() === "global"}
-            onPress={() => scopeTab.set("global")}
+      {/* Scope Switcher Bar */}
+      <View
+        class={`p-4 rounded-[8px] border ${palette().border} ${palette().surface} flex-row items-center justify-between gap-3`}
+      >
+        <View class="flex-col gap-0.5 flex-1">
+          <Text class={`text-[13px] font-semibold ${palette().text}`}>
+            {() => uiText("规则作用域", "Rule scope")}
+          </Text>
+          <Text class={`text-[12px] ${palette().textMuted}`}>
+            {() =>
+              scopeTab() === "global"
+                ? uiText("全局规则适用于所有项目，可被仓库级同名规则覆盖。", "Global rules apply to all projects and can be overridden per repository.")
+                : activeRepository()
+                  ? uiText(`仅针对当前仓库（${activeRepository()!.name}）生效。`, `Applies only to the active repository (${activeRepository()!.name}).`)
+                  : uiText("请先打开一个仓库以配置项目级规则。", "Open a repository to configure project-scoped rules.")
+            }
+          </Text>
+        </View>
+        <View class="flex-row items-center gap-2">
+          <View
+            class={`flex-row items-center gap-0.5 p-[2px] rounded-[6px] border ${palette().borderStrong} ${palette().canvas}`}
+          >
+            <View
+              onPress={() => scopeTab.set("global")}
+              class={`px-3 h-[28px] items-center justify-center rounded-[4px] cursor-pointer ${
+                scopeTab() === "global"
+                  ? `${palette().surfaceRaised} border ${palette().borderStrong}`
+                  : palette().hoverSoft
+              }`}
+            >
+              <Text
+                class={`text-[13px] ${
+                  scopeTab() === "global" ? `font-semibold ${palette().text}` : palette().textSecondary
+                }`}
+              >
+                {() => uiText("全局规则", "Global")}
+              </Text>
+            </View>
+            <View
+              onPress={() => scopeTab.set("repo")}
+              class={`px-3 h-[28px] items-center justify-center rounded-[4px] cursor-pointer ${
+                scopeTab() === "repo"
+                  ? `${palette().surfaceRaised} border ${palette().borderStrong}`
+                  : palette().hoverSoft
+              }`}
+            >
+              <Text
+                class={`text-[13px] ${
+                  scopeTab() === "repo" ? `font-semibold ${palette().text}` : palette().textSecondary
+                }`}
+              >
+                {() => uiText("当前仓库", "Current repo")}
+              </Text>
+            </View>
+          </View>
+          <IconButton
+            svgIcon="refresh"
+            iconSize={14}
+            size="sm"
+            tooltip={() => uiText("刷新规则与运行记录", "Refresh rules and runs")}
+            onPress={() => void refresh()}
           />
         </View>
-        <Button
-          label={() => (loading() ? "Refreshing..." : "Refresh")}
-          size="xs"
-          variant="ghost"
-          onPress={() => void refresh()}
-        />
       </View>
 
-      {/* Existing Rules */}
-      <View class="flex-col gap-2">
-        <Text class={`text-xs font-semibold ${palette().text}`}>
-          Configured Hook & Merge Rules ({() => rules().length})
+      {/* Existing Rules Card */}
+      <View
+        class={`p-4 rounded-[8px] border ${palette().border} ${palette().surface} flex-col gap-3`}
+      >
+        <Text class={`text-[13px] font-semibold ${palette().text}`}>
+          {() =>
+            uiText(
+              `已配置的自动化与合并规则 (${rules().length})`,
+              `Configured hook & merge rules (${rules().length})`,
+            )
+          }
         </Text>
+
         {() => {
           const list = rules();
           if (list.length === 0) {
             return (
-              <View class={`p-3 rounded border ${palette().border} ${palette().surfaceSoft}`}>
-                <Text class={`text-xs ${palette().textMuted}`}>
-                  No pipeline or hook rules configured for this scope.
-                </Text>
-              </View>
+              <Text class={`text-[12px] ${palette().textMuted}`}>
+                {() =>
+                  uiText(
+                    "当前作用域下尚未配置任何自动化规则。",
+                    "No pipeline or hook rules configured for this scope.",
+                  )
+                }
+              </Text>
             );
           }
           const repo = activeRepository();
-          return list.map((rule) => (
-            <View
-              class={`p-2.5 rounded border ${palette().border} ${palette().surfaceSoft} flex-col gap-1.5`
-              }
-            >
-              <View class="flex-row items-center justify-between gap-2">
-                <View class="flex-row items-center gap-1.5">
-                  <Text class={`text-xs font-semibold ${palette().text}`}>{rule.name}</Text>
-                  <Badge label={rule.triggerKind} tone="accent" />
-                  <Badge label={rule.branchPattern} tone="neutral" />
-                </View>
-                <View class="flex-row items-center gap-1">
-                  <Button
-                    label={rule.enabled ? "Enabled" : "Disabled"}
-                    size="xs"
-                    active={rule.enabled}
-                    onPress={() =>
-                      void persistRules(
-                        rules().map((r) =>
-                          r.ruleId === rule.ruleId ? { ...r, enabled: !r.enabled } : r,
-                        ),
+          return (
+            <View class="flex-col gap-2">
+              {list.map((rule) => (
+                <View
+                  class={`p-3 rounded-[6px] border ${palette().border} ${palette().surfaceSoft} flex-col gap-2`}
+                >
+                  <View class="flex-row items-center justify-between gap-2">
+                    <View class="flex-row items-center gap-1.5 flex-wrap">
+                      <Text class={`text-[13px] font-semibold ${palette().text}`}>{rule.name}</Text>
+                      <Badge
+                        label={
+                          rule.triggerKind === "afterPush"
+                            ? uiText("推送后", "After push")
+                            : uiText("提交后", "After commit")
+                        }
+                        tone="accent"
+                      />
+                      <Badge label={rule.branchPattern} tone="neutral" />
+                    </View>
+                    <View class="flex-row items-center gap-1.5">
+                      <Button
+                        label={rule.enabled ? uiText("已启用", "Enabled") : uiText("已停用", "Disabled")}
+                        size="xs"
+                        active={rule.enabled}
+                        onPress={() =>
+                          void persistRules(
+                            rules().map((r) =>
+                              r.ruleId === rule.ruleId ? { ...r, enabled: !r.enabled } : r,
+                            ),
+                          )
+                        }
+                      />
+                      {repo && repo.head ? (
+                        <Button
+                          label={() => uiText("立即运行", "Run now")}
+                          size="xs"
+                          variant="primary"
+                          onPress={async () => {
+                            try {
+                              const run = await GitCrest.startPipelineRun(
+                                repo.repoId,
+                                rule.ruleId,
+                                repo.branch,
+                                repo.head,
+                                "",
+                              );
+                              pushNotice("success", uiText("已启动自动化任务", "Pipeline run started"), rule.name);
+                              selectedRunId.set(run.runId);
+                              await refresh();
+                            } catch (err) {
+                              pushNotice("error", uiText("启动失败", "Run failed"), formatCoreError(err));
+                            }
+                          }}
+                        />
+                      ) : null}
+                      <Button
+                        label={() => uiText("删除", "Delete")}
+                        size="xs"
+                        variant="danger"
+                        onPress={() =>
+                          void persistRules(rules().filter((r) => r.ruleId !== rule.ruleId))
+                        }
+                      />
+                    </View>
+                  </View>
+                  <Text class={`text-[12px] font-mono ${palette().textMuted}`}>
+                    {() =>
+                      uiText(
+                        `目标：${rule.targets.map((t) => `${t.remote}/${t.branch}`).join(", ") || "无"} · 命令：${rule.commands.map((c) => c.program).join(", ") || "无"}`,
+                        `Targets: ${rule.targets.map((t) => `${t.remote}/${t.branch}`).join(", ") || "none"} · Commands: ${rule.commands.map((c) => c.program).join(", ") || "none"}`,
                       )
                     }
-                  />
-                  {repo && repo.head ? (
-                    <Button
-                      label="Run Now"
-                      size="xs"
-                      variant="primary"
-                      onPress={async () => {
-                        try {
-                          const run = await GitCrest.startPipelineRun(
-                            repo.repoId,
-                            rule.ruleId,
-                            repo.branch,
-                            repo.head,
-                            "",
-                          );
-                          pushNotice("success", "Pipeline run started", rule.name);
-                          selectedRunId.set(run.runId);
-                          await refresh();
-                        } catch (err) {
-                          pushNotice("error", "Run failed", formatCoreError(err));
-                        }
-                      }}
-                    />
-                  ) : null}
-                  <Button
-                    label="Delete"
-                    size="xs"
-                    variant="danger"
-                    onPress={() =>
-                      void persistRules(rules().filter((r) => r.ruleId !== rule.ruleId))
-                    }
-                  />
+                  </Text>
                 </View>
-              </View>
-              <Text class={`text-[11px] ${palette().textMuted}`}>
-                Targets: {rule.targets.map((t) => `${t.remote}/${t.branch}`).join(", ") || "none"} ·
-                Commands: {rule.commands.map((c) => c.program).join(", ") || "none"}
-              </Text>
+              ))}
             </View>
-          ));
+          );
         }}
-      </View>
 
-      {/* Add Rule Form */}
-      <View class={`p-3 rounded-lg border ${palette().border} ${palette().surfaceSoft} flex-col gap-2`}>
-        <Text class={`text-xs font-semibold ${palette().text}`}>Add Automation Rule</Text>
-        <View class="flex-row items-center gap-1.5">
-          <Input
-            class={`flex-1 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
-            }
-            placeholder="Rule name (e.g. Auto-merge to develop)"
-            value={newName()}
-            onChange={({ value }: { value: string }) => newName.set(value)}
-          />
-          <Button
-            label={() => (newTrigger() === "afterPush" ? "After Push" : "After Commit")}
-            size="xs"
-            onPress={() =>
-              newTrigger.set(newTrigger() === "afterPush" ? "afterCommit" : "afterPush")
-            }
-          />
-        </View>
-        <View class="flex-row items-center gap-1.5">
-          <Input
-            class={`w-36 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
-            }
-            placeholder="Branch pattern (feature/*)"
-            value={newPattern()}
-            onChange={({ value }: { value: string }) => newPattern.set(value)}
-          />
-          <Input
-            class={`w-32 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
-            }
-            placeholder="Target branch"
-            value={newTargetBranch()}
-            onChange={({ value }: { value: string }) => newTargetBranch.set(value)}
-          />
-          <Input
-            class={`w-24 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
-            }
-            placeholder="Remote"
-            value={newTargetRemote()}
-            onChange={({ value }: { value: string }) => newTargetRemote.set(value)}
-          />
-        </View>
-        <View class="flex-row items-center gap-1.5">
-          <Input
-            class={`w-36 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
-            }
-            placeholder="Optional hook command (e.g. pnpm)"
-            value={newCmdProgram()}
-            onChange={({ value }: { value: string }) => newCmdProgram.set(value)}
-          />
-          <Input
-            class={`flex-1 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
-            }
-            placeholder="Command args (e.g. test --run)"
-            value={newCmdArgs()}
-            onChange={({ value }: { value: string }) => newCmdArgs.set(value)}
-          />
-          <Button
-            label="Add Rule"
-            size="xs"
-            variant="primary"
-            disabled={() => !newName().trim() || !newPattern().trim()}
-            onPress={() => void handleAddRule()}
-          />
+        {/* Add Rule Form */}
+        <View class={`pt-3.5 border-t ${palette().border} flex-col gap-3`}>
+          <View class="flex-row items-center justify-between gap-2">
+            <Text class={`text-[13px] font-semibold ${palette().text}`}>
+              {() => uiText("新增自动化规则", "Add automation rule")}
+            </Text>
+            <View
+              class={`flex-row items-center gap-0.5 p-[2px] rounded-[6px] border ${palette().borderStrong} ${palette().canvas}`}
+            >
+              <View
+                onPress={() => newTrigger.set("afterPush")}
+                class={`px-2.5 h-[26px] items-center justify-center rounded-[4px] cursor-pointer ${
+                  newTrigger() === "afterPush"
+                    ? `${palette().surfaceRaised} border ${palette().borderStrong}`
+                    : palette().hoverSoft
+                }`}
+              >
+                <Text
+                  class={`text-[12px] ${
+                    newTrigger() === "afterPush" ? `font-semibold ${palette().text}` : palette().textSecondary
+                  }`}
+                >
+                  {() => uiText("推送后触发", "After push")}
+                </Text>
+              </View>
+              <View
+                onPress={() => newTrigger.set("afterCommit")}
+                class={`px-2.5 h-[26px] items-center justify-center rounded-[4px] cursor-pointer ${
+                  newTrigger() === "afterCommit"
+                    ? `${palette().surfaceRaised} border ${palette().borderStrong}`
+                    : palette().hoverSoft
+                }`}
+              >
+                <Text
+                  class={`text-[12px] ${
+                    newTrigger() === "afterCommit" ? `font-semibold ${palette().text}` : palette().textSecondary
+                  }`}
+                >
+                  {() => uiText("提交后触发", "After commit")}
+                </Text>
+              </View>
+            </View>
+          </View>
+
+          <View class="flex-row items-end gap-2.5">
+            <View class="flex-1 flex-col gap-1.5">
+              <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
+                {() => uiText("规则名称", "Rule name")}
+              </Text>
+              <Input
+                class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
+                placeholder={uiText("例如：自动合并到 develop", "e.g. Auto-merge to develop")}
+                value={newName()}
+                onChange={({ value }: { value: string }) => newName.set(value)}
+              />
+            </View>
+            <View class="w-[150px] flex-col gap-1.5">
+              <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
+                {() => uiText("匹配分支", "Branch pattern")}
+              </Text>
+              <Input
+                class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
+                placeholder="feature/*"
+                value={newPattern()}
+                onChange={({ value }: { value: string }) => newPattern.set(value)}
+              />
+            </View>
+            <View class="w-[130px] flex-col gap-1.5">
+              <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
+                {() => uiText("目标分支", "Target branch")}
+              </Text>
+              <Input
+                class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
+                placeholder="develop"
+                value={newTargetBranch()}
+                onChange={({ value }: { value: string }) => newTargetBranch.set(value)}
+              />
+            </View>
+            <View class="w-[100px] flex-col gap-1.5">
+              <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
+                {() => uiText("远程", "Remote")}
+              </Text>
+              <Input
+                class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
+                placeholder="origin"
+                value={newTargetRemote()}
+                onChange={({ value }: { value: string }) => newTargetRemote.set(value)}
+              />
+            </View>
+          </View>
+
+          <View class="flex-row items-end gap-2.5">
+            <View class="w-[160px] flex-col gap-1.5">
+              <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
+                {() => uiText("自定义命令（可选）", "Hook command (optional)")}
+              </Text>
+              <Input
+                class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
+                placeholder="pnpm"
+                value={newCmdProgram()}
+                onChange={({ value }: { value: string }) => newCmdProgram.set(value)}
+              />
+            </View>
+            <View class="flex-1 flex-col gap-1.5">
+              <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
+                {() => uiText("命令参数", "Arguments")}
+              </Text>
+              <Input
+                class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
+                placeholder="test --run"
+                value={newCmdArgs()}
+                onChange={({ value }: { value: string }) => newCmdArgs.set(value)}
+              />
+            </View>
+            <Button
+              label={() => uiText("添加规则", "Add rule")}
+              size="sm"
+              variant="primary"
+              disabled={() => !newName().trim() || !newPattern().trim()}
+              onPress={() => void handleAddRule()}
+            />
+          </View>
         </View>
       </View>
 
       {/* Recent Runs & 120Hz NativeLogConsole */}
-      <View class="flex-col gap-2">
-        <Text class={`text-xs font-semibold ${palette().text}`}>
-          Recent Pipeline Runs ({() => runs().length})
+      <View
+        class={`p-4 rounded-[8px] border ${palette().border} ${palette().surface} flex-col gap-3`}
+      >
+        <Text class={`text-[13px] font-semibold ${palette().text}`}>
+          {() =>
+            uiText(
+              `最近运行记录 (${runs().length})`,
+              `Recent pipeline runs (${runs().length})`,
+            )
+          }
         </Text>
+
         <Scroll class="max-h-40">
           <View class="flex-col gap-1.5">
             {() => {
               const list = runs();
               if (list.length === 0) {
                 return (
-                  <Text class={`text-xs ${palette().textMuted}`}>
-                    No pipeline executions recorded yet for the active repository.
+                  <Text class={`text-[12px] ${palette().textMuted}`}>
+                    {() =>
+                      uiText(
+                        "当前仓库暂无自动化运行记录。",
+                        "No pipeline executions recorded yet for the active repository.",
+                      )
+                    }
                   </Text>
                 );
               }
@@ -344,25 +482,24 @@ export function AutomationsPanel() {
                     selectedRunId.set(run.runId);
                     syncRunLogs(run);
                   }}
-                  class={`p-2 rounded border cursor-pointer flex-row items-center justify-between gap-2 ${palette().border} ${
-                      selectedRunId() === run.runId ? palette().surfaceRaised : palette().surfaceSoft
-                    }`
-                  }
+                  class={`p-2.5 rounded-[5px] border cursor-pointer flex-row items-center justify-between gap-2 ${palette().border} ${
+                    selectedRunId() === run.runId ? palette().accentSoftBg : palette().surfaceSoft
+                  }`}
                 >
                   <View class="flex-col gap-0.5 flex-1">
-                    <Text class={`text-xs font-medium ${palette().text}`}>
+                    <Text class={`text-[13px] font-medium ${palette().text}`}>
                       {run.ruleName} · {run.sourceBranch}
                     </Text>
-                    <Text class={`text-[11px] ${palette().textMuted}`}>
-                      {run.steps.length} step(s) · {run.executionMode}
-                      {run.recovery ? ` · recovery: ${run.recovery}` : ""}
+                    <Text class={`text-[12px] ${palette().textMuted}`}>
+                      {run.steps.length} {uiText("步", "step(s)")} · {run.executionMode}
+                      {run.recovery ? ` · ${run.recovery}` : ""}
                     </Text>
                   </View>
-                  <View class="flex-row items-center gap-1">
+                  <View class="flex-row items-center gap-1.5">
                     {run.status === "interrupted" || run.status === "waitingForConflict" ? (
                       <>
                         <Button
-                          label="Resume"
+                          label={() => uiText("继续", "Resume")}
                           size="xs"
                           variant="primary"
                           onPress={() =>
@@ -372,7 +509,7 @@ export function AutomationsPanel() {
                           }
                         />
                         <Button
-                          label="Skip"
+                          label={() => uiText("跳过", "Skip")}
                           size="xs"
                           onPress={() =>
                             void GitCrest.actPipelineRun(run.repoId, run.runId, "skipTarget").then(
@@ -381,7 +518,7 @@ export function AutomationsPanel() {
                           }
                         />
                         <Button
-                          label="Stop"
+                          label={() => uiText("停止", "Stop")}
                           size="xs"
                           variant="danger"
                           onPress={() =>
@@ -412,7 +549,7 @@ export function AutomationsPanel() {
         <View class="h-[180px] w-full">
           <NativeLogConsole
             class="flex-1 min-h-0"
-            consoleId={(selectedRunId() ? `pipeline:${selectedRunId()}` : "pipeline:empty")}
+            consoleId={selectedRunId() ? `pipeline:${selectedRunId()}` : "pipeline:empty"}
             revision={logRevision()}
             followTail={true}
           />

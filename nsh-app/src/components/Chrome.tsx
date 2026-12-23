@@ -288,28 +288,38 @@ export function ShortcutRecorder(props: ShortcutRecorderProps) {
   return (
     <View class="flex-col gap-1">
       <View
-        class={`flex-row items-center justify-between px-3 py-2 rounded-[5px] border ${palette().border} ${palette().surfaceSoft}`}
+        class={`flex-row items-center justify-between px-2.5 py-1.5 rounded-[5px] ${palette().hoverSoft}`}
       >
         <Text class={`text-[13px] ${palette().text}`}>{props.label}</Text>
         {() =>
           editing() ? (
             <View class="flex-row items-center gap-1.5">
               <Input
-                class={`w-36 h-[26px] px-2 ${palette().inputClass}`}
+                autoFocus={true}
+                class={`w-36 h-[26px] px-2 font-mono ${palette().inputClass}`}
                 placeholder="Mod+Shift+K"
                 value={draft()}
                 onChange={({ value }: { value: string }) => draft.set(value)}
+                onSubmit={saveEdit}
               />
-              <Button label="OK" variant="primary" size="xs" onPress={saveEdit} />
+              <Button
+                label={() => uiText("保存", "Save")}
+                variant="primary"
+                size="xs"
+                onPress={saveEdit}
+              />
               <IconButton svgIcon="close" size="xs" onPress={() => editing.set(false)} />
             </View>
           ) : (
-            <Button
-              label={() => displayShortcut(shortcutPreferences()[props.action])}
-              variant="secondary"
-              size="xs"
+            <View
               onPress={beginEdit}
-            />
+              tooltip={makeTooltip(() => uiText("点击修改快捷键", "Click to edit shortcut"))}
+              class={`px-2 py-1 rounded-[5px] border cursor-pointer ${palette().borderStrong} ${palette().canvas} ${palette().hoverSurface}`}
+            >
+              <Text class={`text-[12px] leading-none font-mono ${palette().textSecondary}`}>
+                {() => displayShortcut(shortcutPreferences()[props.action])}
+              </Text>
+            </View>
           )
         }
       </View>
