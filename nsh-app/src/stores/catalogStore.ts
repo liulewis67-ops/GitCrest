@@ -4,7 +4,7 @@ import { computed, signal } from "nsh";
 import { GitCrest, type RepositoryDto } from "../api/native";
 import { formatCoreError, uiText } from "../domain/i18n";
 import { pushNotice } from "./dialogStore";
-import { disposeRepoScope, getOrCreateRepoScope } from "./repoWorkspaceStore";
+import { disposeRepoScope, getOrCreateRepoScope, getRepoScope } from "./repoWorkspaceStore";
 import { setActivePage } from "./shellStore";
 
 export const repositories = signal<RepositoryDto[]>([]);
@@ -79,6 +79,85 @@ export async function openRepository(path: string): Promise<string | null> {
 
     const displayName = trimmed.split(/[\\/]/).filter(Boolean).pop() || trimmed;
     pushNotice("success", uiText(`已打开 ${displayName}`, `Opened ${displayName}`));
+    return repoId;
+  } catch (err) {
+    pushNotice("error", formatCoreError(err));
+    return null;
+  } finally {
+    openingPaths.delete(trimmed);
+    catalogLoading.set(false);
+  }
+}
+
+export async function switchWorktree(
+  path: string,
+  fromRepoId?: string,
+): Promise<string | null> {
+  const trimmed = path.trim();
+  if (!trimmed || openingPaths.has(trimmed)) return null;
+  const sourceRepoId = fromRepoId ?? activeRepoId();
+  const previousMode = sourceRepoId ? getRepoScope(sourceRepoId)?.mode() : undefined;
+  openingPaths.add(trimmed);
+  catalogLoading.set(true);
+  try {
+    const state = await GitCrest.openRepo(trimmed);
+    const repoId = state.repoId;
+
+    // Ensure the catalog contains the target worktree before swapping tabs so the tab bar
+    // and workspace toolbar do not flicker while metadata loads.
+    const hasInCatalog = repositories().some((r) => r.repoId === repoId);
+    if (!hasInCatalog) {
+      await refreshCatalog();
+    }
+
+    const currentIds = openRepoIds();
+    const targetAlreadyOpen = currentIds.includes(repoId);
+    let shouldDisposeSource = false;
+
+    if (repoId === sourceRepoId) {
+      // Already active on this worktree; keep current tab as-is.
+    } else if (sourceRepoId && currentIds.includes(sourceRepoId) && !targetAlreadyOpen) {
+      openRepoIds.set(currentIds.map((id) => (id === sourceRepoId ? repoId : id)));
+      shouldDisposeSource = true;
+    } else if (!targetAlreadyOpen) {
+      openRepoIds.set([...currentIds, repoId]);
+    }
+
+    activeRepoId.set(repoId);
+    const scope = getOrCreateRepoScope(repoId);
+    scope.statusSummary.set(GitCrest.statusSummary(repoId));
+    scope.syncViewport();
+    if (previousMode === "history") {
+      scope.mode.set("history");
+    }
+    setActivePage("workspace");
+
+    if (shouldDisposeSource && sourceRepoId) {
+      disposeRepoScope(sourceRepoId);
+    }
+
+    if (hasInCatalog) {
+      void refreshCatalog();
+    }
+    void scope.refreshBranches();
+    void scope.refreshWorktrees();
+    if (scope.mode() === "history") {
+      if (!scope.graphId()) void scope.loadHistory(0, 100);
+      void scope.refreshTags();
+      void scope.refreshSubmodules();
+    } else if (!scope.selectedFilePath()) {
+      const firstFile = scope.visibleStatusRows().find((r) => r.kind === "file");
+      if (firstFile) {
+        const openScope = firstFile.staged && !firstFile.unstaged ? "index" : "workingTree";
+        void scope.openFileDiff(firstFile.path, openScope);
+      }
+    }
+
+    const displayName = trimmed.split(/[\\/]/).filter(Boolean).pop() || trimmed;
+    pushNotice(
+      "success",
+      uiText(`已切换到工作树 ${displayName}`, `Switched to worktree ${displayName}`),
+    );
     return repoId;
   } catch (err) {
     pushNotice("error", formatCoreError(err));

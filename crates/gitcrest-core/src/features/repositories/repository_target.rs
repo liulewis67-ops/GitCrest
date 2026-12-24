@@ -72,6 +72,14 @@ impl RepositoryTargetReader {
         })
     }
 
+    /// Resolves the canonical Git common directory that uniquely identifies a Git project across
+    /// its main worktree and all linked worktrees.
+    pub(crate) async fn project_key(&self, repo_id: &str) -> Result<String, RepositoryError> {
+        let repository = self.registered_repository(repo_id).await?;
+        let repository_path = self.existing_path(&repository).await?;
+        self.common_resource_key(&repository_path).await
+    }
+
     async fn common_resource_key(
         &self,
         repository_path: &std::path::Path,

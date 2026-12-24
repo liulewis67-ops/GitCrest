@@ -14,8 +14,8 @@ import {
   getOrCreateRepoScope,
   openDialog,
   openFloatingContextMenu,
-  openRepository,
   pushNotice,
+  switchWorktree,
   toolbarPicker,
   upsertTask,
   type PointerPositionEvent,
@@ -394,7 +394,7 @@ function BranchPickerPanel(props: { repoId: string }) {
             }
             if (occupiedPath) {
               closeToolbarPicker();
-              void openRepository(occupiedPath);
+              void switchWorktree(occupiedPath, props.repoId);
               return;
             }
             closeToolbarPicker();
@@ -446,7 +446,7 @@ function BranchPickerPanel(props: { repoId: string }) {
               variant="secondary"
               onPress={() => {
                 closeToolbarPicker();
-                void openRepository(occupiedPath);
+                void switchWorktree(occupiedPath, props.repoId);
               }}
             />
           ) : null}
@@ -526,7 +526,7 @@ function BranchPickerPanel(props: { repoId: string }) {
                 const target = locals[0];
                 closeToolbarPicker();
                 if (target.worktreePath) {
-                  void openRepository(target.worktreePath);
+                  void switchWorktree(target.worktreePath, props.repoId);
                 } else {
                   void scope.switchBranch(target.name, false, false);
                 }
@@ -827,7 +827,7 @@ function WorktreePickerPanel(props: { repoId: string }) {
         disabled: wt.isCurrent || wt.prunable,
         onSelect: () => {
           closeToolbarPicker();
-          void openRepository(wt.path);
+          void switchWorktree(wt.path, props.repoId);
         },
       },
       {
@@ -928,7 +928,7 @@ function WorktreePickerPanel(props: { repoId: string }) {
           onPress={() => {
             if (wt.prunable) return;
             closeToolbarPicker();
-            if (!wt.isCurrent) void openRepository(wt.path);
+            if (!wt.isCurrent) void switchWorktree(wt.path, props.repoId);
           }}
           class={`flex-row items-center gap-2 flex-1 min-w-0 ${wt.prunable ? "opacity-55" : "cursor-pointer"}`}
         >

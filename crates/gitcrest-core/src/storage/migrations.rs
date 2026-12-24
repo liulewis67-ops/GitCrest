@@ -1,5 +1,5 @@
 use rusqlite::Connection;
-const LATEST_SCHEMA_VERSION: u32 = 26;
+const LATEST_SCHEMA_VERSION: u32 = 28;
 
 /// Copies an existing database aside once, just before an upgrade migration changes its schema, so a bad upgrade
 /// can be undone. Best effort: a failed copy never blocks startup, and an existing backup is never overwritten.
@@ -273,6 +273,42 @@ pub(super) fn migrate(connection: &Connection) -> rusqlite::Result<()> {
                 "../../migrations/0026_global_pipeline_rules.sql"
             ))?;
             transaction.pragma_update(None, "user_version", 26)?;
+        }
+        transaction.commit()?;
+    }
+    if version < 27 {
+        let transaction = rusqlite::Transaction::new_unchecked(
+            connection,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        let locked_version: u32 =
+            transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if locked_version > LATEST_SCHEMA_VERSION {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        if locked_version < 27 {
+            transaction.execute_batch(include_str!(
+                "../../migrations/0027_project_pipeline_rules.sql"
+            ))?;
+            transaction.pragma_update(None, "user_version", 27)?;
+        }
+        transaction.commit()?;
+    }
+    if version < 28 {
+        let transaction = rusqlite::Transaction::new_unchecked(
+            connection,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        let locked_version: u32 =
+            transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if locked_version > LATEST_SCHEMA_VERSION {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        if locked_version < 28 {
+            transaction.execute_batch(include_str!(
+                "../../migrations/0028_project_pipeline_compat.sql"
+            ))?;
+            transaction.pragma_update(None, "user_version", 28)?;
         }
         transaction.commit()?;
     }

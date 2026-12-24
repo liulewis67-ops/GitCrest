@@ -787,6 +787,10 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
   return scope;
 }
 
+export function getRepoScope(repoId: string): RepoWorkspaceScope | null {
+  return repoScopes.get(repoId) ?? null;
+}
+
 export function disposeRepoScope(repoId: string) {
   const existing = repoScopes.get(repoId);
   if (existing) {

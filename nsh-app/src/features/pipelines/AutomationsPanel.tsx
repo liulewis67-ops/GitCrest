@@ -12,12 +12,12 @@ import {
 } from "../../api/native";
 import { Badge, Button, IconButton } from "../../components";
 import { formatCoreError, uiText } from "../../domain/i18n";
-import { activeRepository, pushNotice } from "../../stores";
+import { activeRepository, getOrCreateRepoScope, pushNotice } from "../../stores";
 import { palette } from "../../theme/tokens";
 
 export function AutomationsPanel() {
   // Per DESIGN.md: Hook settings open on Global (all projects) by default.
-  const scopeTab = signal<"global" | "repo">("global");
+  const scopeTab = signal<"global" | "project">("global");
   const rules = signal<PipelineRuleDto[]>([]);
   const runs = signal<PipelineRunDto[]>([]);
   const selectedRunId = signal<string>("");
@@ -34,7 +34,18 @@ export function AutomationsPanel() {
   const newCmdArgs = signal("");
 
   function currentRepoId(): string {
-    return scopeTab() === "repo" ? (activeRepository()?.repoId ?? "") : "";
+    return scopeTab() === "project" ? (activeRepository()?.repoId ?? "") : "";
+  }
+
+  function currentProjectInfo(): { name: string; worktreeCount: number } | null {
+    const repo = activeRepository();
+    if (!repo) return null;
+    const scope = getOrCreateRepoScope(repo.repoId);
+    const worktrees = scope.worktrees();
+    const mainWt = worktrees.find((w) => w.isMain);
+    const name =
+      (mainWt?.path.split(/[\\/]/).filter(Boolean).pop()) || repo.name;
+    return { name, worktreeCount: worktrees.length };
   }
 
   function syncRunLogs(run: PipelineRunDto | undefined) {
@@ -70,16 +81,23 @@ export function AutomationsPanel() {
   async function refresh() {
     loading.set(true);
     try {
+      const active = activeRepository();
+      if (active) {
+        const scope = getOrCreateRepoScope(active.repoId);
+        if (scope.worktrees().length === 0) {
+          void scope.refreshWorktrees();
+        }
+      }
       const rid = currentRepoId();
-      if (scopeTab() === "repo" && !rid) {
+      if (scopeTab() === "project" && !rid) {
         rules.set([]);
         runs.set([]);
         return;
       }
       const fetchedRules = await GitCrest.listPipelineRules(rid);
       rules.set(fetchedRules);
-      if (activeRepository()?.repoId) {
-        const fetchedRuns = await GitCrest.listPipelineRuns(activeRepository()!.repoId, 25);
+      if (active?.repoId) {
+        const fetchedRuns = await GitCrest.listPipelineRuns(active.repoId, 25);
         runs.set(fetchedRuns);
         const chosen = fetchedRuns.find((r) => r.runId === selectedRunId()) ?? fetchedRuns[0];
         if (chosen) {
@@ -159,13 +177,31 @@ export function AutomationsPanel() {
             {() => uiText("规则作用域", "Rule scope")}
           </Text>
           <Text class={`text-[12px] ${palette().textMuted}`}>
-            {() =>
-              scopeTab() === "global"
-                ? uiText("全局规则适用于所有项目，可被仓库级同名规则覆盖。", "Global rules apply to all projects and can be overridden per repository.")
-                : activeRepository()
-                  ? uiText(`仅针对当前仓库（${activeRepository()!.name}）生效。`, `Applies only to the active repository (${activeRepository()!.name}).`)
-                  : uiText("请先打开一个仓库以配置项目级规则。", "Open a repository to configure project-scoped rules.")
-            }
+            {() => {
+              if (scopeTab() === "global") {
+                return uiText(
+                  "全局规则适用于所有项目，可被项目级同名规则覆盖。",
+                  "Global rules apply to all projects and can be overridden per Git project.",
+                );
+              }
+              const project = currentProjectInfo();
+              if (!project) {
+                return uiText(
+                  "请先打开一个项目以配置项目级规则。",
+                  "Open a Git project to configure project-scoped rules.",
+                );
+              }
+              if (project.worktreeCount > 1) {
+                return uiText(
+                  `针对当前 Git 项目（${project.name}）及其全部 ${project.worktreeCount} 个工作树共享生效。`,
+                  `Shared across the current Git project (${project.name}) and all ${project.worktreeCount} worktrees.`,
+                );
+              }
+              return uiText(
+                `针对当前 Git 项目（${project.name}）及其所有工作树共享生效。`,
+                `Shared across the current Git project (${project.name}) and all of its worktrees.`,
+              );
+            }}
           </Text>
         </View>
         <View class="flex-row items-center gap-2">
@@ -189,19 +225,19 @@ export function AutomationsPanel() {
               </Text>
             </View>
             <View
-              onPress={() => scopeTab.set("repo")}
+              onPress={() => scopeTab.set("project")}
               class={`px-3 h-[28px] items-center justify-center rounded-[4px] cursor-pointer ${
-                scopeTab() === "repo"
+                scopeTab() === "project"
                   ? `${palette().surfaceRaised} border ${palette().borderStrong}`
                   : palette().hoverSoft
               }`}
             >
               <Text
                 class={`text-[13px] ${
-                  scopeTab() === "repo" ? `font-semibold ${palette().text}` : palette().textSecondary
+                  scopeTab() === "project" ? `font-semibold ${palette().text}` : palette().textSecondary
                 }`}
               >
-                {() => uiText("当前仓库", "Current repo")}
+                {() => uiText("当前项目", "Current project")}
               </Text>
             </View>
           </View>

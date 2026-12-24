@@ -15,7 +15,8 @@ use crate::{
     domain::{
         error::RepositoryError,
         pipeline::{
-            ExecutionMode, HookCommand, HookEvent, PipelineRun, PipelineStep, RunStatus, StepState,
+            ExecutionMode, HookCommand, HookEvent, PipelineRule, PipelineRun, PipelineStep,
+            RunStatus, StepState,
         },
     },
     events::publisher::EventBus,
@@ -378,6 +379,7 @@ fn now_ms() -> i64 {
 pub(crate) struct PipelineService {
     tasks: TaskService,
     store: Arc<dyn PipelineStorePort>,
+    targets: RepositoryTargetReader,
     engine: Arc<Engine>,
     events: EventBus,
     contexts: Arc<EphemeralContexts>,
@@ -463,7 +465,7 @@ impl PipelineService {
                 })
                 .unwrap_or(false)
         });
-        let waiting_tasks = WaitingTasks::new(tasks.clone(), targets, contexts.clone());
+        let waiting_tasks = WaitingTasks::new(tasks.clone(), targets.clone(), contexts.clone());
         let engine = PipelineEngine::new(store.clone(), Arc::new(workspace)).with_observer(
             Arc::new(move |run: &PipelineRun| {
                 observer_events.publish(
@@ -502,6 +504,7 @@ impl PipelineService {
         Self {
             tasks,
             store,
+            targets,
             engine,
             events,
             contexts,
@@ -612,6 +615,147 @@ impl PipelineService {
         });
     }
 
+    async fn resolve_project_key(&self, repo_id: &str) -> Option<String> {
+        if let Ok(project_key) = self.targets.project_key(repo_id).await {
+            let store = self.store.clone();
+            let rid = repo_id.to_owned();
+            let pk = project_key.clone();
+            let _ =
+                tokio::task::spawn_blocking(move || store.set_repository_project_key(&rid, &pk))
+                    .await;
+            return Some(project_key);
+        }
+        let store = self.store.clone();
+        let rid = repo_id.to_owned();
+        tokio::task::spawn_blocking(move || store.repository_project_key(&rid))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .flatten()
+    }
+
+    async fn matching_legacy_rule_repo_ids(
+        &self,
+        repo_id: &str,
+        project_key: &str,
+    ) -> Result<Vec<String>, RepositoryError> {
+        let store = self.store.clone();
+        let legacy_ids =
+            tokio::task::spawn_blocking(move || store.list_legacy_pipeline_rule_repo_ids())
+                .await
+                .map_err(|_| RepositoryError::StorageUnavailable)??;
+        let mut matched = Vec::new();
+        for other_id in legacy_ids {
+            if other_id == repo_id {
+                matched.push(other_id);
+                continue;
+            }
+            if self.resolve_project_key(&other_id).await.as_deref() == Some(project_key) {
+                matched.push(other_id);
+            }
+        }
+        Ok(matched)
+    }
+
+    /// Lists project-scoped automation rules shared across all worktrees of the Git project that
+    /// `repo_id` belongs to (falling back seamlessly to any legacy per-worktree rows).
+    pub(crate) async fn list_project_rules(
+        &self,
+        repo_id: &str,
+    ) -> Result<Vec<PipelineRule>, RepositoryError> {
+        let Some(project_key) = self.resolve_project_key(repo_id).await else {
+            let store = self.store.clone();
+            let rid = repo_id.to_owned();
+            return tokio::task::spawn_blocking(move || store.list_pipeline_rules(&rid))
+                .await
+                .map_err(|_| RepositoryError::StorageUnavailable)?;
+        };
+
+        let store = self.store.clone();
+        let pk = project_key.clone();
+        let (has_state, project_rules) = tokio::task::spawn_blocking(move || {
+            let has_state = store.has_project_pipeline_state(&pk)?;
+            let rules = store.list_project_pipeline_rules(&pk)?;
+            Ok::<_, RepositoryError>((has_state, rules))
+        })
+        .await
+        .map_err(|_| RepositoryError::StorageUnavailable)??;
+        if has_state || !project_rules.is_empty() {
+            return Ok(project_rules);
+        }
+
+        let legacy_ids = self
+            .matching_legacy_rule_repo_ids(repo_id, &project_key)
+            .await?;
+        if legacy_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let store = self.store.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut merged = Vec::new();
+            let mut seen = std::collections::HashSet::new();
+            for id in legacy_ids {
+                for rule in store.list_pipeline_rules(&id)? {
+                    if seen.insert(rule.rule_id.clone()) {
+                        merged.push(rule);
+                    }
+                }
+            }
+            Ok(merged)
+        })
+        .await
+        .map_err(|_| RepositoryError::StorageUnavailable)?
+    }
+
+    /// Replaces project-scoped automation rules for the Git project shared by `repo_id` and all
+    /// of its worktrees, clearing any legacy per-worktree rows for sibling worktrees.
+    pub(crate) async fn save_project_rules(
+        &self,
+        repo_id: &str,
+        rules: &[PipelineRule],
+    ) -> Result<(), RepositoryError> {
+        let to_store = rules.to_vec();
+        let Some(project_key) = self.resolve_project_key(repo_id).await else {
+            let store = self.store.clone();
+            let rid = repo_id.to_owned();
+            return tokio::task::spawn_blocking(move || {
+                store.replace_pipeline_rules(&rid, &to_store)
+            })
+            .await
+            .map_err(|_| RepositoryError::StorageUnavailable)?;
+        };
+
+        let mut clear_ids = self
+            .matching_legacy_rule_repo_ids(repo_id, &project_key)
+            .await?;
+        if !clear_ids.iter().any(|id| id == repo_id) {
+            clear_ids.push(repo_id.to_owned());
+        }
+        let store = self.store.clone();
+        tokio::task::spawn_blocking(move || {
+            store.replace_project_pipeline_rules(&project_key, &to_store, &clear_ids)
+        })
+        .await
+        .map_err(|_| RepositoryError::StorageUnavailable)?
+    }
+
+    /// Global rules merged with project-scoped rules (project rules override global rules with
+    /// the same id, including disabled rules).
+    pub(crate) async fn effective_rules(
+        &self,
+        repo_id: &str,
+    ) -> Result<Vec<PipelineRule>, RepositoryError> {
+        let project = self.list_project_rules(repo_id).await?;
+        let store = self.store.clone();
+        let mut rules = tokio::task::spawn_blocking(move || store.list_global_pipeline_rules())
+            .await
+            .map_err(|_| RepositoryError::StorageUnavailable)??;
+        rules.retain(|rule| !project.iter().any(|local| local.rule_id == rule.rule_id));
+        rules.extend(project);
+        Ok(rules)
+    }
+
     /// Evaluates the repository's rules after a user push succeeded. Failures
     /// here never affect the push that triggered them.
     pub(crate) async fn on_push_succeeded(&self, push: PushedBranch, origin: PushOrigin) {
@@ -628,7 +772,7 @@ impl PipelineService {
         if *self.tasks.shutdown_receiver().borrow() {
             return;
         }
-        let Ok(rules) = self.store.effective_pipeline_rules(&push.repo_id) else {
+        let Ok(rules) = self.effective_rules(&push.repo_id).await else {
             return;
         };
         let Ok(mode) = self.settings_for(&push.repo_id) else {
@@ -699,8 +843,8 @@ impl PipelineService {
                 execution_mode,
             } => {
                 let rule = self
-                    .store
-                    .effective_pipeline_rules(repo_id)?
+                    .effective_rules(repo_id)
+                    .await?
                     .into_iter()
                     .find(|rule| rule.rule_id == rule_id)
                     .ok_or(PipelineServiceError::RuleNotFound)?;

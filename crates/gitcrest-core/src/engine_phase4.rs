@@ -1737,14 +1737,7 @@ impl ScopedCoreHandle {
         match repo_id {
             Some(rid) => {
                 self.require_repo_read(rid)?;
-                let store = self.engine.state.pipeline_store.clone();
-                let rid = rid.to_owned();
-                let rules = tokio::task::spawn_blocking(move || store.list_pipeline_rules(&rid))
-                    .await
-                    .map_err(|_| EngineError::Api {
-                        status: 503,
-                        message: "Pipeline store unavailable.".to_owned(),
-                    })??;
+                let rules = self.engine.state.pipelines.list_project_rules(rid).await?;
                 Ok(rules.into_iter().map(pipeline_rule_to_summary).collect())
             }
             None => {
@@ -1776,19 +1769,17 @@ impl ScopedCoreHandle {
         for rule in &mut domain_rules {
             rule.normalize();
         }
-        let store = self.engine.state.pipeline_store.clone();
         let to_store = domain_rules.clone();
         match repo_id {
             Some(rid) => {
-                let rid = rid.to_owned();
-                tokio::task::spawn_blocking(move || store.replace_pipeline_rules(&rid, &to_store))
-                    .await
-                    .map_err(|_| EngineError::Api {
-                        status: 503,
-                        message: "Pipeline store unavailable.".to_owned(),
-                    })??;
+                self.engine
+                    .state
+                    .pipelines
+                    .save_project_rules(rid, &to_store)
+                    .await?;
             }
             None => {
+                let store = self.engine.state.pipeline_store.clone();
                 tokio::task::spawn_blocking(move || store.replace_global_pipeline_rules(&to_store))
                     .await
                     .map_err(|_| EngineError::Api {

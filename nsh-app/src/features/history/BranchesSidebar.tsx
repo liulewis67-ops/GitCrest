@@ -19,8 +19,8 @@ import {
   openBranchPicker,
   openDialog,
   openFloatingContextMenu,
-  openRepository,
   pushNotice,
+  switchWorktree,
   type PointerPositionEvent,
   type RepoWorkspaceScope,
 } from "../../stores";
@@ -169,7 +169,7 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
         label: t("wt.menuOpen"),
         icon: "folder",
         disabled: wt.isCurrent || wt.prunable,
-        onSelect: () => void openRepository(wt.path),
+        onSelect: () => void switchWorktree(wt.path, props.scope.repoId),
       },
       {
         id: "new-from",
@@ -554,7 +554,7 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                   >
                     <View
                       onPress={() => {
-                        if (!wt.isCurrent && !wt.prunable) void openRepository(wt.path);
+                        if (!wt.isCurrent && !wt.prunable) void switchWorktree(wt.path, props.scope.repoId);
                       }}
                       class={`flex-col flex-1 min-w-0 ${wt.prunable ? "opacity-55" : "cursor-pointer"}`}
                     >

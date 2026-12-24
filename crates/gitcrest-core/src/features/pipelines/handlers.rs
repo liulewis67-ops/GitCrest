@@ -170,8 +170,11 @@ pub(super) async fn get_rules(
     Path(repo_id): Path<String>,
 ) -> Result<Json<PipelineRulesBody>, ApiError> {
     require_repository(&state, &repo_id).await?;
-    let store = state.pipeline_store.clone();
-    let rules = blocking(move || store.list_pipeline_rules(&repo_id)).await?;
+    let rules = state
+        .pipelines
+        .list_project_rules(&repo_id)
+        .await
+        .map_err(ApiError::from_repository_error)?;
     Ok(Json(PipelineRulesBody { rules }))
 }
 
@@ -204,8 +207,11 @@ pub(super) async fn get_effective_rules(
     Path(repo_id): Path<String>,
 ) -> Result<Json<PipelineRulesBody>, ApiError> {
     require_repository(&state, &repo_id).await?;
-    let store = state.pipeline_store.clone();
-    let rules = blocking(move || store.effective_pipeline_rules(&repo_id)).await?;
+    let rules = state
+        .pipelines
+        .effective_rules(&repo_id)
+        .await
+        .map_err(ApiError::from_repository_error)?;
     Ok(Json(PipelineRulesBody { rules }))
 }
 
@@ -221,9 +227,11 @@ pub(super) async fn put_rules(
     for rule in &mut request.rules {
         rule.normalize();
     }
-    let store = state.pipeline_store.clone();
-    let rules = request.rules.clone();
-    blocking(move || store.replace_pipeline_rules(&repo_id, &rules)).await?;
+    state
+        .pipelines
+        .save_project_rules(&repo_id, &request.rules)
+        .await
+        .map_err(ApiError::from_repository_error)?;
     Ok(Json(request))
 }
 
@@ -385,8 +393,11 @@ pub(super) async fn export_rules(
     Path(repo_id): Path<String>,
 ) -> Result<Json<super::sharing::RulesDocument>, ApiError> {
     require_repository(&state, &repo_id).await?;
-    let store = state.pipeline_store.clone();
-    let rules = blocking(move || store.list_pipeline_rules(&repo_id)).await?;
+    let rules = state
+        .pipelines
+        .list_project_rules(&repo_id)
+        .await
+        .map_err(ApiError::from_repository_error)?;
     Ok(Json(export_document(&rules)))
 }
 
@@ -396,8 +407,11 @@ pub(super) async fn write_rules_file(
     Path(repo_id): Path<String>,
 ) -> Result<Json<ExportRulesResponse>, ApiError> {
     let directory = repository_directory(&state, &repo_id).await?;
-    let store = state.pipeline_store.clone();
-    let rules = blocking(move || store.list_pipeline_rules(&repo_id)).await?;
+    let rules = state
+        .pipelines
+        .list_project_rules(&repo_id)
+        .await
+        .map_err(ApiError::from_repository_error)?;
     let document = export_document(&rules);
     let folder = directory.join(RULES_FILE_DIRECTORY);
     let target = folder.join(RULES_FILE_NAME);
@@ -467,15 +481,19 @@ pub(super) async fn import_rules(
             parse_document(&bytes).map_err(sharing_error)?
         }
     };
-    let store = state.pipeline_store.clone();
-    let id = repo_id.clone();
-    let existing = blocking(move || store.list_pipeline_rules(&id)).await?;
+    let existing = state
+        .pipelines
+        .list_project_rules(&repo_id)
+        .await
+        .map_err(ApiError::from_repository_error)?;
     let merged = merge_imported(&existing, &document.rules).map_err(sharing_error)?;
     let imported = merged[existing.len()..].to_vec();
     if request.apply {
-        let store = state.pipeline_store.clone();
-        let to_save = merged.clone();
-        blocking(move || store.replace_pipeline_rules(&repo_id, &to_save)).await?;
+        state
+            .pipelines
+            .save_project_rules(&repo_id, &merged)
+            .await
+            .map_err(ApiError::from_repository_error)?;
     }
     Ok(Json(ImportRulesResponse {
         imported,

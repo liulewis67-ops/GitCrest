@@ -186,6 +186,128 @@ impl PipelineStorePort for RepositoryStore {
         transaction.commit().map_err(storage)
     }
 
+    fn list_project_pipeline_rules(
+        &self,
+        project_key: &str,
+    ) -> Result<Vec<PipelineRule>, RepositoryError> {
+        let connection = self.connection.lock().map_err(storage)?;
+        let mut statement = connection
+            .prepare(
+                "SELECT definition_json FROM project_pipeline_rules \
+                 WHERE project_key=?1 ORDER BY position",
+            )
+            .map_err(storage)?;
+        let rows = statement
+            .query_map([project_key], |row| row.get::<_, String>(0))
+            .map_err(storage)?;
+        rows.map(|row| {
+            let json = row.map_err(storage)?;
+            serde_json::from_str(&json).map_err(storage)
+        })
+        .collect()
+    }
+
+    fn replace_project_pipeline_rules(
+        &self,
+        project_key: &str,
+        rules: &[PipelineRule],
+        clear_legacy_repo_ids: &[String],
+    ) -> Result<(), RepositoryError> {
+        let mut connection = self.connection.lock().map_err(storage)?;
+        let transaction = connection.transaction().map_err(storage)?;
+        transaction
+            .execute(
+                "DELETE FROM project_pipeline_rules WHERE project_key=?1",
+                [project_key],
+            )
+            .map_err(storage)?;
+        let now = now_ms();
+        transaction
+            .execute(
+                "INSERT INTO project_pipeline_state (project_key, updated_at_ms) VALUES (?1, ?2) \
+                 ON CONFLICT(project_key) DO UPDATE SET updated_at_ms=excluded.updated_at_ms",
+                params![project_key, now],
+            )
+            .map_err(storage)?;
+        for (position, rule) in rules.iter().enumerate() {
+            let json = serde_json::to_string(rule).map_err(storage)?;
+            transaction
+                .execute(
+                    "INSERT INTO project_pipeline_rules (project_key, rule_id, position, \
+                     definition_json, updated_at_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![project_key, rule.rule_id, position as i64, json, now],
+                )
+                .map_err(storage)?;
+        }
+        for repo_id in clear_legacy_repo_ids {
+            transaction
+                .execute("DELETE FROM pipeline_rules WHERE repo_id=?1", [repo_id])
+                .map_err(storage)?;
+            transaction
+                .execute(
+                    "INSERT INTO repository_project_keys (repo_id, project_key, updated_at_ms) \
+                     VALUES (?1, ?2, ?3) ON CONFLICT(repo_id) DO UPDATE SET \
+                     project_key=excluded.project_key, updated_at_ms=excluded.updated_at_ms",
+                    params![repo_id, project_key, now],
+                )
+                .map_err(storage)?;
+        }
+        transaction.commit().map_err(storage)
+    }
+
+    fn list_legacy_pipeline_rule_repo_ids(&self) -> Result<Vec<String>, RepositoryError> {
+        let connection = self.connection.lock().map_err(storage)?;
+        let mut statement = connection
+            .prepare("SELECT DISTINCT repo_id FROM pipeline_rules ORDER BY repo_id")
+            .map_err(storage)?;
+        let rows = statement
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(storage)?;
+        rows.map(|row| row.map_err(storage)).collect()
+    }
+
+    fn has_project_pipeline_state(&self, project_key: &str) -> Result<bool, RepositoryError> {
+        let connection = self.connection.lock().map_err(storage)?;
+        let exists: Option<i64> = connection
+            .query_row(
+                "SELECT 1 FROM project_pipeline_state WHERE project_key=?1",
+                [project_key],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(storage)?;
+        Ok(exists.is_some())
+    }
+
+    fn repository_project_key(&self, repo_id: &str) -> Result<Option<String>, RepositoryError> {
+        let connection = self.connection.lock().map_err(storage)?;
+        connection
+            .query_row(
+                "SELECT project_key FROM repository_project_keys WHERE repo_id=?1",
+                [repo_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(storage)
+    }
+
+    fn set_repository_project_key(
+        &self,
+        repo_id: &str,
+        project_key: &str,
+    ) -> Result<(), RepositoryError> {
+        let connection = self.connection.lock().map_err(storage)?;
+        connection
+            .execute(
+                "INSERT INTO repository_project_keys (repo_id, project_key, updated_at_ms) \
+                 VALUES (?1, ?2, ?3) ON CONFLICT(repo_id) DO UPDATE SET \
+                 project_key=excluded.project_key, updated_at_ms=excluded.updated_at_ms",
+                params![repo_id, project_key, now_ms()],
+            )
+            .map_err(storage)?;
+        Ok(())
+    }
+
     fn pipeline_app_settings(&self) -> Result<PipelineAppSettings, RepositoryError> {
         let connection = self.connection.lock().map_err(storage)?;
         let row: Option<(String, String)> = connection
@@ -522,6 +644,43 @@ mod tests {
         assert_eq!(
             upgraded.effective_pipeline_rules("repo").unwrap(),
             vec![rule()]
+        );
+    }
+
+    #[test]
+    fn project_hook_scope_upgrade_from_v26_preserves_legacy_and_global_rules() {
+        let directory = tempfile::tempdir().unwrap();
+        let database = directory.path().join("v26-hooks.sqlite");
+        let store = RepositoryStore::open(&database).unwrap();
+        store.insert_test_repository("repo");
+        let mut global = rule();
+        global.rule_id = "global_rule".into();
+        store
+            .replace_global_pipeline_rules(std::slice::from_ref(&global))
+            .unwrap();
+        store.replace_pipeline_rules("repo", &[rule()]).unwrap();
+        {
+            let connection = store.connection.lock().unwrap();
+            connection
+                .execute_batch(
+                    "DROP TABLE project_pipeline_rules; \
+                     DROP TABLE project_pipeline_state; \
+                     DROP TABLE repository_project_keys; \
+                     PRAGMA user_version=26;",
+                )
+                .unwrap();
+        }
+        drop(store);
+        let upgraded = RepositoryStore::open(&database).unwrap();
+        assert_eq!(upgraded.list_pipeline_rules("repo").unwrap(), vec![rule()]);
+        assert_eq!(
+            upgraded.list_global_pipeline_rules().unwrap(),
+            vec![global.clone()]
+        );
+        assert!(!upgraded.has_project_pipeline_state("any-key").unwrap());
+        assert_eq!(
+            upgraded.list_legacy_pipeline_rule_repo_ids().unwrap(),
+            vec!["repo".to_string()]
         );
     }
 

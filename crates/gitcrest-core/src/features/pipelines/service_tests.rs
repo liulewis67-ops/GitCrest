@@ -1011,3 +1011,189 @@ async fn a_custom_command_run_holds_the_repository_even_in_worktree_mode() {
         .unwrap();
     assert_task_succeeds(&harness.tasks, submit("repo").await.unwrap()).await;
 }
+
+#[tokio::test]
+async fn project_hooks_are_shared_across_worktrees_of_the_same_git_project() {
+    let mut commit_hook = auto_rule();
+    commit_hook.rule_id = "shared-commit-hook".into();
+    commit_hook.name = "Shared commit hook".into();
+    commit_hook.targets.clear();
+    commit_hook.trigger = crate::domain::pipeline::PipelineTrigger::AfterCommit {
+        branch_pattern: "feature/*".into(),
+    };
+    commit_hook.commands = vec![hook_command("exit /b 0", "exit 0")];
+
+    let harness = harness(commit_hook.clone());
+
+    // Create a real linked worktree belonging to the same Git project.
+    let wt_parent = tempfile::tempdir().unwrap();
+    let wt_path = wt_parent.path().join("linked-wt");
+    git(
+        &harness.fixture.repository,
+        &[
+            "worktree",
+            "add",
+            "-b",
+            "feature/wt",
+            wt_path.to_str().unwrap(),
+        ],
+    );
+    harness.store.insert_test_repository_at("repo-wt", &wt_path);
+
+    // Create an unrelated Git project to verify isolation.
+    let other_dir = tempfile::tempdir().unwrap();
+    git(other_dir.path(), &["init", "--quiet"]);
+    harness
+        .store
+        .insert_test_repository_at("other-project", other_dir.path());
+
+    // 1. Legacy per-repo rules saved on main worktree are visible from the linked worktree.
+    let visible_in_wt = harness.service.list_project_rules("repo-wt").await.unwrap();
+    assert_eq!(visible_in_wt.len(), 1);
+    assert_eq!(visible_in_wt[0].rule_id, "shared-commit-hook");
+    assert!(harness
+        .service
+        .list_project_rules("other-project")
+        .await
+        .unwrap()
+        .is_empty());
+
+    // 2. Saving project rules from the linked worktree migrates them to project scope and
+    //    shares them with the main worktree.
+    let mut updated = commit_hook.clone();
+    updated.name = "Updated from worktree".into();
+    harness
+        .service
+        .save_project_rules("repo-wt", std::slice::from_ref(&updated))
+        .await
+        .unwrap();
+
+    let visible_in_main = harness.service.list_project_rules("repo").await.unwrap();
+    assert_eq!(visible_in_main.len(), 1);
+    assert_eq!(visible_in_main[0].name, "Updated from worktree");
+    assert!(harness
+        .service
+        .list_project_rules("other-project")
+        .await
+        .unwrap()
+        .is_empty());
+
+    // 3. Committing inside the linked worktree triggers the shared project hook.
+    harness
+        .service
+        .on_commit_succeeded(PushedBranch {
+            repo_id: "repo-wt".into(),
+            branch: "feature/wt".into(),
+            oid: harness.fixture.source_oid.clone(),
+        })
+        .await;
+    let run = wait_for_terminal(&harness.store, "repo-wt").await;
+    assert_eq!(run.status, RunStatus::Succeeded);
+    assert_eq!(run.rule.rule_id, "shared-commit-hook");
+
+    // 4. Clearing rules from the linked worktree removes them for the entire project without
+    //    resurrecting legacy rows from the main worktree.
+    harness
+        .service
+        .save_project_rules("repo-wt", &[])
+        .await
+        .unwrap();
+    assert!(harness
+        .service
+        .list_project_rules("repo")
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(harness
+        .service
+        .list_project_rules("repo-wt")
+        .await
+        .unwrap()
+        .is_empty());
+}
+
+#[tokio::test]
+async fn legacy_rules_across_worktrees_upgrade_and_offline_resilience() {
+    let mut main_rule = auto_rule();
+    main_rule.rule_id = "legacy-main".into();
+    main_rule.name = "Legacy main hook".into();
+    main_rule.targets.clear();
+    main_rule.commands = vec![hook_command("exit /b 0", "exit 0")];
+
+    let mut wt_rule = main_rule.clone();
+    wt_rule.rule_id = "legacy-wt".into();
+    wt_rule.name = "Legacy worktree hook".into();
+
+    let harness = harness(main_rule.clone());
+    let wt_parent = tempfile::tempdir().unwrap();
+    let wt_path = wt_parent.path().join("linked-wt");
+    git(
+        &harness.fixture.repository,
+        &[
+            "worktree",
+            "add",
+            "-b",
+            "feature/legacy-wt",
+            wt_path.to_str().unwrap(),
+        ],
+    );
+    harness.store.insert_test_repository_at("repo-wt", &wt_path);
+    harness
+        .store
+        .replace_pipeline_rules("repo-wt", std::slice::from_ref(&wt_rule))
+        .unwrap();
+
+    // 1. Pre-upgrade legacy rules on BOTH main and linked worktrees are merged deterministically
+    //    without losing either rule, regardless of which worktree is queried.
+    let from_main = harness.service.list_project_rules("repo").await.unwrap();
+    let from_wt = harness.service.list_project_rules("repo-wt").await.unwrap();
+    assert_eq!(from_main, from_wt);
+    assert_eq!(from_main.len(), 2);
+    assert_eq!(from_main[0].rule_id, "legacy-main");
+    assert_eq!(from_main[1].rule_id, "legacy-wt");
+
+    // 2. Global rule + disabled project override saved from linked worktree applies to main too.
+    let mut global = main_rule.clone();
+    global.rule_id = "global-hook".into();
+    harness
+        .store
+        .replace_global_pipeline_rules(std::slice::from_ref(&global))
+        .unwrap();
+    let mut disabled_override = global.clone();
+    disabled_override.enabled = false;
+    harness
+        .service
+        .save_project_rules("repo-wt", &[main_rule.clone(), disabled_override.clone()])
+        .await
+        .unwrap();
+    let effective_main = harness.service.effective_rules("repo").await.unwrap();
+    assert_eq!(effective_main.len(), 2);
+    assert!(effective_main
+        .iter()
+        .any(|r| r.rule_id == "global-hook" && !r.enabled));
+
+    // 3. Offline resilience: even if the linked worktree directory disappears temporarily, its
+    //    cached repository_project_keys mapping still resolves the shared project rules.
+    drop(wt_parent);
+    let offline_rules = harness.service.list_project_rules("repo-wt").await.unwrap();
+    assert_eq!(offline_rules.len(), 2);
+    assert_eq!(offline_rules[0].rule_id, "legacy-main");
+
+    // 4. Clearing rules to empty marks project_pipeline_state so stale legacy rows cannot
+    //    resurrect even if re-inserted under an offline sibling.
+    harness
+        .service
+        .save_project_rules("repo", &[])
+        .await
+        .unwrap();
+    harness
+        .store
+        .replace_pipeline_rules("repo-wt", &[wt_rule])
+        .unwrap();
+    assert!(harness
+        .service
+        .list_project_rules("repo")
+        .await
+        .unwrap()
+        .is_empty());
+}
