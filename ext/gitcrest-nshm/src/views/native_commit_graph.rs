@@ -101,18 +101,22 @@ impl NativeComponent for NativeCommitGraph {
         let pal = current_palette();
         let lane_palette = pal.effective_lanes();
         let row_height = pal.graph_row_height;
-        let bg = rgb(pal.canvas);
+        let bg = rgb(pal.surface);
         let fg = rgb(pal.text);
         let secondary = rgb(pal.text_secondary);
         let muted = rgb(pal.text_muted);
-        let row_line = NativeThemePalette::with_alpha(pal.line, if pal.is_dark { 0xb5 } else { 0xcc });
-        let hover_bg = NativeThemePalette::with_alpha(pal.surface_raised, if pal.is_dark { 0xb8 } else { 0xcc });
-        let sel_bg = NativeThemePalette::with_alpha(pal.accent, if pal.is_dark { 0x22 } else { 0x18 });
+        let row_line = NativeThemePalette::with_alpha(pal.line, if pal.is_dark { 0x48 } else { 0x66 });
+        let hover_bg = NativeThemePalette::with_alpha(pal.surface_raised, if pal.is_dark { 0x9c } else { 0xcc });
+        let sel_bg = NativeThemePalette::with_alpha(pal.accent, if pal.is_dark { 0x28 } else { 0x1e });
         let badge_bg = rgb(pal.surface_raised);
         let badge_border = rgb(pal.line_strong);
+        let remote_badge_bg = rgb(pal.surface_soft);
+        let remote_badge_border = rgb(pal.line);
         let accent_strong = rgb(pal.accent_strong);
-        let head_badge_bg = NativeThemePalette::with_alpha(pal.accent, if pal.is_dark { 0x2c } else { 0x1a });
+        let head_badge_bg = NativeThemePalette::with_alpha(pal.accent, if pal.is_dark { 0x34 } else { 0x22 });
         let head_badge_border = rgb(pal.accent);
+        let tag_badge_bg = NativeThemePalette::with_alpha(pal.amber, if pal.is_dark { 0x26 } else { 0x1c });
+        let tag_badge_border = NativeThemePalette::with_alpha(pal.amber, if pal.is_dark { 0x88 } else { 0x77 });
         let amber = rgb(pal.amber);
 
         let Some(graph) = SESSIONS.get_graph(&self.graph_id) else {
@@ -357,17 +361,28 @@ impl NativeComponent for NativeCommitGraph {
                         .child(lane_canvas);
 
                     for r in &node.refs {
-                        let is_head_ref = r.starts_with("HEAD");
+                        let is_head_ref = r.starts_with("HEAD") || (node.is_head && !r.contains('/'));
+                        let is_tag_ref = r.starts_with("tag:") || r.starts_with('v');
+                        let is_remote_ref = r.contains('/');
+                        let (b_bg, b_border, b_fg) = if is_head_ref {
+                            (head_badge_bg, head_badge_border, accent_strong)
+                        } else if is_tag_ref {
+                            (tag_badge_bg, tag_badge_border, amber)
+                        } else if is_remote_ref {
+                            (remote_badge_bg, remote_badge_border, secondary)
+                        } else {
+                            (badge_bg, badge_border, fg)
+                        };
                         row_div = row_div.child(
                             div()
                                 .px(px(6.0))
                                 .py(px(1.5))
                                 .rounded(px(4.0))
                                 .border_1()
-                                .border_color(if is_head_ref { head_badge_border } else { badge_border })
-                                .bg(if is_head_ref { head_badge_bg } else { badge_bg })
+                                .border_color(b_border)
+                                .bg(b_bg)
                                 .text_size(px(12.0))
-                                .text_color(accent_strong)
+                                .text_color(b_fg)
                                 .child(SharedString::from(r.clone())),
                         );
                     }

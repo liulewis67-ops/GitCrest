@@ -288,10 +288,10 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
             props.scope.historyBranchFilter.set("");
             void props.scope.loadHistory(0, 100);
           }}
-          class={`flex-row items-center justify-between min-h-[28px] px-2 rounded-[5px] cursor-pointer mb-1 ${
+          class={`flex-row items-center justify-between min-h-[28px] px-2 rounded-[5px] border cursor-pointer mb-1 ${
             props.scope.historyBranchFilter() === ""
-              ? palette().accentSoftBg
-              : palette().hoverAccentSoft
+              ? `${palette().accentSoftBg} ${palette().accentBorderSoft}`
+              : `border-transparent ${palette().hoverAccentSoft}`
           }`}
         >
           <View class="flex-row items-center gap-1.5">
@@ -337,12 +337,12 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                 return (
                   <View
                     onContextMenu={(event?: PointerPositionEvent) => openBranchContextMenu(branch, event)}
-                    class={`flex-row items-center justify-between min-h-[28px] ml-2.5 pl-2 pr-1 rounded-[5px] gap-1 cursor-pointer ${
+                    class={`flex-row items-center justify-between min-h-[28px] ml-2.5 pl-2 pr-1 rounded-[5px] border gap-1 cursor-pointer ${
                       isSelected()
-                        ? palette().accentSoftBg
+                        ? `${palette().accentSoftBg} ${palette().accentBorderSoft}`
                         : branch.isCurrent
-                          ? palette().surfaceSoft
-                          : palette().hoverAccentSoft
+                          ? `${palette().surfaceRaised} ${palette().border}`
+                          : `border-transparent ${palette().hoverAccentSoft}`
                     }`}
                   >
                     <View
@@ -373,9 +373,9 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                     <View class="flex-row items-center gap-1">
                       {branch.isCurrent ? (
                         <View
-                          class={`px-1.5 py-0.5 rounded-full border ${palette().borderStrong} ${palette().surfaceRaised}`}
+                          class={`px-1.5 py-0.5 rounded-full border ${palette().accentBorderSoft} ${palette().accentSoftBg}`}
                         >
-                          <Text class={`text-[12px] leading-none font-semibold ${palette().accentStrongText}`}>
+                          <Text class={`text-[11px] leading-none font-semibold ${palette().accentStrongText}`}>
                             HEAD
                           </Text>
                         </View>

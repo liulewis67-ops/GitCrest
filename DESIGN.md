@@ -17,21 +17,21 @@ The default theme follows the system. Dark CSS defaults are a boot fallback, not
 
 | Role | Token | Dark baseline | Light baseline |
 |---|---|---|---|
-| Application backdrop | `--canvas` | `#171b21` | `#f1f3f5` |
-| Panel | `--surface` | `#1d232b` | `#fafbfc` |
-| Elevated surface | `--surface-raised` | `#232a33` | `#fff` |
-| Quiet surface | `--surface-soft` | `#20262e` | `#f4f6f8` |
-| Divider | `--line` | `#333b46` | `#dfe4e9` |
-| Strong boundary | `--line-strong` | `#424c59` | `#cbd3dc` |
-| Content | `--text` | `#e6eaf0` | `#1d2732` |
-| Supporting content | `--text-secondary` | `#a4afbd` | `#505c6a` |
-| Metadata | `--text-muted` | `#8693a2` | `#646f7d` |
-| Primary action / selection | `--accent` | `#6db6d8` | `#147ba5` |
-| Hover / primary emphasis | `--accent-strong` | `#81c8e8` | `#086d98` |
-| Text on primary action | `--on-accent` | `#10232c` | `#fff` |
-| Success | `--green` | `#8fcba0` | `#287b46` |
-| Warning (`--warning` alias) | `--amber` | `#d4b477` | `#8a641f` |
-| Destructive action / error | `--danger` | `#d98787` | `#ab4d4d` |
+| Application backdrop | `--canvas` | `#0e1116` | `#e8edf3` |
+| Panel | `--surface` | `#161b22` | `#f5f7fa` |
+| Elevated surface | `--surface-raised` | `#212833` | `#ffffff` |
+| Quiet surface | `--surface-soft` | `#1c222b` | `#edf1f6` |
+| Divider | `--line` | `#2b3340` | `#d2dae4` |
+| Strong boundary | `--line-strong` | `#3d4859` | `#b4c1d1` |
+| Content | `--text` | `#eef2f7` | `#111827` |
+| Supporting content | `--text-secondary` | `#9aa6b5` | `#435061` |
+| Metadata | `--text-muted` | `#738194` | `#647285` |
+| Primary action / selection | `--accent` | `#4ea8ea` | `#0d6ebd` |
+| Hover / primary emphasis | `--accent-strong` | `#75c2f8` | `#09589c` |
+| Text on primary action | `--on-accent` | `#07131e` | `#ffffff` |
+| Success | `--green` | `#57c882` | `#1d7f46` |
+| Warning (`--warning` alias) | `--amber` | `#e5b567` | `#9a6209` |
+| Destructive action / error | `--danger` | `#f07178` | `#c8373e` |
 
 Git state uses `--git-added`, `--git-modified`, `--git-deleted`, `--git-renamed`, `--git-untracked`, `--git-conflicted`, `--git-ignored`. In particular, untracked is neutral and conflicted is orange. Diff backgrounds and token highlights use `--diff-add-bg`, `--diff-del-bg`, `--diff-add-token`, `--diff-del-token`, `--diff-conflict-bg`, derived from those state colours. Syntax uses `--syntax-*`; coloured graph mode uses six `--graph-lane-*` tokens. Graph colouring defaults to accent-only and can be enabled in Appearance.
 

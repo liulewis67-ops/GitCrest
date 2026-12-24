@@ -96,7 +96,7 @@ export function Button(props: ButtonProps) {
 
         if (variant === "primary") {
           const surface = isDisabled
-            ? `${p.surfaceSoft} ${p.border}`
+            ? `${p.surfaceRaised} ${p.borderStrong}`
             : `${p.accentBg} ${p.accentBorder} ${p.accentHoverBg}`;
           return `flex-row items-center justify-center border ${sizeClass} ${surface} ${interact}${extra}`;
         }
@@ -109,8 +109,8 @@ export function Button(props: ButtonProps) {
           return `flex-row items-center justify-center ${sizeClass} ${bg} ${interact}${extra}`;
         }
         const style = isActive
-          ? `${p.accentSoftBg} ${p.accentBorder}`
-          : `${p.surfaceRaised} ${p.borderStrong} ${isDisabled ? "" : p.hoverSoft}`;
+          ? `${p.accentSoftBg} ${p.accentBorderSoft}`
+          : `${p.surfaceRaised} ${p.borderStrong} ${isDisabled ? "" : p.hoverSurface}`;
         return `flex-row items-center justify-center border ${sizeClass} ${style} ${interact}${extra}`;
       })()}
     >
@@ -131,7 +131,7 @@ export function Button(props: ButtonProps) {
           const color =
             variant === "primary"
               ? isDisabled
-                ? p.textMuted
+                ? p.textSecondary
                 : p.onAccentText
               : variant === "danger"
                 ? p.dangerText
@@ -240,7 +240,9 @@ export function Badge(props: BadgeProps) {
                   : tone === "conflicted"
                     ? p.conflictedBg
                     : p.mutedChipBg;
-        return `px-1.5 py-0.5 rounded-full ${bg}`;
+        return `px-1.5 py-0.5 rounded-full border ${
+          tone === "neutral" || tone === "default" ? p.border : "border-transparent"
+        } ${bg}`;
       })()}
     >
       <Text

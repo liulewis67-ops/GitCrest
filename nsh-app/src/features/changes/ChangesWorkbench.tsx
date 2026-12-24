@@ -489,7 +489,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                           return (
                             <View
                               style={{ paddingLeft: indentPx }}
-                              class={`flex-row items-center justify-between pr-1.5 min-h-[26px] rounded-[5px] ${palette().hoverSoft}`}
+                              class={`flex-row items-center justify-between pr-1.5 min-h-[25px] mt-1 rounded-[5px] ${palette().hoverSoft}`}
                             >
                               <View
                                 onPress={() => props.scope.toggleRowExpanded(row.rowId)}
@@ -500,10 +500,11 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                                   size={11}
                                   tone="muted"
                                 />
-                                <Text class={`text-[12px] truncate ${palette().textSecondary}`}>
+                                <Icon name="folder" size={12} tone="muted" />
+                                <Text class={`text-[12px] truncate ${palette().textMuted}`}>
                                   {row.label}
                                 </Text>
-                                <Text class={`text-[12px] ${palette().textMuted}`}>
+                                <Text class={`text-[11px] opacity-75 ${palette().textMuted}`}>
                                   {String(row.fileCount)}
                                 </Text>
                               </View>
@@ -540,10 +541,10 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                           <View
                             style={{ paddingLeft: indentPx }}
                             onContextMenu={(event?: PointerPositionEvent) => openFileMenuAt(event)}
-                            class={`flex-row items-center gap-1 pr-1.5 min-h-[28px] rounded-[5px] ${
+                            class={`flex-row items-center gap-1 pr-1.5 min-h-[28px] my-[1px] rounded-[5px] border ${
                               isSelectedFile()
-                                ? palette().accentSoftBg
-                                : palette().hoverAccentSoft
+                                ? `${palette().accentSoftBg} ${palette().accentBorderSoft}`
+                                : `border-transparent ${palette().fileRowBg} ${palette().hoverAccentSoft}`
                             }`}
                           >
                             {/* 22x22 Comfortable Tap Target around 14x14 Commit Selection Checkbox */}
@@ -588,13 +589,11 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                               <View class="flex-row items-baseline gap-1.5 flex-1 min-w-0">
                                 <Text
                                   class={`text-[13px] truncate ${
-                                    isSelectedFile() ? "font-semibold" : "font-normal"
+                                    isSelectedFile() ? "font-semibold" : "font-medium"
                                   } ${
                                     row.statusCode === "D"
                                       ? `line-through ${palette().dangerText}`
-                                      : isSelectedFile()
-                                        ? palette().text
-                                        : palette().textSecondary
+                                      : palette().text
                                   }`}
                                 >
                                   {row.label}

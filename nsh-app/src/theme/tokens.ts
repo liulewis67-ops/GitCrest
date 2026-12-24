@@ -60,6 +60,7 @@ export interface ThemePalette {
   accentStrongText: string;
   accentSoftBg: string;
   accentBorder: string;
+  accentBorderSoft: string;
   onAccentText: string;
   dangerBg: string;
   dangerText: string;
@@ -77,6 +78,7 @@ export interface ThemePalette {
   hoverSoft: string;
   hoverRow: string;
   hoverAccentSoft: string;
+  fileRowBg: string;
   captionHover: string;
   mutedChipBg: string;
   radiusSm: string;
@@ -141,8 +143,12 @@ function buildThemePalette(): ThemePalette {
   const rMd = scaledRadius(6, style.radius);
   const rLg = scaledRadius(10, style.radius);
   const controlRadius = scaledRadius(5, style.radius);
-  const focusBorder = mix(p.lineStrong, p.text, dark ? 0.18 : 0.22);
-  const hoverRowHex = dark ? p.surfaceRaised : mix(p.canvas, p.accent, 0.04);
+  const focusBorder = mix(p.accent, p.lineStrong, dark ? 0.25 : 0.2);
+  const hoverRowHex = dark ? p.surfaceRaised : mix(p.surfaceSoft, p.accent, 0.06);
+  const hoverRaisedHex = dark ? mix(p.surfaceRaised, p.text, 0.07) : mix(p.surfaceRaised, p.canvas, 0.45);
+  // Subtle surface-luminance step for file rows vs. recessed directory rows:
+  // slightly lighter than panel surface in dark themes, slightly deeper in light themes.
+  const fileRowHex = mix(p.surface, p.text, dark ? 0.045 : 0.048);
 
   const hex: ThemeHex = {
     canvas: p.canvas,
@@ -189,27 +195,29 @@ function buildThemePalette(): ThemePalette {
     accentHoverBg: `hover:bg-[${p.accentStrong}]`,
     accentText: `text-[${p.accent}]`,
     accentStrongText: `text-[${p.accentStrong}]`,
-    accentSoftBg: dark ? `bg-[${p.accent}]/13` : `bg-[${p.accent}]/10`,
+    accentSoftBg: dark ? `bg-[${p.accent}]/18` : `bg-[${p.accent}]/12`,
     accentBorder: `border-[${p.accent}]`,
+    accentBorderSoft: dark ? `border-[${p.accent}]/45` : `border-[${p.accent}]/35`,
     onAccentText: `text-[${p.onAccent}]`,
-    dangerBg: dark ? `bg-[${p.danger}]/12` : `bg-[${p.danger}]/10`,
+    dangerBg: dark ? `bg-[${p.danger}]/15` : `bg-[${p.danger}]/11`,
     dangerText: `text-[${p.danger}]`,
-    dangerBorder: dark ? `border-[${p.danger}]/55` : `border-[${p.danger}]/50`,
-    successBg: dark ? `bg-[${p.green}]/12` : `bg-[${p.green}]/10`,
+    dangerBorder: dark ? `border-[${p.danger}]/55` : `border-[${p.danger}]/45`,
+    successBg: dark ? `bg-[${p.green}]/15` : `bg-[${p.green}]/11`,
     successText: `text-[${p.green}]`,
     successBorder: dark ? `border-[${p.green}]/45` : `border-[${p.green}]/40`,
-    warningBg: dark ? `bg-[${p.amber}]/12` : `bg-[${p.amber}]/10`,
+    warningBg: dark ? `bg-[${p.amber}]/15` : `bg-[${p.amber}]/12`,
     warningText: `text-[${p.amber}]`,
     warningBorder: dark ? `border-[${p.amber}]/45` : `border-[${p.amber}]/40`,
-    conflictedBg: dark ? `bg-[${p.gitConflicted}]/14` : `bg-[${p.gitConflicted}]/12`,
+    conflictedBg: dark ? `bg-[${p.gitConflicted}]/16` : `bg-[${p.gitConflicted}]/13`,
     conflictedText: `text-[${p.gitConflicted}]`,
     conflictedBorder: dark ? `border-[${p.gitConflicted}]/45` : `border-[${p.gitConflicted}]/40`,
-    hoverSurface: `hover:bg-[${p.surfaceRaised}]`,
+    hoverSurface: `hover:bg-[${hoverRaisedHex}]`,
     hoverSoft: `hover:bg-[${p.surfaceSoft}]`,
-    hoverRow: dark ? `hover:bg-[${hoverRowHex}]/75` : `hover:bg-[${hoverRowHex}]`,
-    hoverAccentSoft: dark ? `hover:bg-[${p.accent}]/10` : `hover:bg-[${p.accent}]/8`,
+    hoverRow: dark ? `hover:bg-[${hoverRowHex}]/85` : `hover:bg-[${hoverRowHex}]`,
+    hoverAccentSoft: dark ? `hover:bg-[${p.accent}]/14` : `hover:bg-[${p.accent}]/11`,
+    fileRowBg: `bg-[${fileRowHex}]`,
     captionHover: dark ? "hover:bg-[#ffffff]/10" : "hover:bg-[#000000]/8",
-    mutedChipBg: dark ? `bg-[${p.textMuted}]/14` : `bg-[${p.textMuted}]/12`,
+    mutedChipBg: dark ? `bg-[${p.surfaceRaised}]` : `bg-[${p.canvas}]`,
     radiusSm: `rounded-[${rSm}px]`,
     radiusMd: `rounded-[${rMd}px]`,
     radiusLg: `rounded-[${rLg}px]`,

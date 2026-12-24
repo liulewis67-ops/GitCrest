@@ -115,7 +115,7 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
 
   return (
     <View
-      class={`flex-1 min-h-0 px-3 py-2.5 ${palette().surface} flex-col gap-2`}
+      class={`flex-1 min-h-0 px-3 py-2.5 border-t ${palette().border} ${palette().surfaceSoft} flex-col gap-2`}
     >
       {/* Sensitive file advisory */}
       {() =>

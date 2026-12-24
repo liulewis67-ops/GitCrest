@@ -138,51 +138,56 @@ export function WelcomePage(props: WelcomePageProps) {
             return (
               <View class="flex-1 flex-col min-h-0">
                 {/* Search Header */}
-                <View
-                  class={`flex-row items-center justify-between gap-3 pb-3 border-b ${palette().border}`}
-                >
-                  <View class="flex-row items-center gap-2 w-[400px] max-w-full">
-                    <Icon name="search" size={15} tone="muted" />
+                <View class="flex-row items-center justify-between gap-3 pb-3">
+                  <View
+                    class={`flex-row items-center gap-2 w-[400px] max-w-full h-[34px] px-2.5 rounded-[6px] border ${palette().borderStrong} ${palette().surfaceRaised}`}
+                  >
+                    <Icon name="search" size={14} tone="muted" />
                     <Input
-                      class={`flex-1 h-[34px] px-2.5 ${palette().inputClass}`}
+                      class={`flex-1 h-[30px] bg-transparent border-0 text-[13px] ${palette().text}`}
                       placeholder={t("welcome.searchRecent")}
                       value={searchQuery()}
                       onChange={({ value }: { value: string }) => searchQuery.set(value)}
                     />
                   </View>
-                  <Text class={`text-[12px] ${palette().textSecondary}`}>
+                  <Text class={`text-[12px] ${palette().textMuted}`}>
                     {() => t("welcome.favoritesFirst")}
                   </Text>
                 </View>
 
-                <Scroll class="flex-1 min-h-0">
-                  {() => {
-                    const list = filteredRepos();
-                    const parents = duplicateParents();
-                    if (list.length === 0) {
-                      return (
-                        <View class="py-8">
-                          <Text class={`text-[13px] ${palette().textSecondary}`}>
-                            {() => t("welcome.noMatches")}
-                          </Text>
-                        </View>
-                      );
-                    }
-                    return list.map((repo) => {
-                      const missing = repo.availability === "missing";
-                      const state = missing
-                        ? "missing"
-                        : repo.detached
-                          ? "detached"
-                          : repo.state !== "normal"
-                            ? "busy"
-                            : "ready";
-                      const parentSuffix = parents.get(repo.path);
+                <View
+                  class={`flex-1 min-h-0 rounded-[10px] border ${palette().border} ${palette().surface} overflow-hidden flex-col`}
+                >
+                  <Scroll class="flex-1 min-h-0">
+                    {() => {
+                      const list = filteredRepos();
+                      const parents = duplicateParents();
+                      if (list.length === 0) {
+                        return (
+                          <View class="py-10 px-6 items-center">
+                            <Text class={`text-[13px] ${palette().textSecondary}`}>
+                              {() => t("welcome.noMatches")}
+                            </Text>
+                          </View>
+                        );
+                      }
+                      return list.map((repo, idx) => {
+                        const missing = repo.availability === "missing";
+                        const state = missing
+                          ? "missing"
+                          : repo.detached
+                            ? "detached"
+                            : repo.state !== "normal"
+                              ? "busy"
+                              : "ready";
+                        const parentSuffix = parents.get(repo.path);
 
-                      return (
-                        <View
-                          class={`flex-row items-center gap-2.5 min-h-[62px] px-2 py-2 border-b ${palette().border} ${palette().hoverSoft}`}
-                        >
+                        return (
+                          <View
+                            class={`flex-row items-center gap-3 min-h-[64px] px-4 py-2.5 ${
+                              idx > 0 ? `border-t ${palette().border}` : ""
+                            } ${palette().hoverSurface}`}
+                          >
                           {/* State Indicator Icon */}
                           <View class="w-4 items-center justify-center">
                             <Icon
@@ -230,16 +235,24 @@ export function WelcomePage(props: WelcomePageProps) {
                               </Text>
                             </View>
 
-                            {/* Quiet Branch Label */}
-                            <View class="flex-row items-center gap-1.5 max-w-[240px]">
+                            {/* Quiet Branch Pill */}
+                            <View
+                              class={`flex-row items-center gap-1.5 px-2.5 py-1 rounded-[5px] border max-w-[240px] ${
+                                missing
+                                  ? `${palette().warningBorder} ${palette().warningBg}`
+                                  : `${palette().border} ${palette().surfaceRaised}`
+                              }`}
+                            >
                               {!missing && !repo.detached && repo.head ? (
-                                <Text class={`text-[12px] font-semibold ${palette().textMuted}`}>
+                                <Text
+                                  class={`text-[11px] font-semibold ${palette().accentStrongText}`}
+                                >
                                   HEAD
                                 </Text>
                               ) : null}
                               <Text
-                                class={`text-[12px] truncate ${
-                                  missing ? palette().warningText : palette().textSecondary
+                                class={`text-[12px] font-mono truncate ${
+                                  missing ? palette().warningText : palette().text
                                 }`}
                               >
                                 {missing
@@ -289,6 +302,7 @@ export function WelcomePage(props: WelcomePageProps) {
                     });
                   }}
                 </Scroll>
+                </View>
               </View>
             );
           }}

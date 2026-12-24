@@ -62,7 +62,7 @@ export function AppTitlebar(_props: AppTitlebarProps) {
                 closable: true,
               }))
             }
-            activeId={() => (activePage() === "workspace" ? activeRepoId() : "")}
+            activeId={() => (activePage() !== "welcome" ? activeRepoId() : "")}
             onSelect={(id) => {
               closeTitlebarMenus();
               activateRepoTab(id);

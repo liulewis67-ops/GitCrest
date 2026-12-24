@@ -93,18 +93,18 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
                       : `${t("picker.branch")}: ${repo.branch || t("page.unbornBranch")}`,
                   )}
                   onPress={() => toggleBranchPicker(repo.repoId)}
-                  class={`flex-row items-center gap-1.5 h-[30px] px-2 rounded-[5px] border cursor-pointer max-w-[230px] ${
+                  class={`flex-row items-center gap-1.5 h-[30px] px-2.5 rounded-[5px] border cursor-pointer max-w-[230px] ${
                     repo.detached
                       ? `${palette().warningBorder} ${palette().warningBg}`
                       : branchPickerOpen
                         ? `${palette().accentSoftBg} ${palette().accentBorder}`
-                        : `border-transparent ${palette().hoverSurface}`
+                        : `${palette().surfaceRaised} ${palette().border} ${palette().hoverSurface}`
                   }`}
                 >
                   <Icon
                     name="branch"
                     size={14}
-                    tone={repo.detached ? "warning" : branchPickerOpen ? "accentStrong" : "muted"}
+                    tone={repo.detached ? "warning" : "accentStrong"}
                   />
                   <Text
                     class={`text-[13px] font-semibold truncate ${
@@ -116,7 +116,11 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
                       : repo.branch || t("page.unbornBranch")}
                   </Text>
                   {!repo.detached && repo.head ? (
-                    <Text class={`text-[12px] font-semibold ${palette().textMuted}`}>HEAD</Text>
+                    <View class={`px-1.5 py-[1px] rounded-[4px] ${palette().accentSoftBg}`}>
+                      <Text class={`text-[11px] leading-tight font-semibold ${palette().accentStrongText}`}>
+                        HEAD
+                      </Text>
+                    </View>
                   ) : null}
                   <Icon name="chevronDown" size={12} tone="muted" />
                 </View>
@@ -124,13 +128,13 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
 
               {/* Segmented Sync Group: Fetch | Pull | Push */}
               <View
-                class={`flex-row items-stretch h-[30px] rounded-[5px] border overflow-hidden ${palette().border}`}
+                class={`flex-row items-stretch h-[30px] rounded-[5px] border overflow-hidden ${palette().borderStrong} ${palette().surfaceRaised}`}
               >
                 <View
                   onPress={() => void scope.fetchRepo(false)}
                   class={`flex-row items-center px-2.5 cursor-pointer ${palette().hoverSurface}`}
                 >
-                  <Text class={`text-[13px] ${palette().textSecondary}`}>
+                  <Text class={`text-[13px] font-medium ${palette().text}`}>
                     {() => t("page.fetch")}
                   </Text>
                 </View>
@@ -139,7 +143,7 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
                   onPress={() => openDialog({ kind: "pull", repoId: repo.repoId })}
                   class={`flex-row items-center gap-1 px-2.5 border-l cursor-pointer ${palette().border} ${palette().hoverSurface}`}
                 >
-                  <Text class={`text-[13px] ${palette().textSecondary}`}>
+                  <Text class={`text-[13px] font-medium ${palette().text}`}>
                     {() => t("page.pull")}
                   </Text>
                   {behind > 0 ? (
@@ -162,7 +166,7 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
                     class={`text-[13px] ${
                       ahead > 0
                         ? `font-semibold ${palette().accentStrongText}`
-                        : palette().textSecondary
+                        : `font-medium ${palette().text}`
                     }`}
                   >
                     {() => t("page.push")}
@@ -193,13 +197,13 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
 
             {/* Center: Segmented Two-View Switcher (Changes | History) */}
             <View
-              class={`shrink-0 flex-row items-center gap-0.5 p-[2px] rounded-[6px] border ${palette().border} ${palette().canvas}`}
+              class={`shrink-0 flex-row items-center gap-0.5 p-[2px] rounded-[6px] border ${palette().borderStrong} ${palette().canvas}`}
             >
               <View
                 onPress={() => props.onChangeMode("changes")}
-                class={`flex-row items-center gap-1.5 h-[26px] px-3 rounded-[5px] cursor-pointer ${
+                class={`flex-row items-center gap-1.5 h-[26px] px-3 rounded-[4px] cursor-pointer ${
                   mode === "changes"
-                    ? `${palette().surfaceRaised} border ${palette().border}`
+                    ? `${palette().surfaceRaised} border ${palette().borderStrong}`
                     : palette().hoverSoft
                 }`}
               >
@@ -238,9 +242,9 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
 
               <View
                 onPress={() => props.onChangeMode("history")}
-                class={`flex-row items-center gap-1.5 h-[26px] px-3 rounded-[5px] cursor-pointer ${
+                class={`flex-row items-center gap-1.5 h-[26px] px-3 rounded-[4px] cursor-pointer ${
                   mode === "history"
-                    ? `${palette().surfaceRaised} border ${palette().border}`
+                    ? `${palette().surfaceRaised} border ${palette().borderStrong}`
                     : palette().hoverSoft
                 }`}
               >

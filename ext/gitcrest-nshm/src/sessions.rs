@@ -35,6 +35,20 @@ pub struct DiffRenderRow {
     pub new_inline_diff: Vec<(usize, usize)>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnifiedDiffRowKind {
+    HunkHeader,
+    Context,
+    Deletion,
+    Addition,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UnifiedDiffRow {
+    pub source_row_idx: usize,
+    pub kind: UnifiedDiffRowKind,
+}
+
 #[derive(Clone, Debug)]
 pub struct DiffSessionData {
     pub session_id: String,
@@ -43,10 +57,59 @@ pub struct DiffSessionData {
     pub old_rope: Rope,
     pub new_rope: Rope,
     pub rows: Vec<DiffRenderRow>,
+    pub unified_rows: Vec<UnifiedDiffRow>,
     pub added_count: usize,
     pub removed_count: usize,
     pub selected_rows: HashSet<usize>,
     pub build_ms: f64,
+}
+
+/// Project paired side-by-side diff rows into a canonical unified diff stream where
+/// consecutive changed lines render as one contiguous deletion (`-`) block followed by
+/// one contiguous addition (`+`) block.
+pub fn build_unified_rows(rows: &[DiffRenderRow]) -> Vec<UnifiedDiffRow> {
+    let mut out = Vec::with_capacity(rows.len());
+    let mut i = 0;
+    while i < rows.len() {
+        let row = &rows[i];
+        if row.is_hunk_header {
+            out.push(UnifiedDiffRow {
+                source_row_idx: i,
+                kind: UnifiedDiffRowKind::HunkHeader,
+            });
+            i += 1;
+            continue;
+        }
+        if !row.is_change {
+            out.push(UnifiedDiffRow {
+                source_row_idx: i,
+                kind: UnifiedDiffRowKind::Context,
+            });
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < rows.len() && !rows[i].is_hunk_header && rows[i].is_change {
+            i += 1;
+        }
+        for (offset, changed) in rows[start..i].iter().enumerate() {
+            if changed.old_line.is_some() {
+                out.push(UnifiedDiffRow {
+                    source_row_idx: start + offset,
+                    kind: UnifiedDiffRowKind::Deletion,
+                });
+            }
+        }
+        for (offset, changed) in rows[start..i].iter().enumerate() {
+            if changed.new_line.is_some() {
+                out.push(UnifiedDiffRow {
+                    source_row_idx: start + offset,
+                    kind: UnifiedDiffRowKind::Addition,
+                });
+            }
+        }
+    }
+    out
 }
 
 #[derive(Clone, Debug)]
@@ -288,6 +351,8 @@ pub fn build_diff_session_from_document(
         assign_line_spans(&mut rows, &new_offsets, &new_hl, false);
     }
 
+    let unified_rows = build_unified_rows(&rows);
+
     DiffSessionData {
         session_id,
         path: doc.path.clone(),
@@ -295,6 +360,7 @@ pub fn build_diff_session_from_document(
         old_rope: Rope::from_str(&old_buf),
         new_rope: Rope::from_str(&new_buf),
         rows,
+        unified_rows,
         added_count,
         removed_count,
         selected_rows: HashSet::new(),
@@ -395,6 +461,8 @@ pub fn build_benchmark_diff(
     assign_line_spans(&mut rows, &old_offsets, &old_hl, true);
     assign_line_spans(&mut rows, &new_offsets, &new_hl, false);
 
+    let unified_rows = build_unified_rows(&rows);
+
     DiffSessionData {
         session_id,
         path: format!("crates/gitcrest-core/src/bench_{line_count}_lines.rs"),
@@ -402,6 +470,7 @@ pub fn build_benchmark_diff(
         old_rope: Rope::from_str(&old_buf),
         new_rope: Rope::from_str(&new_buf),
         rows,
+        unified_rows,
         added_count,
         removed_count,
         selected_rows: HashSet::new(),
@@ -742,5 +811,44 @@ mod tests {
         assert_eq!(blocks_after_undo, 1);
         assert!(!dirty_after_undo);
         assert!(can_redo);
+    }
+
+    #[test]
+    fn unified_rows_group_contiguous_deletions_before_additions() {
+        let make = |index: usize, is_hunk: bool, is_change: bool, old_line: Option<u32>, new_line: Option<u32>| DiffRenderRow {
+            index,
+            hunk_index: 0,
+            hunk_row_index: if is_hunk { None } else { Some(index) },
+            is_hunk_header: is_hunk,
+            is_change,
+            old_line,
+            new_line,
+            old_text: String::new(),
+            new_text: String::new(),
+            old_spans: Vec::new(),
+            new_spans: Vec::new(),
+            old_inline_diff: Vec::new(),
+            new_inline_diff: Vec::new(),
+        };
+        let rows = vec![
+            make(0, true, false, None, None),
+            make(1, false, false, Some(1), Some(1)),
+            make(2, false, true, Some(2), Some(2)),
+            make(3, false, true, Some(3), Some(3)),
+            make(4, false, false, Some(4), Some(4)),
+        ];
+        let unified = build_unified_rows(&rows);
+        assert_eq!(
+            unified,
+            vec![
+                UnifiedDiffRow { source_row_idx: 0, kind: UnifiedDiffRowKind::HunkHeader },
+                UnifiedDiffRow { source_row_idx: 1, kind: UnifiedDiffRowKind::Context },
+                UnifiedDiffRow { source_row_idx: 2, kind: UnifiedDiffRowKind::Deletion },
+                UnifiedDiffRow { source_row_idx: 3, kind: UnifiedDiffRowKind::Deletion },
+                UnifiedDiffRow { source_row_idx: 2, kind: UnifiedDiffRowKind::Addition },
+                UnifiedDiffRow { source_row_idx: 3, kind: UnifiedDiffRowKind::Addition },
+                UnifiedDiffRow { source_row_idx: 4, kind: UnifiedDiffRowKind::Context },
+            ]
+        );
     }
 }

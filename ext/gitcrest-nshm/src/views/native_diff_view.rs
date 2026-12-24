@@ -10,7 +10,7 @@ use nsh_platform_gpui::{ComponentContext, NativeComponent};
 use serde_json::{Value, json};
 
 use crate::{
-    sessions::{DiffRenderRow, SESSIONS},
+    sessions::{DiffRenderRow, SESSIONS, UnifiedDiffRowKind},
     theme::{NativeThemePalette, current_palette},
 };
 
@@ -81,9 +81,25 @@ impl NativeComponent for NativeDiffView {
                     self.scroll_to_line = next_line;
                     if let Some(session_arc) = SESSIONS.get_diff(&self.session_id) {
                         let guard = session_arc.read().unwrap();
-                        if let Some(target_idx) = guard.rows.iter().position(|r| {
-                            r.new_line == Some(next_line) || r.old_line == Some(next_line)
-                        }) {
+                        let target_idx = if self.split_layout {
+                            guard.rows.iter().position(|r| {
+                                r.new_line == Some(next_line) || r.old_line == Some(next_line)
+                            })
+                        } else {
+                            guard.unified_rows.iter().position(|u| {
+                                let r = &guard.rows[u.source_row_idx];
+                                match u.kind {
+                                    UnifiedDiffRowKind::Deletion => r.old_line == Some(next_line),
+                                    UnifiedDiffRowKind::Addition => r.new_line == Some(next_line),
+                                    UnifiedDiffRowKind::Context => {
+                                        r.new_line == Some(next_line)
+                                            || r.old_line == Some(next_line)
+                                    }
+                                    UnifiedDiffRowKind::HunkHeader => false,
+                                }
+                            })
+                        };
+                        if let Some(target_idx) = target_idx {
                             self.scroll_handle
                                 .scroll_to_item(target_idx, ScrollStrategy::Center);
                         }
@@ -106,13 +122,15 @@ impl NativeComponent for NativeDiffView {
         let pal = current_palette();
         let bg = rgb(pal.surface);
         let canvas_sep = rgb(pal.canvas);
-        let header_bg = NativeThemePalette::with_alpha(pal.accent, if pal.is_dark { 0x21 } else { 0x17 });
+        let header_bg = NativeThemePalette::with_alpha(pal.accent, if pal.is_dark { 0x26 } else { 0x1c });
         let header_fg = rgb(pal.accent_strong);
         let border_col = rgb(pal.line);
         let muted = rgb(pal.text_muted);
         let fg = rgb(pal.text);
         let code_size = pal.code_font_size;
-        let row_height = (code_size * 1.6).round().clamp(18.0, 32.0);
+        // Every item in `uniform_list` (including hunk headers) MUST share the exact same height
+        // so consecutive changed lines touch pixel-to-pixel as one seamless block with zero gaps.
+        let row_height = (code_size * 1.7).round().clamp(20.0, 34.0);
 
         let Some(session_arc) = SESSIONS.get_diff(&self.session_id) else {
             return Some(
@@ -130,8 +148,15 @@ impl NativeComponent for NativeDiffView {
             );
         };
 
-        let row_count = session_arc.read().unwrap().rows.len();
         let split_layout = self.split_layout;
+        let row_count = {
+            let guard = session_arc.read().unwrap();
+            if split_layout {
+                guard.rows.len()
+            } else {
+                guard.unified_rows.len()
+            }
+        };
         let interactive = self.interactive_staging;
         let context = self.context.clone();
         let session_for_list = Arc::clone(&session_arc);
@@ -141,17 +166,30 @@ impl NativeComponent for NativeDiffView {
             let guard = session_for_list.read().unwrap();
             let state_for_click = state_entity.clone();
             range
-                .map(|row_idx| {
-                    let row = &guard.rows[row_idx];
-                    let is_selected = guard.selected_rows.contains(&row_idx);
-                    if row.is_hunk_header {
+                .map(|display_idx| {
+                    let (source_row_idx, unified_kind) = if split_layout {
+                        let row = &guard.rows[display_idx];
+                        let kind = if row.is_hunk_header {
+                            UnifiedDiffRowKind::HunkHeader
+                        } else {
+                            UnifiedDiffRowKind::Context
+                        };
+                        (display_idx, kind)
+                    } else {
+                        let item = guard.unified_rows[display_idx];
+                        (item.source_row_idx, item.kind)
+                    };
+
+                    let row = &guard.rows[source_row_idx];
+                    let is_selected = guard.selected_rows.contains(&source_row_idx);
+                    if unified_kind == UnifiedDiffRowKind::HunkHeader || row.is_hunk_header {
                         return div()
-                            .id(("diff-hdr", row_idx))
-                            .h(px(26.0))
+                            .id(("diff-hdr", display_idx))
+                            .h(px(row_height))
                             .w_full()
                             .px(px(12.0))
                             .bg(header_bg)
-                            .border_y_1()
+                            .border_b_1()
                             .border_color(border_col)
                             .flex()
                             .items_center()
@@ -164,9 +202,27 @@ impl NativeComponent for NativeDiffView {
                     let session_click = Arc::clone(&session_for_list);
                     let ctx_click = context.clone();
                     let row_el = if split_layout {
-                        render_split_row(row, &pal, row_height, is_selected, fg, muted, border_col, canvas_sep)
+                        render_split_row(
+                            row,
+                            &pal,
+                            row_height,
+                            is_selected,
+                            fg,
+                            muted,
+                            border_col,
+                            canvas_sep,
+                        )
                     } else {
-                        render_unified_row(row, &pal, row_height, is_selected, fg, muted)
+                        render_unified_row(
+                            display_idx,
+                            row,
+                            unified_kind,
+                            &pal,
+                            row_height,
+                            is_selected,
+                            fg,
+                            muted,
+                        )
                     };
 
                     if interactive && row.is_change {
@@ -179,11 +235,11 @@ impl NativeComponent for NativeDiffView {
                                 }
                                 cx.stop_propagation();
                                 let mut w = session_click.write().unwrap();
-                                let now_selected = if w.selected_rows.contains(&row_idx) {
-                                    w.selected_rows.remove(&row_idx);
+                                let now_selected = if w.selected_rows.contains(&source_row_idx) {
+                                    w.selected_rows.remove(&source_row_idx);
                                     false
                                 } else {
-                                    w.selected_rows.insert(row_idx);
+                                    w.selected_rows.insert(source_row_idx);
                                     true
                                 };
                                 let count = w.selected_rows.len();
@@ -195,7 +251,7 @@ impl NativeComponent for NativeDiffView {
                                 ctx_click.emit(
                                     "selectLine",
                                     json!({
-                                        "rowIndex": row_idx,
+                                        "rowIndex": source_row_idx,
                                         "selected": now_selected,
                                         "selectedCount": count,
                                     }),
@@ -238,23 +294,53 @@ fn render_split_row(
     border_col: gpui_kit::Rgba,
     canvas_sep: gpui_kit::Rgba,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
-    let del_bg = NativeThemePalette::with_alpha(pal.git_deleted, if pal.is_dark { 0x1c } else { 0x18 });
-    let add_bg = NativeThemePalette::with_alpha(pal.git_added, if pal.is_dark { 0x1c } else { 0x18 });
-    let sel_ring = NativeThemePalette::with_alpha(pal.accent, if pal.is_dark { 0x34 } else { 0x24 });
+    let del_bg = NativeThemePalette::with_alpha(pal.git_deleted, if pal.is_dark { 0x2e } else { 0x22 });
+    let add_bg = NativeThemePalette::with_alpha(pal.git_added, if pal.is_dark { 0x2e } else { 0x22 });
+    let filler_bg = NativeThemePalette::with_alpha(pal.canvas, if pal.is_dark { 0x80 } else { 0x70 });
+    let sel_ring = NativeThemePalette::with_alpha(pal.accent, if pal.is_dark { 0x3a } else { 0x28 });
+
+    let left_is_del = row.is_change && row.old_line.is_some();
+    let right_is_add = row.is_change && row.new_line.is_some();
+    let left_is_filler = row.is_change && row.old_line.is_none() && row.new_line.is_some();
+    let right_is_filler = row.is_change && row.new_line.is_none() && row.old_line.is_some();
 
     let left_bg = if is_selected {
         sel_ring
-    } else if row.is_change && row.old_line.is_some() {
+    } else if left_is_del {
         del_bg
+    } else if left_is_filler {
+        filler_bg
     } else {
         rgba(0x00000000)
     };
     let right_bg = if is_selected {
         sel_ring
-    } else if row.is_change && row.new_line.is_some() {
+    } else if right_is_add {
         add_bg
+    } else if right_is_filler {
+        filler_bg
     } else {
         rgba(0x00000000)
+    };
+    let left_marker = if left_is_del {
+        rgb(pal.git_deleted)
+    } else {
+        rgba(0x00000000)
+    };
+    let right_marker = if right_is_add {
+        rgb(pal.git_added)
+    } else {
+        rgba(0x00000000)
+    };
+    let left_num_color = if left_is_del {
+        rgb(pal.git_deleted)
+    } else {
+        muted
+    };
+    let right_num_color = if right_is_add {
+        rgb(pal.git_added)
+    } else {
+        muted
     };
 
     let old_no = row
@@ -299,10 +385,17 @@ fn render_split_row(
                 .overflow_hidden()
                 .child(
                     div()
-                        .w(px(50.0))
+                        .w(px(3.0))
+                        .flex_shrink_0()
+                        .h_full()
+                        .bg(left_marker),
+                )
+                .child(
+                    div()
+                        .w(px(47.0))
                         .flex_shrink_0()
                         .px(px(6.0))
-                        .text_color(muted)
+                        .text_color(left_num_color)
                         .child(SharedString::from(old_no)),
                 )
                 .child(
@@ -335,10 +428,17 @@ fn render_split_row(
                 .overflow_hidden()
                 .child(
                     div()
-                        .w(px(50.0))
+                        .w(px(3.0))
+                        .flex_shrink_0()
+                        .h_full()
+                        .bg(right_marker),
+                )
+                .child(
+                    div()
+                        .w(px(47.0))
                         .flex_shrink_0()
                         .px(px(6.0))
-                        .text_color(muted)
+                        .text_color(right_num_color)
                         .child(SharedString::from(new_no)),
                 )
                 .child(
@@ -353,22 +453,32 @@ fn render_split_row(
         )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_unified_row(
+    display_idx: usize,
     row: &DiffRenderRow,
+    kind: UnifiedDiffRowKind,
     pal: &NativeThemePalette,
     row_height: f32,
     is_selected: bool,
     fg: gpui_kit::Rgba,
     muted: gpui_kit::Rgba,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
-    let is_deletion = row.is_change && row.old_line.is_some() && row.new_line.is_none();
-    let is_addition = row.is_change && row.new_line.is_some();
+    let is_deletion = kind == UnifiedDiffRowKind::Deletion;
+    let is_addition = kind == UnifiedDiffRowKind::Addition;
     let row_bg = if is_selected {
-        NativeThemePalette::with_alpha(pal.accent, if pal.is_dark { 0x34 } else { 0x24 })
+        NativeThemePalette::with_alpha(pal.accent, if pal.is_dark { 0x3a } else { 0x28 })
     } else if is_deletion {
-        NativeThemePalette::with_alpha(pal.git_deleted, if pal.is_dark { 0x1c } else { 0x18 })
+        NativeThemePalette::with_alpha(pal.git_deleted, if pal.is_dark { 0x2e } else { 0x22 })
     } else if is_addition {
-        NativeThemePalette::with_alpha(pal.git_added, if pal.is_dark { 0x1c } else { 0x18 })
+        NativeThemePalette::with_alpha(pal.git_added, if pal.is_dark { 0x2e } else { 0x22 })
+    } else {
+        rgba(0x00000000)
+    };
+    let edge_marker = if is_deletion {
+        rgb(pal.git_deleted)
+    } else if is_addition {
+        rgb(pal.git_added)
     } else {
         rgba(0x00000000)
     };
@@ -391,17 +501,23 @@ fn render_unified_row(
     } else {
         muted
     };
-    let old_no = row
-        .old_line
-        .map(|n| format!("{n:>5}"))
-        .unwrap_or_else(|| "     ".to_owned());
-    let new_no = row
-        .new_line
-        .map(|n| format!("{n:>5}"))
-        .unwrap_or_else(|| "     ".to_owned());
+    let old_no = if is_addition {
+        "     ".to_owned()
+    } else {
+        row.old_line
+            .map(|n| format!("{n:>5}"))
+            .unwrap_or_else(|| "     ".to_owned())
+    };
+    let new_no = if is_deletion {
+        "     ".to_owned()
+    } else {
+        row.new_line
+            .map(|n| format!("{n:>5}"))
+            .unwrap_or_else(|| "     ".to_owned())
+    };
 
     div()
-        .id(("diff-uni", row.index))
+        .id(("diff-uni", display_idx))
         .h(px(row_height))
         .w_full()
         .bg(row_bg)
@@ -411,10 +527,17 @@ fn render_unified_row(
         .overflow_hidden()
         .child(
             div()
-                .w(px(48.0))
+                .w(px(3.0))
+                .flex_shrink_0()
+                .h_full()
+                .bg(edge_marker),
+        )
+        .child(
+            div()
+                .w(px(45.0))
                 .flex_shrink_0()
                 .px(px(4.0))
-                .text_color(muted)
+                .text_color(if is_deletion { rgb(pal.git_deleted) } else { muted })
                 .child(SharedString::from(old_no)),
         )
         .child(
@@ -422,7 +545,7 @@ fn render_unified_row(
                 .w(px(48.0))
                 .flex_shrink_0()
                 .px(px(4.0))
-                .text_color(muted)
+                .text_color(if is_addition { rgb(pal.git_added) } else { muted })
                 .child(SharedString::from(new_no)),
         )
         .child(
@@ -464,9 +587,9 @@ fn build_styled_code(
         }
     }
     let inline_bg = if is_old {
-        NativeThemePalette::with_alpha(pal.git_deleted, if pal.is_dark { 0x4d } else { 0x3e })
+        NativeThemePalette::with_alpha(pal.git_deleted, if pal.is_dark { 0x5c } else { 0x46 })
     } else {
-        NativeThemePalette::with_alpha(pal.git_added, if pal.is_dark { 0x4d } else { 0x3e })
+        NativeThemePalette::with_alpha(pal.git_added, if pal.is_dark { 0x5c } else { 0x46 })
     };
     for &(s, e) in inline_ranges {
         if s < e && e <= text.len() && text.is_char_boundary(s) && text.is_char_boundary(e) {
