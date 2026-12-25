@@ -1,9 +1,11 @@
 use gitcrest_core::{
-    AccountSummaryInfo, AiSettingsSummary, ConflictSuggestionResult, CredentialStatusSummary,
-    DurableOperationSummary, IdentitySummary, PipelineRuleSummary, PipelineRunSummary,
-    PullPreflightSummary, PushPreflightSummary, RebasePreviewSummary, RemoteListSummary,
-    ResetPreviewSummary, ShelfSummary, SigningSummary, SigningTestSummary, StashImportSummary,
-    StashSummary, WorkflowAdoptionSummary, WorkflowPreflightSummary, WorkflowRecoverySummary,
+    AccountSummaryInfo, AiProviderTestSummary, AiSettingsSummary, BranchSwitchPreflightSummary,
+    ConflictSuggestionResult, CredentialStatusSummary, DeviceFlowSummary, DurableOperationSummary,
+    IdentitySummary, PipelineRuleSummary, PipelineRunSummary, PullPreflightSummary,
+    PushPreflightSummary, RebasePreviewSummary, RemoteBranchDeletePreviewSummary,
+    RemoteListSummary, ResetPreviewSummary, ShelfSummary, SigningSummary, SigningTestSummary,
+    StashImportSummary, StashSummary, WorkflowAdoptionSummary, WorkflowPreflightSummary,
+    WorkflowRecoverySummary,
 };
 use nsh_core::prelude::JsObject;
 
@@ -695,6 +697,108 @@ pub fn ai_settings_to_dto(s: AiSettingsSummary) -> AiSettingsDto {
             })
             .collect(),
         config_path: s.config_path.unwrap_or_default(),
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct DeviceFlowDto {
+    pub flow_id: String,
+    pub provider: String,
+    pub host: String,
+    pub user_code: String,
+    pub verification_uri: String,
+    pub verification_uri_complete: String,
+    pub expires_at_ms: f64,
+    pub status: String,
+    pub account_id: String,
+    pub account_login: String,
+    pub error_message: String,
+}
+
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct AiProviderTestDto {
+    pub model: String,
+    pub response: String,
+}
+
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct BranchSwitchPreflightDto {
+    pub repo_id: String,
+    pub current: String,
+    pub target: String,
+    pub local_branch: String,
+    pub creates_local_branch: bool,
+    pub detached: bool,
+    pub is_clean: bool,
+    pub dirty_files: Vec<String>,
+    pub potentially_overwritten_paths: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct RemoteBranchDeletePreviewDto {
+    pub repo_id: String,
+    pub remote_name: String,
+    pub remote_branch: String,
+    pub target_ref: String,
+    pub expected_remote_oid: String,
+    pub commits_only_on_remote: u32,
+    pub affected_paths: Vec<String>,
+    pub omitted_path_count: u32,
+    pub preview_revision: String,
+    pub can_delete: bool,
+}
+
+pub fn device_flow_to_dto(s: DeviceFlowSummary) -> DeviceFlowDto {
+    DeviceFlowDto {
+        flow_id: s.flow_id,
+        provider: s.provider,
+        host: s.host,
+        user_code: s.user_code,
+        verification_uri: s.verification_uri,
+        verification_uri_complete: s.verification_uri_complete.unwrap_or_default(),
+        expires_at_ms: s.expires_at_ms as f64,
+        status: s.status,
+        account_id: s.account_id.unwrap_or_default(),
+        account_login: s.account_login.unwrap_or_default(),
+        error_message: s.error_message.unwrap_or_default(),
+    }
+}
+
+pub fn ai_provider_test_to_dto(s: AiProviderTestSummary) -> AiProviderTestDto {
+    AiProviderTestDto {
+        model: s.model,
+        response: s.response,
+    }
+}
+
+pub fn branch_switch_preflight_to_dto(s: BranchSwitchPreflightSummary) -> BranchSwitchPreflightDto {
+    BranchSwitchPreflightDto {
+        repo_id: s.repo_id,
+        current: s.current.unwrap_or_default(),
+        target: s.target,
+        local_branch: s.local_branch,
+        creates_local_branch: s.creates_local_branch,
+        detached: s.detached,
+        is_clean: s.is_clean,
+        dirty_files: s.dirty_files,
+        potentially_overwritten_paths: s.potentially_overwritten_paths,
+    }
+}
+
+pub fn remote_branch_delete_preview_to_dto(
+    s: RemoteBranchDeletePreviewSummary,
+) -> RemoteBranchDeletePreviewDto {
+    RemoteBranchDeletePreviewDto {
+        repo_id: s.repo_id,
+        remote_name: s.remote_name,
+        remote_branch: s.remote_branch,
+        target_ref: s.target_ref,
+        expected_remote_oid: s.expected_remote_oid,
+        commits_only_on_remote: s.commits_only_on_remote,
+        affected_paths: s.affected_paths,
+        omitted_path_count: s.omitted_path_count,
+        preview_revision: s.preview_revision,
+        can_delete: s.can_delete,
     }
 }
 

@@ -20,6 +20,7 @@ export type ActiveDialog =
   | { kind: "discardFile"; repoId: string; path: string }
   | { kind: "quickShelve"; repoId: string; paths: string[] }
   | { kind: "createBranch"; repoId: string; startPoint?: string }
+  | { kind: "renameBranch"; repoId: string; currentName: string }
   | { kind: "createTag"; repoId: string; oid: string }
   | { kind: "addWorktree"; repoId: string; branch?: string; fromRemote?: boolean }
   | { kind: "removeWorktree"; repoId: string; path: string; branch?: string; isDirty?: boolean }

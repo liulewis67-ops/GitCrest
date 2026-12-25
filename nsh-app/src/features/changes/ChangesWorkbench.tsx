@@ -467,6 +467,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                                     svgIcon="check"
                                     iconSize={12}
                                     size="xs"
+                                    tooltip={() => uiText("全选该分组文件", "Select all in group")}
                                     onPress={() =>
                                       props.scope.toggleGroupSelection(row.group, "", true)
                                     }
@@ -475,6 +476,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                                     svgIcon="minus"
                                     iconSize={12}
                                     size="xs"
+                                    tooltip={() => uiText("取消全选该分组文件", "Clear selection in group")}
                                     onPress={() =>
                                       props.scope.toggleGroupSelection(row.group, "", false)
                                     }

@@ -250,19 +250,24 @@ export function Phase4Dialogs() {
         open={() => activeDialog()?.kind === "workflow"}
         title={() => {
           const d = activeDialog();
-          if (d?.kind !== "workflow") return "Git Workflow";
-          if (d.action === "merge") return "Merge Commit into HEAD";
-          if (d.action === "cherryPick") return "Cherry-pick Commit";
-          return "Revert Commit";
+          if (d?.kind !== "workflow") return uiText("Git 工作流", "Git Workflow");
+          if (d.action === "merge") return uiText("合并提交到当前 HEAD", "Merge Commit into HEAD");
+          if (d.action === "cherryPick") return uiText("遴选提交 (Cherry-pick)", "Cherry-pick Commit");
+          return uiText("还原提交 (Revert)", "Revert Commit");
         }}
-        subtitle="Reviewed preflight against current HEAD before starting Git operation"
+        subtitle={() =>
+          uiText(
+            "执行 Git 操作前已基于当前 HEAD 完成预检审阅",
+            "Reviewed preflight against current HEAD before starting Git operation",
+          )
+        }
         widthClass="w-[520px]"
         onClose={closeDialog}
         footer={
           <View class="flex-row items-center gap-2">
-            <Button label="Cancel" variant="ghost" onPress={closeDialog} />
+            <Button label={() => uiText("取消", "Cancel")} variant="ghost" onPress={closeDialog} />
             <Button
-              label="Start Operation"
+              label={() => uiText("开始执行", "Start Operation")}
               variant="primary"
               disabled={() => wfLoading() || !wfPreview()?.canStart}
               onPress={async () => {
@@ -317,7 +322,7 @@ export function Phase4Dialogs() {
                   />
                 </View>
                 <Text class={`text-xs font-medium ${palette().text}`}>{p.targetSubject}</Text>
-                <Text class={`text-[11px] ${palette().textMuted}`}>
+                <Text class={`text-[12px] ${palette().textMuted}`}>
                   Current branch: {p.currentBranch || "detached HEAD"} ·{" "}
                   {p.mergeKind ? `${p.mergeKind} (${p.incomingCommitCount} commits)` : `${p.targetParents.length} parent(s)`}
                 </Text>
@@ -356,7 +361,7 @@ export function Phase4Dialogs() {
                         <Text class={`text-xs font-medium ${palette().text}`}>
                           Parent #{parent.mainline} · {parent.oid.slice(0, 7)}
                         </Text>
-                        <Text class={`text-[11px] ${palette().textMuted}`}>
+                        <Text class={`text-[12px] ${palette().textMuted}`}>
                           {parent.subject}
                         </Text>
                       </View>
@@ -463,7 +468,7 @@ export function Phase4Dialogs() {
                     >
                       <View class="flex-row items-center justify-between gap-2">
                         <View class="flex-row items-center gap-1.5 flex-1 min-w-0">
-                          <Text class={`text-[11px] font-mono ${palette().accentText}`}>
+                          <Text class={`text-[12px] font-mono ${palette().accentText}`}>
                             {item.oid.slice(0, 7)}
                           </Text>
                           <Text class={`text-xs ${palette().text}`}>{item.subject}</Text>
@@ -533,15 +538,20 @@ export function Phase4Dialogs() {
       {/* 3. ResetDialog (Soft / Mixed / Hard with live preflight) */}
       <Dialog
         open={() => activeDialog()?.kind === "reset"}
-        title="Reset Current Branch"
-        subtitle="Preview affected commits and working-tree files before moving branch HEAD"
+        title={() => uiText("重置当前分支 (Reset)", "Reset Current Branch")}
+        subtitle={() =>
+          uiText(
+            "移动分支 HEAD 前先预览受影响的提交和工作区文件",
+            "Preview affected commits and working-tree files before moving branch HEAD",
+          )
+        }
         widthClass="w-[540px]"
         onClose={closeDialog}
         footer={
           <View class="flex-row items-center gap-2">
-            <Button label="Cancel" variant="ghost" onPress={closeDialog} />
+            <Button label={() => uiText("取消", "Cancel")} variant="ghost" onPress={closeDialog} />
             <Button
-              label={() => `Reset (${rstMode().toUpperCase()})`}
+              label={() => uiText(`确认重置 (${rstMode().toUpperCase()})`, `Reset (${rstMode().toUpperCase()})`)}
               variant={rstMode() === "hard" ? "danger" : "primary"}
               disabled={() =>
                 rstLoading() ||
@@ -605,7 +615,7 @@ export function Phase4Dialogs() {
                       Branch <Text class="font-mono">{p.currentBranch}</Text> →{" "}
                       <Text class="font-mono">{p.targetOid.slice(0, 8)}</Text>
                     </Text>
-                    <Text class={`text-[11px] ${palette().textMuted}`}>
+                    <Text class={`text-[12px] ${palette().textMuted}`}>
                       Commits removed: {p.commitsRemoved} · Added: {p.commitsAdded} · Affected paths:{" "}
                       {p.affectedPaths.length + p.omittedPathCount}
                     </Text>
@@ -615,7 +625,7 @@ export function Phase4Dialogs() {
                     <Scroll class="max-h-36">
                       <View class="flex-col gap-0.5">
                         {p.affectedPaths.slice(0, 30).map((path) => (
-                          <Text class={`text-[11px] font-mono ${palette().textSecondary}`}>
+                          <Text class={`text-[12px] font-mono ${palette().textSecondary}`}>
                             {path}
                           </Text>
                         ))}
@@ -646,15 +656,20 @@ export function Phase4Dialogs() {
       {/* 4. PullDialog (Merge vs Rebase + live preflight) */}
       <Dialog
         open={() => activeDialog()?.kind === "pull"}
-        title="Pull from Upstream"
-        subtitle="Inspect upstream divergence and choose merge or rebase strategy"
+        title={() => uiText("从上游拉取 (Pull)", "Pull from Upstream")}
+        subtitle={() =>
+          uiText(
+            "检查上游分叉情况并选择合并 (Merge) 或变基 (Rebase) 策略",
+            "Inspect upstream divergence and choose merge or rebase strategy",
+          )
+        }
         widthClass="w-[500px]"
         onClose={closeDialog}
         footer={
           <View class="flex-row items-center gap-2">
-            <Button label="Cancel" variant="ghost" onPress={closeDialog} />
+            <Button label={() => uiText("取消", "Cancel")} variant="ghost" onPress={closeDialog} />
             <Button
-              label={() => `Pull (${pullStrategy()})`}
+              label={() => uiText(`拉取 (${pullStrategy()})`, `Pull (${pullStrategy()})`)}
               variant="primary"
               disabled={() => {
                 const p = pullPreview();
@@ -697,7 +712,7 @@ export function Phase4Dialogs() {
                 <Text class={`text-xs font-medium ${palette().text}`}>
                   {p.remoteName}/{p.remoteBranch} → {p.localBranch}
                 </Text>
-                <Text class={`text-[11px] ${palette().textMuted}`}>
+                <Text class={`text-[12px] ${palette().textMuted}`}>
                   Ahead {p.ahead} · Behind {p.behind} · Worktree {p.isClean ? "Clean" : `${p.dirtyPaths.length} dirty`}
                 </Text>
               </View>
@@ -728,15 +743,24 @@ export function Phase4Dialogs() {
       {/* 5. PushDialog (Remote/Branch Target, Force-with-Lease, Tags + Preflight) */}
       <Dialog
         open={() => activeDialog()?.kind === "push"}
-        title="Push Branch to Remote"
-        subtitle="Review outgoing commits, remote target, force-with-lease, and tag options"
+        title={() => uiText("推送分支到远端 (Push)", "Push Branch to Remote")}
+        subtitle={() =>
+          uiText(
+            "审阅待推送提交、目标远端、安全强制推送与标签选项",
+            "Review outgoing commits, remote target, force-with-lease, and tag options",
+          )
+        }
         widthClass="w-[540px]"
         onClose={closeDialog}
         footer={
           <View class="flex-row items-center gap-2">
-            <Button label="Cancel" variant="ghost" onPress={closeDialog} />
+            <Button label={() => uiText("取消", "Cancel")} variant="ghost" onPress={closeDialog} />
             <Button
-              label={() => (pushForceWithLease() ? "Force Push (with lease)" : "Push")}
+              label={() =>
+                pushForceWithLease()
+                  ? uiText("安全强制推送 (with lease)", "Force Push (with lease)")
+                  : uiText("推送", "Push")
+              }
               variant={pushForceWithLease() ? "danger" : "primary"}
               disabled={() => {
                 const p = pushPreview();
@@ -819,7 +843,7 @@ export function Phase4Dialogs() {
                     <Text class={`text-xs font-medium ${palette().text}`}>
                       {p.localBranch} → {p.remoteName}/{p.remoteBranch}
                     </Text>
-                    <Text class={`text-[11px] ${palette().textMuted}`}>
+                    <Text class={`text-[12px] ${palette().textMuted}`}>
                       Ahead {p.ahead} · Behind {p.behind} · {p.changedPathCount} changed file(s)
                       {p.setUpstream ? " · Sets upstream" : ""}
                     </Text>
@@ -829,7 +853,7 @@ export function Phase4Dialogs() {
                     <Scroll class="max-h-32">
                       <View class="flex-col gap-1">
                         {p.commitsToPush.slice(0, 12).map((c) => (
-                          <Text class={`text-[11px] font-mono ${palette().textSecondary}`}>
+                          <Text class={`text-[12px] font-mono ${palette().textSecondary}`}>
                             {c.oid.slice(0, 7)} {c.subject}
                           </Text>
                         ))}
@@ -872,8 +896,13 @@ export function Phase4Dialogs() {
       {/* 6. RemoteManagerDialog */}
       <Dialog
         open={() => activeDialog()?.kind === "remotes"}
-        title="Manage Remotes"
-        subtitle="Add, edit URL, set default, or remove Git remotes for this repository"
+        title={() => uiText("管理远程仓库", "Manage Remotes")}
+        subtitle={() =>
+          uiText(
+            "添加、修改地址、设为默认或移除当前仓库的 Git 远端",
+            "Add, edit URL, set default, or remove Git remotes for this repository",
+          )
+        }
         widthClass="w-[580px]"
         onClose={closeDialog}
         footer={<Button label="Done" variant="primary" onPress={closeDialog} />}
@@ -959,7 +988,7 @@ export function Phase4Dialogs() {
                           />
                         </View>
                       </View>
-                      <Text class={`text-[11px] font-mono ${palette().textMuted}`}>
+                      <Text class={`text-[12px] font-mono ${palette().textMuted}`}>
                         {r.fetchUrl}
                       </Text>
                       {editingRemote() === r.name ? (

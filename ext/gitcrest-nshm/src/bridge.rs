@@ -28,18 +28,21 @@ use crate::{
             WorktreeDto,
         },
         phase4_dtos::{
-            account_to_dto, ai_settings_to_dto, conflict_suggestion_to_dto, credential_to_dto,
-            durable_operation_to_dto, identity_to_dto, opt_task_to_action_result,
-            pipeline_rule_to_dto, pipeline_run_to_dto, pull_preflight_to_dto,
-            push_preflight_to_dto, rebase_preview_to_dto, remote_list_to_dto, reset_preview_to_dto,
+            account_to_dto, ai_provider_test_to_dto, ai_settings_to_dto,
+            branch_switch_preflight_to_dto, conflict_suggestion_to_dto, credential_to_dto,
+            device_flow_to_dto, durable_operation_to_dto, identity_to_dto,
+            opt_task_to_action_result, pipeline_rule_to_dto, pipeline_run_to_dto,
+            pull_preflight_to_dto, push_preflight_to_dto, rebase_preview_to_dto,
+            remote_branch_delete_preview_to_dto, remote_list_to_dto, reset_preview_to_dto,
             shelf_to_dto, signing_test_to_dto, signing_to_dto, stash_import_to_dto, stash_to_dto,
             workflow_adoption_to_dto, workflow_preflight_to_dto, workflow_recovery_to_dto,
-            AccountItemDto, AiSettingsDto, ConflictActionStateDto, ConflictSuggestionDto,
-            CredentialStatusDto, DurableOperationDto, IdentityDto, OperationActionResultDto,
-            PipelineRuleDto, PipelineRunDto, PullPreflightDto, PushPreflightDto, RebasePreviewDto,
-            RemoteListDto, ResetPreviewDto, ShelfItemDto, SigningDto, SigningTestDto,
-            StashImportDto, StashItemDto, WorkflowAdoptionDto, WorkflowPreflightDto,
-            WorkflowRecoveryDto,
+            AccountItemDto, AiProviderTestDto, AiSettingsDto, BranchSwitchPreflightDto,
+            ConflictActionStateDto, ConflictSuggestionDto, CredentialStatusDto, DeviceFlowDto,
+            DurableOperationDto, IdentityDto, OperationActionResultDto, PipelineRuleDto,
+            PipelineRunDto, PullPreflightDto, PushPreflightDto, RebasePreviewDto,
+            RemoteBranchDeletePreviewDto, RemoteListDto, ResetPreviewDto, ShelfItemDto, SigningDto,
+            SigningTestDto, StashImportDto, StashItemDto, WorkflowAdoptionDto,
+            WorkflowPreflightDto, WorkflowRecoveryDto,
         },
         status_handle::{StatusSummaryDto, VirtualStatusRow, STATUS_HANDLE},
     },
@@ -3283,6 +3286,215 @@ impl GitCrest {
             .map_err(|e| format!("Save AI settings worker failed: {e}"))?
             .map_err(|e| e.to_string())?;
         Ok(ai_settings_to_dto(res))
+    }
+
+    // === Phase 5: OAuth Device Flow, Account Validation, AI Test, Branch/Remote Parity ===
+
+    pub async fn start_account_device_flow(
+        provider: String,
+        host: String,
+    ) -> Result<DeviceFlowDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let res = runtime
+            .tokio_handle
+            .spawn(async move { handle.start_account_device_flow(&provider, &host).await })
+            .await
+            .map_err(|e| format!("Start OAuth device flow worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(device_flow_to_dto(res))
+    }
+
+    pub async fn get_account_device_flow(flow_id: String) -> Result<DeviceFlowDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let res = runtime
+            .tokio_handle
+            .spawn(async move { handle.get_account_device_flow(&flow_id).await })
+            .await
+            .map_err(|e| format!("Poll OAuth device flow worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(device_flow_to_dto(res))
+    }
+
+    pub async fn cancel_account_device_flow(flow_id: String) -> Result<bool, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        runtime
+            .tokio_handle
+            .spawn(async move { handle.cancel_account_device_flow(&flow_id).await })
+            .await
+            .map_err(|e| format!("Cancel OAuth device flow worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+
+    pub async fn validate_account(account_id: String) -> Result<AccountItemDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let res = runtime
+            .tokio_handle
+            .spawn(async move { handle.validate_account(&account_id).await })
+            .await
+            .map_err(|e| format!("Validate account worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(account_to_dto(res))
+    }
+
+    pub async fn test_ai_provider_json(provider_json: String) -> Result<AiProviderTestDto, String> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct ProviderIn {
+            id: String,
+            name: String,
+            api_format: String,
+            base_url: String,
+            model: String,
+            #[serde(default)]
+            max_output_tokens: Option<u32>,
+            #[serde(default)]
+            api_key: Option<String>,
+        }
+        let p: ProviderIn = serde_json::from_str(&provider_json)
+            .map_err(|e| format!("Invalid AI provider JSON: {e}"))?;
+        let input = gitcrest_core::AiProviderInputData {
+            id: p.id,
+            name: p.name,
+            api_format: p.api_format,
+            base_url: p.base_url,
+            model: p.model,
+            max_output_tokens: p.max_output_tokens.filter(|v| *v > 0),
+            api_key: p.api_key,
+        };
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let res = runtime
+            .tokio_handle
+            .spawn(async move { handle.test_ai_provider(input).await })
+            .await
+            .map_err(|e| format!("Test AI provider worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(ai_provider_test_to_dto(res))
+    }
+
+    pub async fn rename_branch(
+        repo_id: String,
+        name: String,
+        new_name: String,
+    ) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let task = runtime
+            .tokio_handle
+            .spawn(async move { handle.rename_branch(&repo_id, &name, &new_name).await })
+            .await
+            .map_err(|e| format!("Rename branch worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn preflight_branch_switch(
+        repo_id: String,
+        name: String,
+        remote: bool,
+        commit: bool,
+    ) -> Result<BranchSwitchPreflightDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let res = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .preflight_branch_switch(&repo_id, &name, remote, commit)
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Switch preflight worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(branch_switch_preflight_to_dto(res))
+    }
+
+    pub async fn prune_worktrees(repo_id: String) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let task = runtime
+            .tokio_handle
+            .spawn(async move { handle.prune_worktrees(&repo_id).await })
+            .await
+            .map_err(|e| format!("Prune worktrees worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn set_branch_upstream(
+        repo_id: String,
+        local_branch: String,
+        remote_name: String,
+        remote_branch: String,
+    ) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let task = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .set_branch_upstream(&repo_id, &local_branch, &remote_name, &remote_branch)
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Set upstream worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn preview_remote_branch_delete(
+        repo_id: String,
+        remote_name: String,
+        remote_branch: String,
+    ) -> Result<RemoteBranchDeletePreviewDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let res = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .preview_remote_branch_delete(&repo_id, &remote_name, &remote_branch)
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Remote delete preview worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(remote_branch_delete_preview_to_dto(res))
+    }
+
+    pub async fn delete_remote_branch(
+        repo_id: String,
+        remote_name: String,
+        remote_branch: String,
+        expected_remote_oid: String,
+        preview_revision: String,
+        confirm_delete: bool,
+    ) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let task = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .delete_remote_branch(
+                        &repo_id,
+                        &remote_name,
+                        &remote_branch,
+                        &expected_remote_oid,
+                        &preview_revision,
+                        confirm_delete,
+                    )
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Delete remote branch worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
     }
 
     // === Phase 5: App Version & Cross-Platform Updater ===

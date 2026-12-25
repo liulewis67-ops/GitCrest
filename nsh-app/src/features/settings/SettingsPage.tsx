@@ -11,6 +11,7 @@ import {
   type AccountItemDto,
   type AiSettingsDto,
   type CredentialStatusDto,
+  type DeviceFlowDto,
   type IdentityDto,
   type SigningDto,
   type SigningTestDto,
@@ -114,6 +115,9 @@ export function SettingsPage() {
   const accProvider = signal<"github" | "gitlab">("github");
   const accHost = signal("github.com");
   const accToken = signal("");
+  const deviceFlow = signal<DeviceFlowDto | null>(null);
+  const deviceFlowBusy = signal(false);
+  const validatingAccountId = signal<string | null>(null);
   const credHost = signal("github.com");
   const credUser = signal("");
   const credToken = signal("");
@@ -121,6 +125,7 @@ export function SettingsPage() {
 
   // AI Settings state
   const aiSettings = signal<AiSettingsDto | null>(null);
+  const aiEditingId = signal<string | null>(null);
   const aiName = signal("");
   const aiFormat = signal<"openAiChatCompletions" | "openAiResponses" | "anthropicMessages">(
     "openAiChatCompletions",
@@ -128,6 +133,122 @@ export function SettingsPage() {
   const aiBaseUrl = signal("https://api.openai.com/v1");
   const aiModel = signal("gpt-4o-mini");
   const aiApiKey = signal("");
+  const aiTesting = signal(false);
+  const aiTestResult = signal<{ ok: boolean; text: string } | null>(null);
+
+  let deviceFlowPollTimer: ReturnType<typeof setInterval> | undefined;
+
+  function stopDeviceFlowPolling() {
+    if (deviceFlowPollTimer !== undefined) {
+      clearInterval(deviceFlowPollTimer);
+      deviceFlowPollTimer = undefined;
+    }
+  }
+
+  async function startBrowserSignIn() {
+    const hostVal = accHost().trim() || (accProvider() === "github" ? "github.com" : "gitlab.com");
+    deviceFlowBusy.set(true);
+    stopDeviceFlowPolling();
+    try {
+      const flow = await GitCrest.startAccountDeviceFlow(accProvider(), hostVal);
+      deviceFlow.set(flow);
+      const url = flow.verificationUriComplete || flow.verificationUri;
+      if (url) GitCrest.openExternalUrl(url);
+      pushNotice(
+        "info",
+        uiText("请在浏览器中完成授权登录", "Complete sign-in in your browser"),
+        flow.userCode ? uiText(`设备验证码：${flow.userCode}`, `Code: ${flow.userCode}`) : hostVal,
+      );
+      deviceFlowPollTimer = setInterval(() => {
+        const cur = deviceFlow();
+        if (!cur || cur.status !== "pending") {
+          stopDeviceFlowPolling();
+          return;
+        }
+        void GitCrest.getAccountDeviceFlow(cur.flowId)
+          .then((next) => {
+            deviceFlow.set(next);
+            if (next.status === "completed") {
+              stopDeviceFlowPolling();
+              pushNotice(
+                "success",
+                uiText("浏览器登录成功", "Signed in via browser"),
+                next.accountLogin || next.host,
+              );
+              deviceFlow.set(null);
+              void loadAccountsSection();
+            } else if (next.status !== "pending") {
+              stopDeviceFlowPolling();
+              pushNotice(
+                "warning",
+                uiText(`授权未完成 (${next.status})`, `Sign-in ended (${next.status})`),
+                next.errorMessage || undefined,
+              );
+            }
+          })
+          .catch(() => {
+            stopDeviceFlowPolling();
+          });
+      }, 2500);
+    } catch (err) {
+      pushNotice(
+        "error",
+        uiText("无法启动浏览器登录", "Could not start browser sign-in"),
+        formatCoreError(err),
+      );
+    } finally {
+      deviceFlowBusy.set(false);
+    }
+  }
+
+  async function cancelBrowserSignIn() {
+    stopDeviceFlowPolling();
+    const cur = deviceFlow();
+    deviceFlow.set(null);
+    if (!cur) return;
+    try {
+      await GitCrest.cancelAccountDeviceFlow(cur.flowId);
+    } catch {
+      // Ignore already-completed flow cleanup errors
+    }
+  }
+
+  function resetAiForm() {
+    aiEditingId.set(null);
+    aiName.set("");
+    aiApiKey.set("");
+    aiTestResult.set(null);
+  }
+
+  async function runAiProviderTest(providerPayload: {
+    id: string;
+    name: string;
+    apiFormat: string;
+    baseUrl: string;
+    model: string;
+    maxOutputTokens?: number;
+    apiKey?: string;
+  }) {
+    aiTesting.set(true);
+    aiTestResult.set(null);
+    try {
+      const res = await GitCrest.testAiProviderJson(JSON.stringify(providerPayload));
+      aiTestResult.set({
+        ok: true,
+        text: uiText(
+          `连接成功（${res.model}）：${res.response}`,
+          `Connected (${res.model}): ${res.response}`,
+        ),
+      });
+      pushNotice("success", uiText("AI 服务商连接测试通过", "AI connection test succeeded"), res.model);
+    } catch (err) {
+      const msg = formatCoreError(err);
+      aiTestResult.set({ ok: false, text: msg });
+      pushNotice("error", uiText("AI 连接测试失败", "AI connection test failed"), msg);
+    } finally {
+      aiTesting.set(false);
+    }
+  }
 
   // Updates state
   const updateStatus = signal<ReturnType<typeof GitCrest.getUpdateStatus>>(GitCrest.getUpdateStatus());
@@ -844,6 +965,36 @@ export function SettingsPage() {
                                 </View>
                               </View>
                               <View class="flex-row items-center gap-1.5">
+                                <Button
+                                  label={() =>
+                                    validatingAccountId() === acc.accountId
+                                      ? uiText("校验中…", "Checking…")
+                                      : uiText("校验", "Validate")
+                                  }
+                                  size="xs"
+                                  variant="ghost"
+                                  disabled={() => validatingAccountId() === acc.accountId}
+                                  onPress={async () => {
+                                    validatingAccountId.set(acc.accountId);
+                                    try {
+                                      const checked = await GitCrest.validateAccount(acc.accountId);
+                                      pushNotice(
+                                        "success",
+                                        uiText("账户校验通过", "Account validated"),
+                                        `${checked.login} (${checked.state})`,
+                                      );
+                                      await loadAccountsSection();
+                                    } catch (err) {
+                                      pushNotice(
+                                        "error",
+                                        uiText("账户校验失败", "Account validation failed"),
+                                        formatCoreError(err),
+                                      );
+                                    } finally {
+                                      validatingAccountId.set(null);
+                                    }
+                                  }}
+                                />
                                 {!acc.selected ? (
                                   <Button
                                     label={() => uiText("设为当前", "Select")}
@@ -938,6 +1089,17 @@ export function SettingsPage() {
                             />
                           </View>
                           <Button
+                            label={() =>
+                              deviceFlowBusy()
+                                ? uiText("启动中…", "Starting…")
+                                : uiText("浏览器登录 (OAuth)", "Browser OAuth")
+                            }
+                            size="sm"
+                            variant="secondary"
+                            disabled={() => deviceFlowBusy() || !accHost().trim()}
+                            onPress={() => void startBrowserSignIn()}
+                          />
+                          <Button
                             label={() => uiText("连接账户", "Sign in")}
                             size="sm"
                             variant="primary"
@@ -962,6 +1124,57 @@ export function SettingsPage() {
                             }}
                           />
                         </View>
+                        {() => {
+                          const flow = deviceFlow();
+                          if (!flow) return null;
+                          const url = flow.verificationUriComplete || flow.verificationUri;
+                          return (
+                            <View
+                              class={`p-3 rounded-[6px] border ${palette().accentBorder} ${palette().accentSoftBg} flex-col gap-2`}
+                            >
+                              <View class="flex-row items-center justify-between gap-2">
+                                <Text class={`text-[12.5px] font-semibold ${palette().text}`}>
+                                  {() =>
+                                    uiText(
+                                      `等待 ${flow.host} 浏览器授权（状态：${flow.status}）`,
+                                      `Waiting for ${flow.host} browser authorization (${flow.status})`,
+                                    )
+                                  }
+                                </Text>
+                                <Button
+                                  label={() => uiText("取消授权", "Cancel")}
+                                  size="xs"
+                                  variant="ghost"
+                                  onPress={() => void cancelBrowserSignIn()}
+                                />
+                              </View>
+                              <View class="flex-row items-center gap-2 flex-wrap">
+                                <Text class={`text-[12px] ${palette().textSecondary}`}>
+                                  {() => uiText("验证码：", "User code:")}
+                                </Text>
+                                <Text class={`text-[13px] font-mono font-semibold ${palette().accentStrongText}`}>
+                                  {flow.userCode}
+                                </Text>
+                                <Button
+                                  label={() => uiText("复制验证码", "Copy code")}
+                                  size="xs"
+                                  onPress={() => {
+                                    GitCrest.copyToClipboard(flow.userCode);
+                                    pushNotice("info", uiText("已复制验证码", "Copied code"), flow.userCode);
+                                  }}
+                                />
+                                {url ? (
+                                  <Button
+                                    label={() => uiText("重新打开授权页", "Open browser")}
+                                    size="xs"
+                                    variant="primary"
+                                    onPress={() => GitCrest.openExternalUrl(url)}
+                                  />
+                                ) : null}
+                              </View>
+                            </View>
+                          );
+                        }}
                       </View>
                     </View>
 
@@ -1302,38 +1515,103 @@ export function SettingsPage() {
                                   </Text>
                                 </View>
                                 <View class="flex-row items-center gap-1.5">
-                                  {!isActive ? (
+                                  <Button
+                                    label={() => uiText("测试", "Test")}
+                                    size="xs"
+                                    variant="ghost"
+                                    disabled={() => aiTesting()}
+                                    onPress={() =>
+                                      void runAiProviderTest({
+                                        id: p.id,
+                                        name: p.name,
+                                        apiFormat: p.apiFormat,
+                                        baseUrl: p.baseUrl,
+                                        model: p.model,
+                                        maxOutputTokens: p.maxOutputTokens || undefined,
+                                      })
+                                    }
+                                  />
+                                  <Button
+                                    label={() => uiText("编辑", "Edit")}
+                                    size="xs"
+                                    variant="ghost"
+                                    active={() => aiEditingId() === p.id}
+                                    onPress={() => {
+                                      aiEditingId.set(p.id);
+                                      aiName.set(p.name);
+                                      aiFormat.set(
+                                        p.apiFormat === "anthropicMessages"
+                                          ? "anthropicMessages"
+                                          : p.apiFormat === "openAiResponses"
+                                            ? "openAiResponses"
+                                            : "openAiChatCompletions",
+                                      );
+                                      aiBaseUrl.set(p.baseUrl);
+                                      aiModel.set(p.model);
+                                      aiApiKey.set("");
+                                      aiTestResult.set(null);
+                                    }}
+                                  />
+                                  {isActive ? (
+                                    <Button
+                                      label={() => uiText("停用", "Turn off")}
+                                      size="xs"
+                                      variant="ghost"
+                                      onPress={async () => {
+                                        try {
+                                          const next = await GitCrest.setAiSettingsJson(
+                                            "",
+                                            JSON.stringify(cfg.providers),
+                                          );
+                                          aiSettings.set(next);
+                                          void refreshAiConfigured();
+                                          pushNotice("info", uiText("已暂停 AI 助手", "AI assistance turned off"));
+                                        } catch (err) {
+                                          pushNotice("error", formatCoreError(err));
+                                        }
+                                      }}
+                                    />
+                                  ) : (
                                     <Button
                                       label={() => uiText("设为当前", "Set active")}
                                       size="xs"
                                       onPress={async () => {
-                                        const next = await GitCrest.setAiSettingsJson(
-                                          p.id,
-                                          JSON.stringify(cfg.providers),
-                                        );
-                                        aiSettings.set(next);
-                                        void refreshAiConfigured();
-                                        pushNotice("success", uiText("已切换当前 AI 服务商", "Active AI provider updated"), p.name);
+                                        try {
+                                          const next = await GitCrest.setAiSettingsJson(
+                                            p.id,
+                                            JSON.stringify(cfg.providers),
+                                          );
+                                          aiSettings.set(next);
+                                          void refreshAiConfigured();
+                                          pushNotice("success", uiText("已切换当前 AI 服务商", "Active AI provider updated"), p.name);
+                                        } catch (err) {
+                                          pushNotice("error", formatCoreError(err));
+                                        }
                                       }}
                                     />
-                                  ) : null}
+                                  )}
                                   <Button
                                     label={() => uiText("移除", "Remove")}
                                     size="xs"
                                     variant="danger"
                                     onPress={async () => {
-                                      const remaining = cfg.providers.filter((item) => item.id !== p.id);
-                                      const nextActive =
-                                        cfg.activeProviderId === p.id
-                                          ? (remaining[0]?.id ?? "")
-                                          : cfg.activeProviderId;
-                                      const next = await GitCrest.setAiSettingsJson(
-                                        nextActive,
-                                        JSON.stringify(remaining),
-                                      );
-                                      aiSettings.set(next);
-                                      void refreshAiConfigured();
-                                      pushNotice("info", uiText("已移除 AI 服务商", "Removed AI provider"), p.name);
+                                      try {
+                                        const remaining = cfg.providers.filter((item) => item.id !== p.id);
+                                        const nextActive =
+                                          cfg.activeProviderId === p.id
+                                            ? (remaining[0]?.id ?? "")
+                                            : cfg.activeProviderId;
+                                        const next = await GitCrest.setAiSettingsJson(
+                                          nextActive,
+                                          JSON.stringify(remaining),
+                                        );
+                                        if (aiEditingId() === p.id) resetAiForm();
+                                        aiSettings.set(next);
+                                        void refreshAiConfigured();
+                                        pushNotice("info", uiText("已移除 AI 服务商", "Removed AI provider"), p.name);
+                                      } catch (err) {
+                                        pushNotice("error", formatCoreError(err));
+                                      }
                                     }}
                                   />
                                 </View>
@@ -1356,7 +1634,11 @@ export function SettingsPage() {
                       <View class={`pt-3.5 border-t ${palette().border} flex-col gap-3`}>
                         <View class="flex-row items-center justify-between gap-3">
                           <Text class={`text-[13px] font-semibold ${palette().text}`}>
-                            {() => t("aip.add")}
+                            {() =>
+                              aiEditingId()
+                                ? uiText("编辑 AI 服务商", "Edit AI provider")
+                                : t("aip.add")
+                            }
                           </Text>
                           <View
                             class={`flex-row items-center gap-0.5 p-[2px] rounded-[6px] border ${palette().borderStrong} ${palette().canvas}`}
@@ -1428,40 +1710,91 @@ export function SettingsPage() {
                             />
                           </View>
                           <Button
-                            label={() => uiText("添加并启用", "Add & activate")}
+                            label={() =>
+                              aiTesting()
+                                ? uiText("测试中…", "Testing…")
+                                : uiText("测试连接", "Test")
+                            }
+                            size="sm"
+                            variant="secondary"
+                            disabled={() =>
+                              aiTesting() || !aiName().trim() || !aiBaseUrl().trim() || !aiModel().trim()
+                            }
+                            onPress={() =>
+                              void runAiProviderTest({
+                                id: aiEditingId() || `test-${Date.now()}`,
+                                name: aiName().trim(),
+                                apiFormat: aiFormat(),
+                                baseUrl: aiBaseUrl().trim(),
+                                model: aiModel().trim(),
+                                apiKey: aiApiKey().trim() || undefined,
+                              })
+                            }
+                          />
+                          {() =>
+                            aiEditingId() ? (
+                              <Button
+                                label={() => uiText("取消", "Cancel")}
+                                size="sm"
+                                variant="ghost"
+                                onPress={resetAiForm}
+                              />
+                            ) : null
+                          }
+                          <Button
+                            label={() =>
+                              aiEditingId()
+                                ? uiText("保存修改", "Save changes")
+                                : uiText("添加并启用", "Add & activate")
+                            }
                             size="sm"
                             variant="primary"
                             disabled={() => !aiName().trim() || !aiBaseUrl().trim() || !aiModel().trim()}
                             onPress={async () => {
                               try {
-                                const id = `provider-${Date.now()}`;
+                                const editId = aiEditingId();
+                                const id = editId || `provider-${Date.now()}`;
                                 const existing = cfg?.providers ?? [];
-                                const payload = [
-                                  ...existing.map((p) => ({
-                                    id: p.id,
-                                    name: p.name,
-                                    apiFormat: p.apiFormat,
-                                    baseUrl: p.baseUrl,
-                                    model: p.model,
-                                    maxOutputTokens: p.maxOutputTokens || undefined,
-                                  })),
-                                  {
-                                    id,
-                                    name: aiName().trim(),
-                                    apiFormat: aiFormat(),
-                                    baseUrl: aiBaseUrl().trim(),
-                                    model: aiModel().trim(),
-                                    apiKey: aiApiKey().trim() || undefined,
-                                  },
-                                ];
-                                const saved = await GitCrest.setAiSettingsJson(
+                                const entry = {
                                   id,
+                                  name: aiName().trim(),
+                                  apiFormat: aiFormat(),
+                                  baseUrl: aiBaseUrl().trim(),
+                                  model: aiModel().trim(),
+                                  apiKey: aiApiKey().trim() || undefined,
+                                };
+                                const payload = editId
+                                  ? existing.map((p) =>
+                                      p.id === editId
+                                        ? entry
+                                        : {
+                                            id: p.id,
+                                            name: p.name,
+                                            apiFormat: p.apiFormat,
+                                            baseUrl: p.baseUrl,
+                                            model: p.model,
+                                            maxOutputTokens: p.maxOutputTokens || undefined,
+                                          },
+                                    )
+                                  : [
+                                      ...existing.map((p) => ({
+                                        id: p.id,
+                                        name: p.name,
+                                        apiFormat: p.apiFormat,
+                                        baseUrl: p.baseUrl,
+                                        model: p.model,
+                                        maxOutputTokens: p.maxOutputTokens || undefined,
+                                      })),
+                                      entry,
+                                    ];
+                                const activeId = editId ? cfg?.activeProviderId || id : id;
+                                const saved = await GitCrest.setAiSettingsJson(
+                                  activeId,
                                   JSON.stringify(payload),
                                 );
                                 aiSettings.set(saved);
                                 void refreshAiConfigured();
-                                aiName.set("");
-                                aiApiKey.set("");
+                                resetAiForm();
                                 pushNotice("success", uiText("已保存 AI 服务商", "Saved AI provider"));
                               } catch (err) {
                                 pushNotice(
@@ -1473,6 +1806,19 @@ export function SettingsPage() {
                             }}
                           />
                         </View>
+                        {() => {
+                          const res = aiTestResult();
+                          if (!res) return null;
+                          return (
+                            <Text
+                              class={`text-[12px] ${
+                                res.ok ? palette().successText : palette().dangerText
+                              }`}
+                            >
+                              {res.text}
+                            </Text>
+                          );
+                        }}
                       </View>
                     </View>
                   </View>

@@ -15,6 +15,7 @@ import {
   toggleInspector,
   toggleWorktreePicker,
   toolbarPicker,
+  windowBounds,
   type RepoWorkspaceScope,
   type WorkspaceMode,
 } from "../../stores";
@@ -116,8 +117,8 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
                       : repo.branch || t("page.unbornBranch")}
                   </Text>
                   {!repo.detached && repo.head ? (
-                    <View class={`px-1.5 py-[1px] rounded-[4px] ${palette().accentSoftBg}`}>
-                      <Text class={`text-[11px] leading-tight font-semibold ${palette().accentStrongText}`}>
+                    <View class={`px-1.5 py-[1px] rounded-[4px] border ${palette().border} ${palette().surfaceSoft}`}>
+                      <Text class={`text-[12px] leading-tight font-semibold ${palette().textSecondary}`}>
                         HEAD
                       </Text>
                     </View>
@@ -265,8 +266,12 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
               </View>
             </View>
 
-            {/* Right: Panel Toggle (Inspector in History view) */}
-            <View class="flex-1 flex-row items-center justify-end gap-1.5 min-w-[72px]">
+            {/* Right: Panel Toggle (Inspector in History view; drops equal-column squeeze below 1400px per DESIGN.md) */}
+            <View
+              class={`${
+                windowBounds().width >= 1400 ? "flex-1 min-w-[72px]" : "shrink-0"
+              } flex-row items-center justify-end gap-1.5`}
+            >
               {mode === "history" ? (
                 <IconButton
                   svgIcon={() => (inspectorVisible() ? "inspectorActive" : "inspector")}

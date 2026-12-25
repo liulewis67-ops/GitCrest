@@ -3,10 +3,11 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 VERSION="${GITCREST_VERSION:-$(node -p "JSON.parse(require('fs').readFileSync('$ROOT_DIR/package.json','utf8')).version")}"
+LINUX_ARCH="${GITCREST_LINUX_ARCH:-$(uname -m)}"
 BIN_PATH="$ROOT_DIR/crates/gitcrest-desktop/target/release/gitcrest-desktop"
 DIST_DIR="$ROOT_DIR/dist"
 APPDIR="$DIST_DIR/linux-unpacked"
-APPIMAGE_PATH="$DIST_DIR/GitCrest-${VERSION}-x86_64.AppImage"
+APPIMAGE_PATH="$DIST_DIR/GitCrest-${VERSION}-${LINUX_ARCH}.AppImage"
 
 if [[ ! -x "$BIN_PATH" ]]; then
   echo "Release binary not found at $BIN_PATH. Build gitcrest-desktop --release first." >&2
@@ -46,15 +47,19 @@ fi
 
 APPIMAGETOOL="${APPIMAGETOOL:-$(command -v appimagetool || true)}"
 if [[ -z "$APPIMAGETOOL" ]]; then
-  APPIMAGETOOL="$DIST_DIR/.tools/appimagetool-x86_64.AppImage"
+  APPIMAGETOOL="$DIST_DIR/.tools/appimagetool-${LINUX_ARCH}.AppImage"
   if [[ ! -x "$APPIMAGETOOL" ]]; then
     mkdir -p "$DIST_DIR/.tools"
-    curl -fsSL "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage" -o "$APPIMAGETOOL"
+    APPIMAGETOOL_URL="${APPIMAGETOOL_URL:-https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${LINUX_ARCH}.AppImage}"
+    curl -fsSL "$APPIMAGETOOL_URL" -o "$APPIMAGETOOL"
+    if [[ -n "${APPIMAGETOOL_SHA256:-}" ]]; then
+      echo "${APPIMAGETOOL_SHA256}  ${APPIMAGETOOL}" | sha256sum -c -
+    fi
     chmod +x "$APPIMAGETOOL"
   fi
 fi
 
-ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGETOOL" "$APPDIR" "$APPIMAGE_PATH"
+ARCH="${LINUX_ARCH}" APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGETOOL" "$APPDIR" "$APPIMAGE_PATH"
 chmod +x "$APPIMAGE_PATH"
 
 # Generate latest-linux.yml manifest

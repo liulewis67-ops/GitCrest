@@ -30,6 +30,17 @@ export function Phase3Dialogs() {
   // Confirm Action dialog state
   const confirmActionBusy = signal(false);
 
+  // Rename Branch dialog state
+  const renameBranchNewName = signal("");
+  const renameBranchBusy = signal(false);
+
+  effect(() => {
+    const dlg = activeDialog();
+    if (dlg?.kind === "renameBranch") {
+      renameBranchNewName.set(dlg.currentName);
+    }
+  });
+
   // Open Repo by path state
   const openPath = signal("");
 
@@ -938,7 +949,7 @@ export function Phase3Dialogs() {
                     />
                   </View>
 
-                  <Scroll class="max-h-72 rounded border border-[#333b46]">
+                  <Scroll class={`max-h-72 rounded border ${palette().border}`}>
                     {compareResult()!.files.length === 0 ? (
                       <View class="p-4 items-center">
                         <Text class={`text-xs ${palette().textMuted}`}>
@@ -1075,7 +1086,86 @@ export function Phase3Dialogs() {
         </Scroll>
       </Dialog>
 
-      {/* 12. Shared Destructive / Review Confirmation Dialog */}
+      {/* 12. Rename Local Branch Dialog */}
+      <Dialog
+        open={() => activeDialog()?.kind === "renameBranch"}
+        title={() => uiText("重命名本地分支", "Rename Local Branch")}
+        subtitle={() => {
+          const d = activeDialog();
+          return d?.kind === "renameBranch"
+            ? uiText(`将分支 ${d.currentName} 重命名为新名称`, `Rename branch ${d.currentName}`)
+            : "";
+        }}
+        widthClass="w-[440px]"
+        onClose={() => {
+          if (!renameBranchBusy()) closeDialog();
+        }}
+        footer={
+          <View class="flex-row items-center gap-2">
+            <Button
+              label={() => t("common.cancel")}
+              variant="ghost"
+              disabled={() => renameBranchBusy()}
+              onPress={closeDialog}
+            />
+            <Button
+              label={() =>
+                renameBranchBusy() ? uiText("重命名中…", "Renaming…") : uiText("确认重命名", "Rename")
+              }
+              variant="primary"
+              disabled={() => {
+                const d = activeDialog();
+                const next = renameBranchNewName().trim();
+                return (
+                  renameBranchBusy() ||
+                  d?.kind !== "renameBranch" ||
+                  !next ||
+                  next === d.currentName
+                );
+              }}
+              onPress={async () => {
+                const d = activeDialog();
+                if (d?.kind !== "renameBranch") return;
+                const next = renameBranchNewName().trim();
+                renameBranchBusy.set(true);
+                try {
+                  const task = await GitCrest.renameBranch(d.repoId, d.currentName, next);
+                  upsertTask(task);
+                  closeDialog();
+                  const finished = await waitForTaskCompletion(task.taskId);
+                  if (!finished || finished.status === "succeeded") {
+                    pushNotice(
+                      "success",
+                      uiText("已重命名分支", "Branch renamed"),
+                      `${d.currentName} → ${next}`,
+                    );
+                    void getOrCreateRepoScope(d.repoId).refreshBranches();
+                  }
+                } catch (err) {
+                  pushNotice("error", uiText("重命名分支失败", "Rename failed"), formatCoreError(err));
+                } finally {
+                  renameBranchBusy.set(false);
+                }
+              }}
+            />
+          </View>
+        }
+      >
+        <View class="flex-col gap-2">
+          <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
+            {() => uiText("新分支名称", "New branch name")}
+          </Text>
+          <Input
+            autoFocus={true}
+            class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
+            placeholder="feature/new-name"
+            value={renameBranchNewName()}
+            onChange={({ value }: { value: string }) => renameBranchNewName.set(value)}
+          />
+        </View>
+      </Dialog>
+
+      {/* 13. Shared Destructive / Review Confirmation Dialog */}
       <Dialog
         open={() => activeDialog()?.kind === "confirmAction"}
         title={() => {

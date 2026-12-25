@@ -4,26 +4,26 @@ use crate::{api::workflow::WorkflowOperationDto, domain::remote::PushTags};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct RemoteBranchDeleteQuery {
-    pub(super) remote_name: String,
-    pub(super) remote_branch: String,
+pub(crate) struct RemoteBranchDeleteQuery {
+    pub(crate) remote_name: String,
+    pub(crate) remote_branch: String,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct RemoteBranchDeletePreviewDto {
-    pub(super) repo_id: String,
-    pub(super) remote_name: String,
-    pub(super) remote_branch: String,
-    pub(super) target_ref: String,
-    pub(super) expected_remote_oid: String,
-    pub(super) current_head_oid: Option<String>,
-    pub(super) commits_only_on_remote: u32,
-    pub(super) affected_paths: Vec<String>,
-    pub(super) omitted_path_count: u32,
-    pub(super) operation_in_progress: Option<WorkflowOperationDto>,
-    pub(super) preview_revision: String,
-    pub(super) can_delete: bool,
+pub(crate) struct RemoteBranchDeletePreviewDto {
+    pub(crate) repo_id: String,
+    pub(crate) remote_name: String,
+    pub(crate) remote_branch: String,
+    pub(crate) target_ref: String,
+    pub(crate) expected_remote_oid: String,
+    pub(crate) current_head_oid: Option<String>,
+    pub(crate) commits_only_on_remote: u32,
+    pub(crate) affected_paths: Vec<String>,
+    pub(crate) omitted_path_count: u32,
+    pub(crate) operation_in_progress: Option<WorkflowOperationDto>,
+    pub(crate) preview_revision: String,
+    pub(crate) can_delete: bool,
 }
 
 impl From<super::service::RemoteBranchDeletePreview> for RemoteBranchDeletePreviewDto {
@@ -47,12 +47,12 @@ impl From<super::service::RemoteBranchDeletePreview> for RemoteBranchDeletePrevi
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct RemoteBranchDeleteRequest {
-    pub(super) remote_name: String,
-    pub(super) remote_branch: String,
-    pub(super) expected_remote_oid: String,
-    pub(super) preview_revision: String,
-    pub(super) confirm_delete: bool,
+pub(crate) struct RemoteBranchDeleteRequest {
+    pub(crate) remote_name: String,
+    pub(crate) remote_branch: String,
+    pub(crate) expected_remote_oid: String,
+    pub(crate) preview_revision: String,
+    pub(crate) confirm_delete: bool,
 }
 
 #[derive(Deserialize)]
@@ -84,10 +84,10 @@ pub(crate) enum RequiredNullableRemoteName {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct BranchUpstreamRequest {
-    pub(super) local_branch: String,
-    pub(super) remote_name: String,
-    pub(super) remote_branch: String,
+pub(crate) struct BranchUpstreamRequest {
+    pub(crate) local_branch: String,
+    pub(crate) remote_name: String,
+    pub(crate) remote_branch: String,
 }
 
 #[derive(Deserialize)]

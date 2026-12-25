@@ -146,16 +146,101 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
           pushNotice("info", uiText("已复制分支名", "Copied branch name"), branch.name);
         },
       },
-      {
-        id: "delete",
-        label: uiText("删除本地分支", "Delete local branch"),
-        icon: "close",
-        danger: true,
-        disabled: isRemote || branch.isCurrent || Boolean(branch.worktreePath),
-        hint: branch.worktreePath ? t("br.removeWorktreeFirst") : undefined,
-        separatorBefore: true,
-        onSelect: () => void props.scope.deleteBranch(branch.name, false),
-      },
+      ...(!isRemote
+        ? [
+            {
+              id: "rename",
+              label: uiText("重命名分支…", "Rename branch…"),
+              icon: "edit" as const,
+              disabled: Boolean(branch.worktreePath && !branch.isCurrent),
+              onSelect: () =>
+                openDialog({
+                  kind: "renameBranch",
+                  repoId: props.scope.repoId,
+                  currentName: branch.name,
+                }),
+            },
+          ]
+        : []),
+      ...(isRemote
+        ? [
+            {
+              id: "delete-remote",
+              label: uiText("删除远端分支…", "Delete remote branch…"),
+              icon: "trash" as const,
+              danger: true,
+              separatorBefore: true,
+              onSelect: async () => {
+                const slash = branch.name.indexOf("/");
+                if (slash <= 0) return;
+                const remoteName = branch.name.slice(0, slash);
+                const remoteBranch = branch.name.slice(slash + 1);
+                try {
+                  const preview = await GitCrest.previewRemoteBranchDelete(
+                    props.scope.repoId,
+                    remoteName,
+                    remoteBranch,
+                  );
+                  openDialog({
+                    kind: "confirmAction",
+                    title: uiText(
+                      `删除远端分支 ${preview.remoteName}/${preview.remoteBranch}`,
+                      `Delete remote branch ${preview.remoteName}/${preview.remoteBranch}`,
+                    ),
+                    subtitle: uiText(
+                      `此操作将在远程仓库永久删除该分支（仅存在于远端的提交数：${preview.commitsOnlyOnRemote}）。`,
+                      `Permanently deletes this branch on the remote server (${preview.commitsOnlyOnRemote} commit(s) only on remote).`,
+                    ),
+                    detail: `${preview.targetRef} @ ${preview.expectedRemoteOid.slice(0, 8)}`,
+                    confirmLabel: uiText("确认删除远端分支", "Delete Remote Branch"),
+                    danger: true,
+                    onConfirm: async () => {
+                      const task = await GitCrest.deleteRemoteBranch(
+                        props.scope.repoId,
+                        preview.remoteName,
+                        preview.remoteBranch,
+                        preview.expectedRemoteOid,
+                        preview.previewRevision,
+                        true,
+                      );
+                      pushNotice(
+                        "info",
+                        uiText("正在删除远端分支…", "Deleting remote branch…"),
+                        `${preview.remoteName}/${preview.remoteBranch}`,
+                      );
+                      void props.scope.refreshBranches();
+                      void task;
+                    },
+                  });
+                } catch (err) {
+                  pushNotice("error", formatCoreError(err));
+                }
+              },
+            },
+          ]
+        : [
+            {
+              id: "delete",
+              label: uiText("删除本地分支…", "Delete local branch…"),
+              icon: "close" as const,
+              danger: true,
+              disabled: branch.isCurrent || Boolean(branch.worktreePath),
+              hint: branch.worktreePath ? t("br.removeWorktreeFirst") : undefined,
+              separatorBefore: true,
+              onSelect: () =>
+                openDialog({
+                  kind: "confirmAction",
+                  title: uiText(`删除本地分支 ${branch.name}`, `Delete local branch ${branch.name}`),
+                  subtitle: uiText(
+                    "仅安全删除已合并的本地分支，不会影响远端分支。",
+                    "Deletes the local branch safely without affecting remote tracking branches.",
+                  ),
+                  confirmLabel: uiText("确认删除", "Delete Branch"),
+                  danger: true,
+                  onConfirm: () => props.scope.deleteBranch(branch.name, false),
+                }),
+            },
+          ]),
     ];
   }
 
@@ -596,13 +681,30 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
             </Text>
             <Badge label={() => String(props.scope.worktrees().length)} />
           </View>
-          <IconButton
-            svgIcon="plus"
-            iconSize={12}
-            size="xs"
-            tooltip={() => uiText("新建工作树", "Add worktree")}
-            onPress={() => openDialog({ kind: "addWorktree", repoId: props.scope.repoId })}
-          />
+          <View class="flex-row items-center gap-0.5">
+            <IconButton
+              svgIcon="refresh"
+              iconSize={12}
+              size="xs"
+              tooltip={() => uiText("清理已失效工作树记录 (Prune)", "Prune stale worktrees")}
+              onPress={async () => {
+                try {
+                  await GitCrest.pruneWorktrees(props.scope.repoId);
+                  pushNotice("info", uiText("已提交清理工作树元数据", "Pruning stale worktrees…"));
+                  void props.scope.refreshWorktrees();
+                } catch (err) {
+                  pushNotice("error", formatCoreError(err));
+                }
+              }}
+            />
+            <IconButton
+              svgIcon="plus"
+              iconSize={12}
+              size="xs"
+              tooltip={() => uiText("新建工作树", "Add worktree")}
+              onPress={() => openDialog({ kind: "addWorktree", repoId: props.scope.repoId })}
+            />
+          </View>
         </View>
 
         {() =>

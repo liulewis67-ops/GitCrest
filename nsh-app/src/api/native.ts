@@ -427,6 +427,50 @@ export interface AiProviderDto {
   isLocal: boolean;
 }
 
+export interface DeviceFlowDto {
+  flowId: string;
+  provider: string;
+  host: string;
+  userCode: string;
+  verificationUri: string;
+  verificationUriComplete: string;
+  expiresAtMs: number;
+  status: "pending" | "completed" | "denied" | "expired" | "failed" | string;
+  accountId: string;
+  accountLogin: string;
+  errorMessage: string;
+}
+
+export interface AiProviderTestDto {
+  model: string;
+  response: string;
+}
+
+export interface BranchSwitchPreflightDto {
+  repoId: string;
+  current: string;
+  target: string;
+  localBranch: string;
+  createsLocalBranch: boolean;
+  detached: boolean;
+  isClean: boolean;
+  dirtyFiles: string[];
+  potentiallyOverwrittenPaths: string[];
+}
+
+export interface RemoteBranchDeletePreviewDto {
+  repoId: string;
+  remoteName: string;
+  remoteBranch: string;
+  targetRef: string;
+  expectedRemoteOid: string;
+  commitsOnlyOnRemote: number;
+  affectedPaths: string[];
+  omittedPathCount: number;
+  previewRevision: string;
+  canDelete: boolean;
+}
+
 export interface AiSettingsDto {
   activeProviderId: string;
   providers: AiProviderDto[];
@@ -993,6 +1037,38 @@ export interface GitCrestNativeApi {
   testSigning(repoId: string): Promise<SigningTestDto>;
   listAccounts(): Promise<AccountItemDto[]>;
   signInAccountToken(provider: string, host: string, token: string): Promise<AccountItemDto>;
+  startAccountDeviceFlow(provider: string, host: string): Promise<DeviceFlowDto>;
+  getAccountDeviceFlow(flowId: string): Promise<DeviceFlowDto>;
+  cancelAccountDeviceFlow(flowId: string): Promise<boolean>;
+  validateAccount(accountId: string): Promise<AccountItemDto>;
+  testAiProviderJson(providerJson: string): Promise<AiProviderTestDto>;
+  renameBranch(repoId: string, name: string, newName: string): Promise<TaskDto>;
+  preflightBranchSwitch(
+    repoId: string,
+    name: string,
+    remote: boolean,
+    commit: boolean,
+  ): Promise<BranchSwitchPreflightDto>;
+  pruneWorktrees(repoId: string): Promise<TaskDto>;
+  setBranchUpstream(
+    repoId: string,
+    localBranch: string,
+    remoteName: string,
+    remoteBranch: string,
+  ): Promise<TaskDto>;
+  previewRemoteBranchDelete(
+    repoId: string,
+    remoteName: string,
+    remoteBranch: string,
+  ): Promise<RemoteBranchDeletePreviewDto>;
+  deleteRemoteBranch(
+    repoId: string,
+    remoteName: string,
+    remoteBranch: string,
+    expectedRemoteOid: string,
+    previewRevision: string,
+    confirmDelete: boolean,
+  ): Promise<TaskDto>;
   selectAccount(accountId: string): Promise<AccountItemDto>;
   signOutAccount(accountId: string): Promise<boolean>;
   getCredentialStatus(host: string): Promise<CredentialStatusDto>;

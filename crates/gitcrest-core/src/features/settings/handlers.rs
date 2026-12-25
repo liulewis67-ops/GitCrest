@@ -117,7 +117,7 @@ pub(crate) async fn set_ai_settings(
 }
 
 /// Sends a fixed one-line prompt, and nothing from any repository, to check a provider's settings.
-pub(super) async fn test_ai_provider(
+pub(crate) async fn test_ai_provider(
     State(state): State<AppState>,
     request: Result<Json<ai_dto::AiProviderTestRequest>, JsonRejection>,
 ) -> Result<Json<ai_dto::AiProviderTestReply>, ApiError> {

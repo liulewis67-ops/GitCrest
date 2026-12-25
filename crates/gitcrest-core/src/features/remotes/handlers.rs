@@ -692,7 +692,7 @@ pub(crate) async fn set_default_remote(
     .await
 }
 
-pub(super) async fn set_branch_upstream(
+pub(crate) async fn set_branch_upstream(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
     request: Result<Json<BranchUpstreamRequest>, JsonRejection>,
@@ -793,7 +793,7 @@ pub(super) async fn set_branch_upstream(
     .await
 }
 
-pub(super) async fn preview_repository_remote_branch_delete(
+pub(crate) async fn preview_repository_remote_branch_delete(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
     query: Result<Query<RemoteBranchDeleteQuery>, QueryRejection>,
@@ -825,7 +825,7 @@ pub(super) async fn preview_repository_remote_branch_delete(
     .map_err(ApiError::from_remote_error)
 }
 
-pub(super) async fn delete_repository_remote_branch(
+pub(crate) async fn delete_repository_remote_branch(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
     request: Result<Json<RemoteBranchDeleteRequest>, JsonRejection>,

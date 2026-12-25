@@ -9,31 +9,31 @@ pub(crate) struct BranchFavoriteRequest {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct BranchSwitchPreflight {
-    pub(super) repo_id: String,
-    pub(super) current: Option<String>,
-    pub(super) target: String,
+pub(crate) struct BranchSwitchPreflight {
+    pub(crate) repo_id: String,
+    pub(crate) current: Option<String>,
+    pub(crate) target: String,
     /// The local branch that will be checked out; for a remote target, the branch that tracks it.
-    pub(super) local_branch: String,
+    pub(crate) local_branch: String,
     /// A remote target has no local branch tracking it yet, so one is created.
-    pub(super) creates_local_branch: bool,
+    pub(crate) creates_local_branch: bool,
     /// The target is a commit, so HEAD will be detached.
-    pub(super) detached: bool,
-    pub(super) is_clean: bool,
-    pub(super) dirty_files: Vec<String>,
-    pub(super) potentially_overwritten_paths: Vec<String>,
+    pub(crate) detached: bool,
+    pub(crate) is_clean: bool,
+    pub(crate) dirty_files: Vec<String>,
+    pub(crate) potentially_overwritten_paths: Vec<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct BranchNameQuery {
-    pub(super) name: String,
+pub(crate) struct BranchNameQuery {
+    pub(crate) name: String,
     /// `name` is a remote-tracking branch such as `origin/feature`.
     #[serde(default)]
-    pub(super) remote: bool,
+    pub(crate) remote: bool,
     /// `name` is a commit id, checked out with a detached HEAD.
     #[serde(default)]
-    pub(super) commit: bool,
+    pub(crate) commit: bool,
 }
 
 #[derive(Deserialize)]
@@ -66,9 +66,9 @@ pub(crate) struct CreateBranchRequest {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct RenameBranchRequest {
-    pub(super) name: String,
-    pub(super) new_name: String,
+pub(crate) struct RenameBranchRequest {
+    pub(crate) name: String,
+    pub(crate) new_name: String,
 }
 
 #[derive(Deserialize)]

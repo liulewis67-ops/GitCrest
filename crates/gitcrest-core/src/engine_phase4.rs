@@ -1,4 +1,4 @@
-use axum::{extract::Path, extract::State, Extension, Json};
+use axum::{extract::Path, extract::Query, extract::State, Extension, Json};
 use serde::Serialize;
 
 use super::{EngineError, ScopedCoreHandle, WindowCapability};
@@ -20,18 +20,24 @@ use crate::{
         workflow::{MergeKind, WorkflowAction, WorkflowHeadIdentity, WorkflowOperation},
     },
     features::{
+        accounts::{DeviceFlowSnapshot, DeviceFlowStatus},
+        branches::{
+            self,
+            dto::{BranchNameQuery, RenameBranchRequest},
+        },
         identity,
         pipelines::service::{PipelineRunDto, PipelineServiceError, RunAction, StartRun},
         remotes::{
             self,
             dto::{
-                DefaultRemoteRequest, PullRequest, PushRequest, RemoteNameRequest, RemoteRequest,
-                RequiredNullableRemoteName,
+                BranchUpstreamRequest, DefaultRemoteRequest, PullRequest, PushRequest,
+                RemoteBranchDeleteQuery, RemoteBranchDeleteRequest, RemoteNameRequest,
+                RemoteRequest, RequiredNullableRemoteName,
             },
             pull::PullStrategy,
             push,
         },
-        settings::{self, AiProviderInput, AiSettingsRequest},
+        settings::{self, AiProviderInput, AiProviderTestRequest, AiSettingsRequest},
         shelves::{self, dto::ShelfApplyRequest},
         signing,
         stash::{
@@ -55,6 +61,84 @@ use crate::{
 // ---------------------------------------------------------------------------
 // Public Phase 4 Summary Types (decoupled from internal HTTP/axum DTOs)
 // ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceFlowSummary {
+    pub flow_id: String,
+    pub provider: String,
+    pub host: String,
+    pub user_code: String,
+    pub verification_uri: String,
+    pub verification_uri_complete: Option<String>,
+    pub expires_at_ms: i64,
+    pub status: String,
+    pub account_id: Option<String>,
+    pub account_login: Option<String>,
+    pub error_message: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiProviderTestSummary {
+    pub model: String,
+    pub response: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BranchSwitchPreflightSummary {
+    pub repo_id: String,
+    pub current: Option<String>,
+    pub target: String,
+    pub local_branch: String,
+    pub creates_local_branch: bool,
+    pub detached: bool,
+    pub is_clean: bool,
+    pub dirty_files: Vec<String>,
+    pub potentially_overwritten_paths: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteBranchDeletePreviewSummary {
+    pub repo_id: String,
+    pub remote_name: String,
+    pub remote_branch: String,
+    pub target_ref: String,
+    pub expected_remote_oid: String,
+    pub commits_only_on_remote: u32,
+    pub affected_paths: Vec<String>,
+    pub omitted_path_count: u32,
+    pub preview_revision: String,
+    pub can_delete: bool,
+}
+
+fn device_flow_to_summary(flow: DeviceFlowSnapshot) -> DeviceFlowSummary {
+    let status = flow.status.as_str().to_owned();
+    let (account_id, account_login, error_message) = match flow.status {
+        DeviceFlowStatus::Completed(acc) => (Some(acc.account_id), Some(acc.login), None),
+        DeviceFlowStatus::Failed(err) => {
+            (None, None, Some(ApiError::from_account_error(err).message))
+        }
+        DeviceFlowStatus::Pending | DeviceFlowStatus::Denied | DeviceFlowStatus::Expired => {
+            (None, None, None)
+        }
+    };
+    DeviceFlowSummary {
+        flow_id: flow.flow_id,
+        provider: flow.provider.as_str().to_owned(),
+        host: flow.host,
+        user_code: flow.user_code,
+        verification_uri: flow.verification_uri,
+        verification_uri_complete: flow.verification_uri_complete,
+        expires_at_ms: flow.expires_at_ms,
+        status,
+        account_id,
+        account_login,
+        error_message,
+    }
+}
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2305,5 +2389,238 @@ impl ScopedCoreHandle {
                 .collect(),
             config_path: s.config_path,
         })
+    }
+
+    pub async fn start_account_device_flow(
+        &self,
+        provider: &str,
+        host: &str,
+    ) -> Result<DeviceFlowSummary, EngineError> {
+        self.require_main_write()?;
+        let p = HostingProvider::parse(provider).ok_or_else(|| EngineError::Api {
+            status: 400,
+            message: format!("Unsupported hosting provider: {provider}"),
+        })?;
+        let flow = self
+            .engine
+            .state
+            .accounts
+            .start_device_flow(p, host)
+            .await
+            .map_err(ApiError::from_account_error)?;
+        Ok(device_flow_to_summary(flow))
+    }
+
+    pub async fn get_account_device_flow(
+        &self,
+        flow_id: &str,
+    ) -> Result<DeviceFlowSummary, EngineError> {
+        self.require_main_write()?;
+        let flow = self
+            .engine
+            .state
+            .accounts
+            .device_flow(flow_id)
+            .map_err(ApiError::from_account_error)?;
+        Ok(device_flow_to_summary(flow))
+    }
+
+    pub async fn cancel_account_device_flow(&self, flow_id: &str) -> Result<(), EngineError> {
+        self.require_main_write()?;
+        self.engine
+            .state
+            .accounts
+            .cancel_device_flow(flow_id)
+            .map_err(ApiError::from_account_error)?;
+        Ok(())
+    }
+
+    pub async fn validate_account(
+        &self,
+        account_id: &str,
+    ) -> Result<AccountSummaryInfo, EngineError> {
+        self.require_main_write()?;
+        let a = self
+            .engine
+            .state
+            .accounts
+            .validate(account_id)
+            .await
+            .map_err(ApiError::from_account_error)?;
+        Ok(AccountSummaryInfo {
+            account_id: a.account_id,
+            provider: a.provider.as_str().to_owned(),
+            host: a.host,
+            login: a.login,
+            display_name: a.display_name,
+            auth_kind: a.auth_kind.as_str().to_owned(),
+            state: a.state.as_str().to_owned(),
+            selected: a.selected,
+        })
+    }
+
+    pub async fn test_ai_provider(
+        &self,
+        provider: AiProviderInputData,
+    ) -> Result<AiProviderTestSummary, EngineError> {
+        self.require_main_write()?;
+        let req = AiProviderTestRequest {
+            provider: AiProviderInput {
+                id: provider.id,
+                name: provider.name,
+                api_format: parse_api_format(&provider.api_format),
+                base_url: provider.base_url,
+                model: provider.model,
+                max_output_tokens: provider.max_output_tokens,
+                api_key: provider.api_key.map(zeroize::Zeroizing::new),
+            },
+        };
+        let Json(reply) =
+            settings::test_ai_provider(State(self.engine.state.clone()), Ok(Json(req))).await?;
+        Ok(AiProviderTestSummary {
+            model: reply.model,
+            response: reply.response,
+        })
+    }
+
+    pub async fn rename_branch(
+        &self,
+        repo_id: &str,
+        name: &str,
+        new_name: &str,
+    ) -> Result<TaskSnapshot, EngineError> {
+        self.require_main_write()?;
+        let req = RenameBranchRequest {
+            name: name.to_owned(),
+            new_name: new_name.to_owned(),
+        };
+        let (_, Json(task)) = branches::handlers::rename_repository_branch(
+            State(self.engine.state.clone()),
+            Path(repo_id.to_owned()),
+            Ok(Json(req)),
+        )
+        .await?;
+        Ok(task)
+    }
+
+    pub async fn preflight_branch_switch(
+        &self,
+        repo_id: &str,
+        name: &str,
+        remote: bool,
+        commit: bool,
+    ) -> Result<BranchSwitchPreflightSummary, EngineError> {
+        self.require_repo_read(repo_id)?;
+        let query = BranchNameQuery {
+            name: name.to_owned(),
+            remote,
+            commit,
+        };
+        let Json(p) = branches::handlers::preflight_branch_switch(
+            State(self.engine.state.clone()),
+            Path(repo_id.to_owned()),
+            Ok(Query(query)),
+        )
+        .await?;
+        Ok(BranchSwitchPreflightSummary {
+            repo_id: p.repo_id,
+            current: p.current,
+            target: p.target,
+            local_branch: p.local_branch,
+            creates_local_branch: p.creates_local_branch,
+            detached: p.detached,
+            is_clean: p.is_clean,
+            dirty_files: p.dirty_files,
+            potentially_overwritten_paths: p.potentially_overwritten_paths,
+        })
+    }
+
+    pub async fn prune_worktrees(&self, repo_id: &str) -> Result<TaskSnapshot, EngineError> {
+        self.require_main_write()?;
+        let (_, Json(task)) = branches::handlers::prune_repository_worktrees(
+            State(self.engine.state.clone()),
+            Path(repo_id.to_owned()),
+        )
+        .await?;
+        Ok(task)
+    }
+
+    pub async fn set_branch_upstream(
+        &self,
+        repo_id: &str,
+        local_branch: &str,
+        remote_name: &str,
+        remote_branch: &str,
+    ) -> Result<TaskSnapshot, EngineError> {
+        self.require_main_write()?;
+        let req = BranchUpstreamRequest {
+            local_branch: local_branch.to_owned(),
+            remote_name: remote_name.to_owned(),
+            remote_branch: remote_branch.to_owned(),
+        };
+        let (_, Json(task)) = remotes::handlers::set_branch_upstream(
+            State(self.engine.state.clone()),
+            Path(repo_id.to_owned()),
+            Ok(Json(req)),
+        )
+        .await?;
+        Ok(task)
+    }
+
+    pub async fn preview_remote_branch_delete(
+        &self,
+        repo_id: &str,
+        remote_name: &str,
+        remote_branch: &str,
+    ) -> Result<RemoteBranchDeletePreviewSummary, EngineError> {
+        self.require_repo_read(repo_id)?;
+        let query = RemoteBranchDeleteQuery {
+            remote_name: remote_name.to_owned(),
+            remote_branch: remote_branch.to_owned(),
+        };
+        let Json(p) = remotes::handlers::preview_repository_remote_branch_delete(
+            State(self.engine.state.clone()),
+            Path(repo_id.to_owned()),
+            Ok(Query(query)),
+        )
+        .await?;
+        Ok(RemoteBranchDeletePreviewSummary {
+            repo_id: p.repo_id,
+            remote_name: p.remote_name,
+            remote_branch: p.remote_branch,
+            target_ref: p.target_ref,
+            expected_remote_oid: p.expected_remote_oid,
+            commits_only_on_remote: p.commits_only_on_remote,
+            affected_paths: p.affected_paths,
+            omitted_path_count: p.omitted_path_count,
+            preview_revision: p.preview_revision,
+            can_delete: p.can_delete,
+        })
+    }
+
+    pub async fn delete_remote_branch(
+        &self,
+        repo_id: &str,
+        remote_name: &str,
+        remote_branch: &str,
+        expected_remote_oid: &str,
+        preview_revision: &str,
+        confirm_delete: bool,
+    ) -> Result<TaskSnapshot, EngineError> {
+        self.require_main_write()?;
+        let req = RemoteBranchDeleteRequest {
+            remote_name: remote_name.to_owned(),
+            remote_branch: remote_branch.to_owned(),
+            expected_remote_oid: expected_remote_oid.to_owned(),
+            preview_revision: preview_revision.to_owned(),
+            confirm_delete,
+        };
+        let (_, Json(task)) = remotes::handlers::delete_repository_remote_branch(
+            State(self.engine.state.clone()),
+            Path(repo_id.to_owned()),
+            Ok(Json(req)),
+        )
+        .await?;
+        Ok(task)
     }
 }

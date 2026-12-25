@@ -18,7 +18,7 @@ import {
   type WorktreeDto,
 } from "../api/native";
 import { composeCommitMessage } from "../domain/commit-message";
-import { formatCoreError } from "../domain/i18n";
+import { formatCoreError, uiText } from "../domain/i18n";
 import { openDialog, pushNotice } from "./dialogStore";
 import { fullFileDiffMode } from "./settingsStore";
 import { hasBlockingWriteTask, upsertTask, waitForTaskCompletion } from "./taskCenterStore";
@@ -437,15 +437,40 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     }
   }
 
-  async function switchBranch(name: string, remote = false, commit = false) {
+  async function executeSwitchBranch(name: string, remote = false, commit = false) {
     if (!repoId || !name) return;
     try {
       const task = await GitCrest.switchBranch(repoId, name, remote, commit);
       upsertTask(task);
-      pushNotice("info", `Switching to ${name}...`);
+      pushNotice("info", uiText(`正在切换到 ${name}…`, `Switching to ${name}...`));
     } catch (err) {
       pushNotice("error", formatCoreError(err));
     }
+  }
+
+  async function switchBranch(name: string, remote = false, commit = false) {
+    if (!repoId || !name) return;
+    try {
+      const preflight = await GitCrest.preflightBranchSwitch(repoId, name, remote, commit);
+      if (!preflight.isClean && preflight.potentiallyOverwrittenPaths.length > 0) {
+        openDialog({
+          kind: "confirmAction",
+          title: uiText(`切换到 ${name} 前发现本地冲突改动`, `Local edits may conflict with switching to ${name}`),
+          subtitle: uiText(
+            "下列未提交文件与目标分支存在重叠。你可以先在“搁置 (Shelves)”保存改动，或直接尝试携带改动切换。",
+            "These uncommitted files overlap with the target branch. Consider shelving them first, or attempt switching anyway.",
+          ),
+          targets: preflight.potentiallyOverwrittenPaths.slice(0, 20),
+          confirmLabel: uiText("仍要切换", "Switch Anyway"),
+          danger: false,
+          onConfirm: () => executeSwitchBranch(name, remote, commit),
+        });
+        return;
+      }
+    } catch {
+      // If preflight fails (e.g. unborn/edge case), let Git switch report exact error.
+    }
+    await executeSwitchBranch(name, remote, commit);
   }
 
   async function toggleBranchFavorite(fullName: string, favorite: boolean) {

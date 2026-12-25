@@ -504,7 +504,7 @@ pub(crate) async fn add_repository_worktree(
 }
 
 /// Forgets worktrees whose folders were deleted outside Git, so their names and paths can be reused.
-pub(super) async fn prune_repository_worktrees(
+pub(crate) async fn prune_repository_worktrees(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
 ) -> Result<(StatusCode, Json<TaskSnapshot>), ApiError> {
@@ -1032,7 +1032,7 @@ async fn branch_for_mutation(
     Ok((target, metadata))
 }
 
-pub(super) async fn rename_repository_branch(
+pub(crate) async fn rename_repository_branch(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
     request: Result<Json<RenameBranchRequest>, JsonRejection>,
@@ -1310,7 +1310,7 @@ async fn plan_remote_switch(
     })
 }
 
-pub(super) async fn preflight_branch_switch(
+pub(crate) async fn preflight_branch_switch(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
     query: Result<Query<BranchNameQuery>, QueryRejection>,
