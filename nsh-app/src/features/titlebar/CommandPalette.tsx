@@ -216,6 +216,7 @@ export function CommandPalette(props: CommandPaletteProps) {
           id: "diff.popOutWindow",
           title: t("ctx.openDiffWindow"),
           shortcut: displayShortcut(prefs.openDiff),
+          disabled: !scope.selectedFilePath(),
           keywords: ["diff", "window", "popout", "readonly"],
           run: () => {
             const p = scope.selectedFilePath();

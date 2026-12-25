@@ -322,7 +322,7 @@ export function WelcomePage(props: WelcomePageProps) {
             {() => t("welcome.onDevice")}
           </Text>
         </View>
-        <Text class={`text-[12px] ${palette().textMuted}`}>v0.2.0</Text>
+        <Text class={`text-[12px] ${palette().textMuted}`}>{`v${GitCrest.getAppVersion()}`}</Text>
       </View>
     </View>
   );

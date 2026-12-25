@@ -42,6 +42,7 @@ export function CommitInspector(props: CommitInspectorProps) {
           {() => uiText("提交详情", "Commit details")}
         </Text>
         {() => {
+          if (props.scope.commitDetailError()) return null;
           const detail = props.scope.selectedCommitDetail();
           const oid = detail?.oid || props.scope.selectedCommitOid();
           if (!oid) return null;
@@ -212,12 +213,26 @@ export function CommitInspector(props: CommitInspectorProps) {
                 <Button
                   label={() => uiText("遴选", "Cherry-pick")}
                   size="xs"
-                  onPress={() => void props.scope.runCommitWorkflow("cherryPick", detail.oid)}
+                  onPress={() =>
+                    openDialog({
+                      kind: "workflow",
+                      repoId: props.scope.repoId,
+                      action: "cherryPick",
+                      targetOid: detail.oid,
+                    })
+                  }
                 />
                 <Button
                   label={() => uiText("还原", "Revert")}
                   size="xs"
-                  onPress={() => void props.scope.runCommitWorkflow("revert", detail.oid)}
+                  onPress={() =>
+                    openDialog({
+                      kind: "workflow",
+                      repoId: props.scope.repoId,
+                      action: "revert",
+                      targetOid: detail.oid,
+                    })
+                  }
                 />
                 <Button
                   label={() => uiText("对比", "Compare")}

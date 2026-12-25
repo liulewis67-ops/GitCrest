@@ -10,6 +10,7 @@ import {
   catalogLoading,
   closeTitlebarMenus,
   dismissNotice,
+  isMacPlatform,
   newRepoMenuOpen,
   notices,
   openDialog,
@@ -171,6 +172,7 @@ export function Tabs(props: TabsProps) {
  *  (supporting Windows 11 Snap Layouts on Maximize hover and native window actions).
  */
 export function WindowCaptionControls() {
+  if (isMacPlatform()) return null;
   const closeHovered = signal(false);
   return (
     <View desktop={{ windowDrag: false }} class="flex-row items-stretch h-full ml-1">

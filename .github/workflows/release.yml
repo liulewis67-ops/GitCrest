@@ -70,6 +70,21 @@ jobs:
       - name: Build Windows NSIS package
         if: matrix.platform == 'windows'
         run: pnpm desktop:package:windows-release
+        env:
+          WINDOWS_CSC_LINK: ${{ secrets.WINDOWS_CSC_LINK }}
+          WINDOWS_CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CSC_KEY_PASSWORD }}
+          WINDOWS_UPDATE_PUBLISHER_NAME: ${{ secrets.WINDOWS_UPDATE_PUBLISHER_NAME }}
+
+      - name: Verify Windows Authenticode signature
+        if: matrix.platform == 'windows' && secrets.WINDOWS_CSC_LINK != ''
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem dist\GitCrest-Setup-*.exe | Select-Object -First 1
+          if (-not $installer) { throw "Installer not found." }
+          $sig = Get-AuthenticodeSignature -FilePath $installer.FullName
+          if ($sig.Status -ne 'Valid') {
+            throw "Installer Authenticode signature is invalid: $($sig.Status) $($sig.StatusMessage)"
+          }
 
       - name: Build macOS DMG and ZIP
         if: matrix.platform == 'macos'

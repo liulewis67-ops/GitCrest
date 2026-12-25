@@ -269,6 +269,143 @@ export function buildCommitActionItems(
   }
 
   // Group 4: Rewrite & Reset — folded by default matching v0.1.13 `rewrite`
+  const baseParentOid = target.parentOids?.[0];
+  const grandparentOid = target.firstParentParentOids?.[0];
+
+  if (target.parentOids !== undefined) {
+    items.push(
+      {
+        id: "interactive-rebase",
+        label: t("hv.interactiveRebase"),
+        icon: "branch",
+        collapsibleGroup: rewriteGroup,
+        disabled: isDisabled("interactiveRebaseFromHere"),
+        hint: reasonHint("interactiveRebaseFromHere"),
+        onSelect: () => {
+          if (!baseParentOid) return;
+          openDialog({
+            kind: "interactiveRebase",
+            repoId: scope.repoId,
+            ontoOid: baseParentOid,
+            initialAction: { targetOid: target.oid, action: "pick" },
+          });
+        },
+      },
+      {
+        id: "reword-commit",
+        label: t("hv.rewordCommit"),
+        icon: "edit",
+        collapsibleGroup: rewriteGroup,
+        disabled: isDisabled("rewordCommit"),
+        hint: reasonHint("rewordCommit"),
+        onSelect: () => {
+          if (!baseParentOid) return;
+          openDialog({
+            kind: "interactiveRebase",
+            repoId: scope.repoId,
+            ontoOid: baseParentOid,
+            initialAction: { targetOid: target.oid, action: "reword" },
+          });
+        },
+      },
+      {
+        id: "edit-commit",
+        label: t("hv.editCommit"),
+        icon: "edit",
+        collapsibleGroup: rewriteGroup,
+        disabled: isDisabled("editCommit"),
+        hint: reasonHint("editCommit"),
+        onSelect: () => {
+          if (!baseParentOid) return;
+          openDialog({
+            kind: "interactiveRebase",
+            repoId: scope.repoId,
+            ontoOid: baseParentOid,
+            initialAction: { targetOid: target.oid, action: "edit" },
+          });
+        },
+      },
+    );
+
+    if (target.parentOids.length !== 1 || target.firstParentParentOids !== undefined) {
+      items.push(
+        {
+          id: "squash-commit",
+          label: t("hv.squashCommit"),
+          icon: "merge",
+          collapsibleGroup: rewriteGroup,
+          disabled: isDisabled("squashCommit"),
+          hint: reasonHint("squashCommit"),
+          onSelect: () => {
+            if (!grandparentOid) return;
+            openDialog({
+              kind: "interactiveRebase",
+              repoId: scope.repoId,
+              ontoOid: grandparentOid,
+              initialAction: { targetOid: target.oid, action: "squash" },
+            });
+          },
+        },
+        {
+          id: "fixup-commit",
+          label: t("hv.fixupCommit"),
+          icon: "merge",
+          collapsibleGroup: rewriteGroup,
+          disabled: isDisabled("fixupCommit"),
+          hint: reasonHint("fixupCommit"),
+          onSelect: () => {
+            if (!grandparentOid) return;
+            openDialog({
+              kind: "interactiveRebase",
+              repoId: scope.repoId,
+              ontoOid: grandparentOid,
+              initialAction: { targetOid: target.oid, action: "fixup" },
+            });
+          },
+        },
+      );
+    }
+
+    items.push({
+      id: "drop-commit",
+      label: t("hv.dropCommit"),
+      icon: "trash",
+      danger: true,
+      collapsibleGroup: rewriteGroup,
+      disabled: isDisabled("dropCommit"),
+      hint: reasonHint("dropCommit"),
+      onSelect: () => {
+        if (!baseParentOid) return;
+        openDialog({
+          kind: "interactiveRebase",
+          repoId: scope.repoId,
+          ontoOid: baseParentOid,
+          initialAction: { targetOid: target.oid, action: "drop" },
+        });
+      },
+    });
+  }
+
+  if (head.kind === "branch" && target.oid === head.oid && target.parentOids !== undefined) {
+    items.push({
+      id: "undo-last-commit",
+      label: t("hv.undoLastCommit"),
+      icon: "undo",
+      collapsibleGroup: rewriteGroup,
+      disabled: isDisabled("undoLastCommit"),
+      hint: reasonHint("undoLastCommit"),
+      onSelect: () => {
+        if (!baseParentOid) return;
+        openDialog({
+          kind: "reset",
+          repoId: scope.repoId,
+          targetOid: baseParentOid,
+          initialMode: "soft",
+        });
+      },
+    });
+  }
+
   const resetDisabled = isDisabled("reset");
   const resetHint = reasonHint("reset");
   const resetLabel = branchName
@@ -276,20 +413,6 @@ export function buildCommitActionItems(
     : t("hv.reset");
 
   items.push(
-    {
-      id: "interactive-rebase",
-      label: t("hv.interactiveRebase"),
-      icon: "branch",
-      collapsibleGroup: rewriteGroup,
-      disabled: isDisabled("interactiveRebaseFromHere"),
-      hint: reasonHint("interactiveRebaseFromHere"),
-      onSelect: () =>
-        openDialog({
-          kind: "interactiveRebase",
-          repoId: scope.repoId,
-          ontoOid: target.oid,
-        }),
-    },
     {
       id: "reset-soft",
       label: `${resetLabel} (Soft)…`,

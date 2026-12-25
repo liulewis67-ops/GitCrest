@@ -57,9 +57,52 @@ ShowUnInstDetails show
 !insertmacro MUI_LANGUAGE "English"
 !insertmacro MUI_LANGUAGE "SimpChinese"
 
+Var LegacyElectronUninstKey
+Var ShouldRelaunchAfterInstall
+
+Function .onInit
+  StrCpy $LegacyElectronUninstKey ""
+  StrCpy $ShouldRelaunchAfterInstall "0"
+
+  ; Handle electron-updater auto-update flags (--updated / --force-run)
+  ${GetParameters} $R0
+  ${GetOptions} $R0 "--updated" $R1
+  ${IfNot} ${Errors}
+    StrCpy $ShouldRelaunchAfterInstall "1"
+  ${EndIf}
+  ${GetOptions} $R0 "--force-run" $R1
+  ${IfNot} ${Errors}
+    StrCpy $ShouldRelaunchAfterInstall "1"
+  ${EndIf}
+
+  ; Detect existing install location: first check our canonical key, then scan HKCU Uninstall\*
+  ; to locate electron-builder v26 UUIDv5 uninstall keys for GitCrest v0.1.13 in-place upgrades.
+  ReadRegStr $0 HKCU "${UNINST_REG_KEY}" "InstallLocation"
+  ${If} $0 == ""
+    StrCpy $1 0
+    ${Do}
+      EnumRegKey $2 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall" $1
+      ${If} $2 == ""
+        ${ExitDo}
+      ${EndIf}
+      ReadRegStr $3 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\$2" "DisplayName"
+      ${If} $3 == "${PRODUCT_NAME}"
+        ReadRegStr $4 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\$2" "InstallLocation"
+        ${If} $4 != ""
+          StrCpy $INSTDIR $4
+          StrCpy $LegacyElectronUninstKey "Software\Microsoft\Windows\CurrentVersion\Uninstall\$2"
+          ${ExitDo}
+        ${EndIf}
+      ${EndIf}
+      IntOp $1 $1 + 1
+    ${Loop}
+  ${EndIf}
+FunctionEnd
+
 Function SkipDirectoryForExistingInstall
   ReadRegStr $0 HKCU "${UNINST_REG_KEY}" "InstallLocation"
   ${If} $0 != ""
+  ${OrIf} $LegacyElectronUninstKey != ""
     Abort
   ${EndIf}
 FunctionEnd
@@ -68,11 +111,26 @@ Section "Install"
   SetShellVarContext current
   SetOutPath "$INSTDIR"
 
+  ; Gracefully terminate running GitCrest / legacy gitcrest-core sidecar before replacing files.
+  nsExec::ExecToStack 'taskkill /F /IM GitCrest.exe /T'
+  Pop $0
+  Pop $1
+  nsExec::ExecToStack 'taskkill /F /IM gitcrest-core.exe /T'
+  Pop $0
+  Pop $1
+  Sleep 400
+
   ; Clean up legacy Electron v0.1.13 runtime files if upgrading in place.
   ; User data under %APPDATA%\GitCrest\gitcrest.sqlite is strictly preserved.
   !insertmacro customCleanupLegacyElectronInstall
 
   File "${SOURCE_DIR}\GitCrest.exe"
+
+  ; Remove legacy electron-builder UUIDv5 uninstall entry to prevent duplicate Apps & Features entries.
+  ${If} $LegacyElectronUninstKey != ""
+  ${AndIf} $LegacyElectronUninstKey != "${UNINST_REG_KEY}"
+    DeleteRegKey HKCU "$LegacyElectronUninstKey"
+  ${EndIf}
 
   ; Write uninstaller and Add/Remove Programs metadata
   WriteUninstaller "$INSTDIR\Uninstall GitCrest.exe"
@@ -95,6 +153,11 @@ Section "Install"
   CreateDirectory "$SMPROGRAMS\${PRODUCT_NAME}"
   CreateShortCut "$SMPROGRAMS\${PRODUCT_NAME}\${PRODUCT_NAME}.lnk" "$INSTDIR\GitCrest.exe"
   CreateShortCut "$DESKTOP\${PRODUCT_NAME}.lnk" "$INSTDIR\GitCrest.exe"
+
+  ; Support silent auto-update relaunch (e.g. v0.1.13 electron-updater --updated / --force-run).
+  ${If} $ShouldRelaunchAfterInstall == "1"
+    Exec '"$INSTDIR\GitCrest.exe"'
+  ${EndIf}
 SectionEnd
 
 Section "Uninstall"

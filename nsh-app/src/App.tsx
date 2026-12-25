@@ -54,6 +54,7 @@ import {
   floatingContextMenu,
   focusMode,
   getOrCreateRepoScope,
+  initPreferences,
   isOpeningRepository,
   newRepoMenuOpen,
   openDialog,
@@ -716,6 +717,7 @@ function MainWindowApp() {
 
 function RootRouter() {
   initAppearance();
+  initPreferences();
   const params = (host.params ?? {}) as Record<string, unknown>;
   if (params.role === "diff") {
     const initial: DiffWindowParams = {

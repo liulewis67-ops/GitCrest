@@ -31,6 +31,7 @@ pub enum HostCommand {
         dark: bool,
         payload_json: String,
     },
+    SyncLocale(String),
     ChooseFolder {
         title: String,
         reply: oneshot::Sender<Option<String>>,

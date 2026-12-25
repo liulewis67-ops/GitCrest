@@ -76,7 +76,7 @@ use crate::{
             self,
             conflicts::{self, ConflictFile, ReadConflictCommand},
             dto::{ResetRequest, WorkflowRequest},
-            reset::{self as workflow_reset, ResetMode},
+            reset::ResetMode,
         },
     },
     refresh,
@@ -1840,7 +1840,7 @@ impl ScopedCoreHandle {
         })
     }
 
-    /// Start a merge, cherry-pick, or revert workflow on a commit OID.
+    /// Start a merge, cherry-pick, or revert workflow on a commit OID using reviewed HEAD identity.
     pub async fn start_commit_workflow(
         &self,
         repo_id: &str,
@@ -1870,11 +1870,23 @@ impl ScopedCoreHandle {
             status: 409,
             message: "HEAD is unborn; cannot run commit workflow.".to_owned(),
         })?;
+        let expected_head_identity = if repo.detached {
+            Some(crate::features::workflows::dto::WorkflowHeadIdentityDto::Detached)
+        } else {
+            repo.branch.as_deref().map(|b| {
+                let full_ref = if b.starts_with("refs/") {
+                    b.to_owned()
+                } else {
+                    format!("refs/heads/{b}")
+                };
+                crate::features::workflows::dto::WorkflowHeadIdentityDto::Branch { full_ref }
+            })
+        };
         let req = WorkflowRequest {
             action: action_dto,
             target_oid: target_oid.to_owned(),
             expected_head_oid: head_oid,
-            expected_head_identity: None,
+            expected_head_identity,
             no_fast_forward: false,
             mainline,
         };
@@ -1887,12 +1899,15 @@ impl ScopedCoreHandle {
         Ok(task)
     }
 
-    /// Perform a Git reset (`soft | mixed | hard`) to `target_oid` with automatic backup preflight.
+    /// Perform a Git reset (`soft | mixed | hard`) to `target_oid` using a user-reviewed preflight.
     pub async fn start_reset(
         &self,
         repo_id: &str,
         target_oid: &str,
         mode: &str,
+        expected_head_oid: &str,
+        preview_revision: &str,
+        confirm_reset: bool,
     ) -> Result<TaskSnapshot, EngineError> {
         self.require_main_write()?;
         let reset_mode = match mode {
@@ -1906,27 +1921,18 @@ impl ScopedCoreHandle {
                 })
             }
         };
-        let target = self
-            .engine
-            .state
-            .repository_targets
-            .task_target(repo_id)
-            .await?;
-        let preview = workflow_reset::read_preview(
-            &self.engine.state.git_commands,
-            repo_id.to_owned(),
-            &target.repository_path,
-            target_oid,
-            reset_mode,
-        )
-        .await
-        .map_err(ApiError::from_workflow_error)?;
+        if expected_head_oid.trim().is_empty() || preview_revision.trim().is_empty() {
+            return Err(EngineError::Api {
+                status: 409,
+                message: "Reviewed reset preview (expected_head_oid and preview_revision) is required; refresh reset preview before starting.".to_owned(),
+            });
+        }
         let req = ResetRequest {
-            expected_head_oid: preview.expected_head_oid,
-            target_oid: preview.target_oid,
+            expected_head_oid: expected_head_oid.to_owned(),
+            target_oid: target_oid.to_owned(),
             mode: reset_mode,
-            preview_revision: preview.preview_revision,
-            confirm_reset: true,
+            preview_revision: preview_revision.to_owned(),
+            confirm_reset,
         };
         let (_, axum::Json(task)) = workflows::handlers::start_repository_reset(
             axum::extract::State(self.engine.state.clone()),

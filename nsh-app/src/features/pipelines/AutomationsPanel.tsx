@@ -129,6 +129,28 @@ export function AutomationsPanel() {
     }
   }
 
+  const editingRuleId = signal<string | null>(null);
+
+  function startEditRule(rule: PipelineRuleDto) {
+    editingRuleId.set(rule.ruleId);
+    newName.set(rule.name);
+    newPattern.set(rule.branchPattern);
+    newTrigger.set(rule.triggerKind === "afterCommit" ? "afterCommit" : "afterPush");
+    const firstTarget = rule.targets[0];
+    newTargetBranch.set(firstTarget?.branch ?? "");
+    newTargetRemote.set(firstTarget?.remote ?? "origin");
+    const firstCmd = rule.commands[0];
+    newCmdProgram.set(firstCmd?.program ?? "");
+    newCmdArgs.set(firstCmd ? firstCmd.args.join(" ") : "");
+  }
+
+  function cancelEditRule() {
+    editingRuleId.set(null);
+    newName.set("");
+    newCmdProgram.set("");
+    newCmdArgs.set("");
+  }
+
   async function handleAddRule() {
     const name = newName().trim();
     const pattern = newPattern().trim();
@@ -145,6 +167,24 @@ export function AutomationsPanel() {
           },
         ]
       : [];
+    const editId = editingRuleId();
+    if (editId) {
+      const updated = rules().map((existing) =>
+        existing.ruleId === editId
+          ? {
+              ...existing,
+              name,
+              triggerKind: newTrigger(),
+              branchPattern: pattern,
+              targets,
+              commands,
+            }
+          : existing,
+      );
+      await persistRules(updated);
+      cancelEditRule();
+      return;
+    }
     const rule: PipelineRuleDto = {
       ruleId: `rule-${Date.now()}`,
       name,
@@ -335,12 +375,20 @@ export function AutomationsPanel() {
                         />
                       ) : null}
                       <Button
+                        label={() => uiText("编辑", "Edit")}
+                        size="xs"
+                        variant="ghost"
+                        active={() => editingRuleId() === rule.ruleId}
+                        onPress={() => startEditRule(rule)}
+                      />
+                      <Button
                         label={() => uiText("删除", "Delete")}
                         size="xs"
                         variant="danger"
-                        onPress={() =>
-                          void persistRules(rules().filter((r) => r.ruleId !== rule.ruleId))
-                        }
+                        onPress={() => {
+                          if (editingRuleId() === rule.ruleId) cancelEditRule();
+                          void persistRules(rules().filter((r) => r.ruleId !== rule.ruleId));
+                        }}
                       />
                     </View>
                   </View>
@@ -362,7 +410,11 @@ export function AutomationsPanel() {
         <View class={`pt-3.5 border-t ${palette().border} flex-col gap-3`}>
           <View class="flex-row items-center justify-between gap-2">
             <Text class={`text-[13px] font-semibold ${palette().text}`}>
-              {() => uiText("新增自动化规则", "Add automation rule")}
+              {() =>
+                editingRuleId()
+                  ? uiText("编辑自动化规则", "Edit automation rule")
+                  : uiText("新增自动化规则", "Add automation rule")
+              }
             </Text>
             <View
               class={`flex-row items-center gap-0.5 p-[2px] rounded-[6px] border ${palette().borderStrong} ${palette().canvas}`}
@@ -475,8 +527,22 @@ export function AutomationsPanel() {
                 onChange={({ value }: { value: string }) => newCmdArgs.set(value)}
               />
             </View>
+            {() =>
+              editingRuleId() ? (
+                <Button
+                  label={() => uiText("取消", "Cancel")}
+                  size="sm"
+                  variant="ghost"
+                  onPress={cancelEditRule}
+                />
+              ) : null
+            }
             <Button
-              label={() => uiText("添加规则", "Add rule")}
+              label={() =>
+                editingRuleId()
+                  ? uiText("保存修改", "Save rule")
+                  : uiText("添加规则", "Add rule")
+              }
               size="sm"
               variant="primary"
               class="w-[96px]"
@@ -543,18 +609,22 @@ export function AutomationsPanel() {
                           size="xs"
                           variant="primary"
                           onPress={() =>
-                            void GitCrest.actPipelineRun(run.repoId, run.runId, "resume").then(() =>
-                              refresh(),
-                            )
+                            void GitCrest.actPipelineRun(run.repoId, run.runId, "resume")
+                              .then(() => refresh())
+                              .catch((err) =>
+                                pushNotice("error", uiText("恢复失败", "Resume failed"), formatCoreError(err)),
+                              )
                           }
                         />
                         <Button
                           label={() => uiText("跳过", "Skip")}
                           size="xs"
                           onPress={() =>
-                            void GitCrest.actPipelineRun(run.repoId, run.runId, "skipTarget").then(
-                              () => refresh(),
-                            )
+                            void GitCrest.actPipelineRun(run.repoId, run.runId, "skipTarget")
+                              .then(() => refresh())
+                              .catch((err) =>
+                                pushNotice("error", uiText("跳过失败", "Skip failed"), formatCoreError(err)),
+                              )
                           }
                         />
                         <Button
@@ -562,9 +632,11 @@ export function AutomationsPanel() {
                           size="xs"
                           variant="danger"
                           onPress={() =>
-                            void GitCrest.actPipelineRun(run.repoId, run.runId, "stop").then(() =>
-                              refresh(),
-                            )
+                            void GitCrest.actPipelineRun(run.repoId, run.runId, "stop")
+                              .then(() => refresh())
+                              .catch((err) =>
+                                pushNotice("error", uiText("停止失败", "Stop failed"), formatCoreError(err)),
+                              )
                           }
                         />
                       </>

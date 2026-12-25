@@ -456,6 +456,7 @@ export function DiffWindowApp(props: { initial: DiffWindowParams }) {
                 layout={diffLayout()}
                 interactiveStaging={false}
                 scrollToLine={scrollToLine()}
+                windowRole="diff"
               />
             )
           }

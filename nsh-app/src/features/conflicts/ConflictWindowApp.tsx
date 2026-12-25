@@ -45,12 +45,14 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
   const busy = signal(false);
   const errorBanner = signal("");
 
-  // Unsaved-changes guard when switching conflicted files.
+  // Unsaved-changes guard when switching conflicted files & abort confirmation.
   const pendingSwitchPath = signal<string | null>(null);
+  const confirmAbortOpen = signal(false);
+  const fileRailVisible = signal(true);
 
   effect(() => {
     try {
-      GitCrest.setOverlayActive(pendingSwitchPath() !== null);
+      GitCrest.setOverlayActiveFor("conflict", pendingSwitchPath() !== null || confirmAbortOpen());
     } catch {
       // Ignore if native bridge is not ready
     }
@@ -301,11 +303,24 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
     }
   });
 
-  // Keyboard shortcuts inside ConflictWindow.
-  keymap.bind("Mod+S", () => void saveCurrentFile());
-  keymap.bind("Mod+Shift+Enter", () => void markCurrentResolved());
-  keymap.bind("Mod+Z", () => runBufferAction("undo"));
-  keymap.bind("Mod+Shift+Z", () => runBufferAction("redo"));
+  // Keyboard shortcuts inside ConflictWindow (normalized lowercase with `when: "always"`).
+  keymap.bind("mod+s", () => void saveCurrentFile(), { when: "always" });
+  keymap.bind("mod+shift+enter", () => void markCurrentResolved(), { when: "always" });
+  keymap.bind("mod+z", () => runBufferAction("undo"), { when: "always" });
+  keymap.bind("mod+shift+z", () => runBufferAction("redo"), { when: "always" });
+  keymap.bind(
+    "escape",
+    () => {
+      if (confirmAbortOpen()) {
+        confirmAbortOpen.set(false);
+      } else if (pendingSwitchPath() !== null) {
+        pendingSwitchPath.set(null);
+      } else if (suggestionOpen()) {
+        suggestionOpen.set(false);
+      }
+    },
+    { when: "always" },
+  );
 
   // Initial load.
   void refreshAiConfigured();
@@ -330,6 +345,14 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
         </View>
 
         <View desktop={{ windowDrag: false }} class="flex-row items-center h-full gap-1.5">
+          <IconButton
+            svgIcon="sidebar"
+            iconSize={14}
+            size="xs"
+            active={() => fileRailVisible()}
+            tooltip={() => uiText("切换冲突文件列表", "Toggle conflicted files list")}
+            onPress={() => fileRailVisible.set(!fileRailVisible())}
+          />
           <IconButton
             svgIcon="refresh"
             iconSize={14}
@@ -366,10 +389,12 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
       {/* Main Split: Conflicted Files Rail + 3-Pane NativeConflictView + Suggestion Panel */}
       <View class="flex-1 flex-row min-h-0 min-w-0">
         {/* Left Conflicted Files Rail */}
-        <View
-          class={`w-[240px] flex-col border-r ${palette().border} ${palette().surfaceSoft} min-h-0`
-          }
-        >
+        {() =>
+          fileRailVisible() ? (
+            <View
+              class={`w-[220px] flex-col border-r ${palette().border} ${palette().surfaceSoft} min-h-0`
+              }
+            >
           <View
             class={`flex-row items-center justify-between px-3 py-2 border-b ${palette().border}`
             }
@@ -421,7 +446,9 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
               });
             }}
           </Scroll>
-        </View>
+            </View>
+          ) : null
+        }
 
         {/* Center Resolver Surface */}
         <View class="flex-1 flex-col min-h-0 min-w-0">
@@ -494,10 +521,10 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
               <View class="flex-1 flex-col min-h-0">
                 {/* Text Conflict Action Toolbar */}
                 <View
-                  class={`flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surfaceSoft} gap-2`
+                  class={`flex-row flex-wrap items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surfaceSoft} gap-2`
                   }
                 >
-                  <View class="flex-row items-center gap-1.5">
+                  <View class="flex-row flex-wrap items-center gap-1.5">
                     <Button
                       label={() => uiText("采用当前", "Ours")}
                       size="xs"
@@ -531,14 +558,14 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
                       onPress={() => runBufferAction("redo")}
                     />
                     <Button
-                      label={() => uiText("AI 建议", "AI Suggest")}
+                      label={() =>
+                        aiConfigured()
+                          ? uiText("AI 建议", "AI Suggest")
+                          : uiText("智能建议", "Smart Suggest")
+                      }
                       size="xs"
-                      disabled={() => !aiConfigured()}
-                      active={() => aiConfigured() && suggestionOpen()}
-                      onPress={() => {
-                        if (!aiConfigured()) return;
-                        void requestSuggestion();
-                      }}
+                      active={() => suggestionOpen()}
+                      onPress={() => void requestSuggestion()}
                     />
                   </View>
 
@@ -553,13 +580,17 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
                       tone={remainingBlocks() === 0 ? "success" : "warning"}
                     />
                     <Button
-                      label={() => uiText("保存", "Save")}
+                      label={() => uiText("保存草稿", "Save Draft")}
                       size="xs"
                       disabled={() => busy() || !dirty()}
                       onPress={() => void saveCurrentFile()}
                     />
                     <Button
-                      label={() => uiText("标记已解决", "Mark Resolved")}
+                      label={() =>
+                        dirty()
+                          ? uiText("保存并标记已解决", "Save & mark resolved")
+                          : uiText("标记已解决", "Mark resolved")
+                      }
                       size="xs"
                       variant="primary"
                       disabled={() => busy() || remainingBlocks() > 0}
@@ -620,7 +651,7 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
                 size="xs"
                 variant="danger"
                 disabled={() => busy()}
-                onPress={() => void runWorkflowRecovery("abort")}
+                onPress={() => confirmAbortOpen.set(true)}
               />
             ) : null
           }
@@ -643,6 +674,47 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
           />
         </View>
       </View>
+
+      {/* Confirm Abort Operation Dialog */}
+      <Dialog
+        open={() => confirmAbortOpen()}
+        title={() => uiText("确认中止当前 Git 操作", "Confirm Abort Operation")}
+        subtitle={() =>
+          uiText(
+            "中止将丢弃当前冲突解决进度并恢复到操作前状态。",
+            "Aborting discards in-progress conflict resolutions and restores the pre-operation state.",
+          )
+        }
+        widthClass="w-[420px]"
+        onClose={() => confirmAbortOpen.set(false)}
+        footer={
+          <View class="flex-row items-center gap-2">
+            <Button
+              label={() => uiText("取消", "Cancel")}
+              variant="ghost"
+              onPress={() => confirmAbortOpen.set(false)}
+            />
+            <Button
+              label={() => uiText("确认中止", "Abort Operation")}
+              variant="danger"
+              disabled={() => busy()}
+              onPress={async () => {
+                confirmAbortOpen.set(false);
+                await runWorkflowRecovery("abort");
+              }}
+            />
+          </View>
+        }
+      >
+        <Text class={`text-[12.5px] ${palette().textSecondary}`}>
+          {() =>
+            uiText(
+              `确定要中止正在进行的 ${recovery()?.operation ?? "Git"} 操作吗？`,
+              `Are you sure you want to abort the active ${recovery()?.operation ?? "Git"} operation?`,
+            )
+          }
+        </Text>
+      </Dialog>
 
       {/* Unsaved Changes Guard Dialog */}
       <Dialog

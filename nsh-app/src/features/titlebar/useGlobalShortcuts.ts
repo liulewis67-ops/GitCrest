@@ -10,15 +10,19 @@ import {
   activeRepository,
   adjustZoom,
   closeDialog,
+  closeFloatingCommitMenu,
   closeFloatingContextMenu,
   closeTitlebarMenus,
+  closeToolbarPicker,
   commandPaletteOpen,
   dismissPopovers,
+  floatingCommitMenu,
   floatingContextMenu,
   getOrCreateRepoScope,
   newRepoMenuOpen,
   openBranchPicker,
   openDialog,
+  openPopoverCount,
   openRepository,
   quickSettingsOpen,
   resetZoom,
@@ -31,6 +35,7 @@ import {
   toggleInspector,
   toggleSidebar,
   toggleTaskDrawer,
+  toolbarPicker,
   type WorkspaceMode,
 } from "../../stores";
 
@@ -150,12 +155,39 @@ export function registerGlobalShortcuts(handlers: GlobalShortcutHandlers) {
 
     bind(prefs.pull, () => {
       const repoId = activeRepoId();
-      if (repoId) void getOrCreateRepoScope(repoId).pullRepo();
+      if (repoId) openDialog({ kind: "pull", repoId });
     });
 
     bind(prefs.push, () => {
       const repoId = activeRepoId();
-      if (repoId) void getOrCreateRepoScope(repoId).pushRepo();
+      if (repoId) openDialog({ kind: "push", repoId });
+    });
+
+    bind(prefs.rebase, () => {
+      const repoId = activeRepoId();
+      if (!repoId) return;
+      const scope = getOrCreateRepoScope(repoId);
+      const detail = scope.selectedCommitDetail();
+      const parentOid = detail?.parents?.[0];
+      const oid = detail?.oid || scope.selectedCommitOid();
+      if (parentOid && oid) {
+        openDialog({
+          kind: "interactiveRebase",
+          repoId,
+          ontoOid: parentOid,
+          initialAction: { targetOid: oid, action: "pick" },
+        });
+      }
+    });
+
+    bind(prefs.cherryPick, () => {
+      const repoId = activeRepoId();
+      if (!repoId) return;
+      const scope = getOrCreateRepoScope(repoId);
+      const oid = scope.selectedCommitOid() || scope.selectedCommitDetail()?.oid;
+      if (oid) {
+        openDialog({ kind: "workflow", repoId, action: "cherryPick", targetOid: oid });
+      }
     });
 
     bind(prefs.openDiff, () => {
@@ -201,7 +233,18 @@ export function registerGlobalShortcuts(handlers: GlobalShortcutHandlers) {
         closeFloatingContextMenu();
         return;
       }
-      dismissPopovers();
+      if (floatingCommitMenu()) {
+        closeFloatingCommitMenu();
+        return;
+      }
+      if (toolbarPicker()) {
+        closeToolbarPicker();
+        return;
+      }
+      if (openPopoverCount() > 0) {
+        dismissPopovers();
+        return;
+      }
       if (quickSettingsOpen() || newRepoMenuOpen()) {
         closeTitlebarMenus();
       } else if (commandPaletteOpen()) {

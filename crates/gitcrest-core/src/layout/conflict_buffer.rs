@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 const MAX_EDIT_DISTANCE: usize = 1500;
 const MAX_WORD_MERGE_CHARS: usize = 8000;
@@ -923,6 +923,76 @@ impl ConflictBuffer {
         find_conflict_blocks(&self.merged_normalized)
     }
 
+    /// Return 0-based line indices highlighted in `ours_normalized` and `theirs_normalized`
+    /// for changed/conflicting regions, plus 0-based `(ours_line, theirs_line)` anchors per conflict region.
+    pub fn side_highlights(&self) -> (HashSet<usize>, HashSet<usize>, Vec<(usize, usize)>) {
+        let mut ours_set = HashSet::new();
+        let mut theirs_set = HashSet::new();
+        let mut conflict_anchors = Vec::new();
+        if let Some(ref regions) = self.regions {
+            let mut o_line = 0usize;
+            let mut t_line = 0usize;
+            for region in regions {
+                match region {
+                    Merge3Region::Stable { lines } => {
+                        o_line += lines.len();
+                        t_line += lines.len();
+                    }
+                    Merge3Region::Ours { ours, theirs, .. } => {
+                        for i in o_line..o_line + ours.len() {
+                            ours_set.insert(i);
+                        }
+                        o_line += ours.len();
+                        t_line += theirs.len();
+                    }
+                    Merge3Region::Theirs { ours, theirs, .. } => {
+                        for i in t_line..t_line + theirs.len() {
+                            theirs_set.insert(i);
+                        }
+                        o_line += ours.len();
+                        t_line += theirs.len();
+                    }
+                    Merge3Region::Both { ours, theirs, .. } => {
+                        for i in o_line..o_line + ours.len() {
+                            ours_set.insert(i);
+                        }
+                        for i in t_line..t_line + theirs.len() {
+                            theirs_set.insert(i);
+                        }
+                        o_line += ours.len();
+                        t_line += theirs.len();
+                    }
+                    Merge3Region::Conflict { ours, theirs, .. } => {
+                        conflict_anchors.push((o_line, t_line));
+                        for i in o_line..o_line + ours.len() {
+                            ours_set.insert(i);
+                        }
+                        for i in t_line..t_line + theirs.len() {
+                            theirs_set.insert(i);
+                        }
+                        o_line += ours.len();
+                        t_line += theirs.len();
+                    }
+                }
+            }
+            return (ours_set, theirs_set, conflict_anchors);
+        }
+        let o_lines = split_lines(&self.ours_normalized);
+        let t_lines = split_lines(&self.theirs_normalized);
+        if let Some(hunks) = diff_lines(&o_lines, &t_lines, None) {
+            for h in hunks {
+                conflict_anchors.push((h.a_start, h.b_start));
+                for i in h.a_start..h.a_end {
+                    ours_set.insert(i);
+                }
+                for i in h.b_start..h.b_end {
+                    theirs_set.insert(i);
+                }
+            }
+        }
+        (ours_set, theirs_set, conflict_anchors)
+    }
+
     pub fn is_dirty(&self) -> bool {
         self.merged_normalized != self.initial_merged_normalized
     }
@@ -945,10 +1015,16 @@ impl ConflictBuffer {
         self.redo_stack.clear();
     }
 
-    /// Accept `Ours`, `Theirs`, or `Both` for the 1-based conflict block `block_index`.
+    /// Accept `Ours`, `Theirs`, or `Both` for the 1-based conflict block `block_index`
+    /// (`0` targets the first remaining unresolved conflict block).
     pub fn accept_block(&mut self, block_index: usize, choice: BlockChoice) -> bool {
         let blocks = self.blocks();
-        let Some(block) = blocks.iter().find(|b| b.index == block_index) else {
+        let block = if block_index == 0 {
+            blocks.first()
+        } else {
+            blocks.iter().find(|b| b.index == block_index)
+        };
+        let Some(block) = block else {
             return false;
         };
         let replacement = choice_text(block, choice);
@@ -957,10 +1033,16 @@ impl ConflictBuffer {
         true
     }
 
-    /// Attempt Smart Merge on the 1-based conflict block `block_index`.
+    /// Attempt Smart Merge on the 1-based conflict block `block_index`
+    /// (`0` targets the first remaining unresolved conflict block).
     pub fn smart_merge_block_at(&mut self, block_index: usize) -> SmartMergeOutcome {
         let blocks = self.blocks();
-        let Some(block) = blocks.iter().find(|b| b.index == block_index) else {
+        let block = if block_index == 0 {
+            blocks.first()
+        } else {
+            blocks.iter().find(|b| b.index == block_index)
+        };
+        let Some(block) = block else {
             return SmartMergeOutcome::Unknown;
         };
         let outcome = smart_merge_block(block, self.regions.as_deref());

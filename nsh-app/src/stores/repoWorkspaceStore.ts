@@ -19,9 +19,9 @@ import {
 } from "../api/native";
 import { composeCommitMessage } from "../domain/commit-message";
 import { formatCoreError } from "../domain/i18n";
-import { pushNotice } from "./dialogStore";
+import { openDialog, pushNotice } from "./dialogStore";
 import { fullFileDiffMode } from "./settingsStore";
-import { hasBlockingWriteTask, upsertTask } from "./taskCenterStore";
+import { hasBlockingWriteTask, upsertTask, waitForTaskCompletion } from "./taskCenterStore";
 
 export type WorkspaceMode = "changes" | "history" | "conflicts";
 export type ActiveDiffScope = "workingTree" | "index";
@@ -568,24 +568,12 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
 
   async function runCommitWorkflow(action: "merge" | "cherryPick" | "revert", oid: string) {
     if (!repoId || !oid) return;
-    try {
-      const task = await GitCrest.startCommitWorkflow(repoId, action, oid, 0);
-      upsertTask(task);
-      pushNotice("info", `Started ${action} on ${oid.slice(0, 7)}`);
-    } catch (err) {
-      pushNotice("error", formatCoreError(err));
-    }
+    openDialog({ kind: "workflow", repoId, action, targetOid: oid });
   }
 
   async function runReset(oid: string, resetMode: "soft" | "mixed" | "hard") {
     if (!repoId || !oid) return;
-    try {
-      const task = await GitCrest.startReset(repoId, oid, resetMode);
-      upsertTask(task);
-      pushNotice("warning", `Reset (${resetMode}) to ${oid.slice(0, 7)} queued`);
-    } catch (err) {
-      pushNotice("error", formatCoreError(err));
-    }
+    openDialog({ kind: "reset", repoId, targetOid: oid, initialMode: resetMode });
   }
 
   async function fetchRepo(prune = false) {
@@ -637,11 +625,23 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
         requestId,
       );
       upsertTask(task);
-      commitSummary.set("");
-      commitDescription.set("");
-      amend.set(false);
-      pushNotice("success", `Commit queued (${task.operation})`, message.split("\n")[0]);
-      return true;
+      const finished = await waitForTaskCompletion(task.taskId);
+      if (finished && finished.status === "succeeded") {
+        commitSummary.set("");
+        commitDescription.set("");
+        amend.set(false);
+        pushNotice("success", `Commit created`, message.split("\n")[0]);
+        return true;
+      }
+      if (!finished) {
+        pushNotice("info", `Commit queued (${task.operation})`, message.split("\n")[0]);
+        return false;
+      }
+      // Preserve draft intact on failure or cancellation so the user's message is never lost.
+      if (finished.status === "cancelled") {
+        pushNotice("warning", "Commit cancelled — draft preserved");
+      }
+      return false;
     } catch (err) {
       pushNotice("error", formatCoreError(err));
       return false;
@@ -651,8 +651,13 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
   }
 
   async function submitCommitAndPush(expectedHead = ""): Promise<boolean> {
+    const wasAmend = amend();
     const ok = await submitCommit(expectedHead);
     if (!ok) return false;
+    if (wasAmend) {
+      openDialog({ kind: "push", repoId, initialForceWithLease: true });
+      return true;
+    }
     await pushRepo();
     return true;
   }

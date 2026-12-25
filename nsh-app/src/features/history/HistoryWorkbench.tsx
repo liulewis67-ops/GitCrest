@@ -220,6 +220,25 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
               class={`flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().accentSoftBg} gap-2`}
             >
               <View class="flex-row items-center gap-2 flex-wrap flex-1 min-w-0">
+                {q ? (
+                  <View
+                    class={`flex-row items-center gap-1.5 px-2 py-0.5 rounded-[4px] border ${palette().borderStrong} ${palette().surfaceRaised}`}
+                  >
+                    <Icon name="search" size={11} tone="muted" />
+                    <Text class={`text-[12px] ${palette().textSecondary}`}>
+                      {() => uiText(`搜索：${q}`, `Search: ${q}`)}
+                    </Text>
+                    <View
+                      onPress={() => {
+                        props.scope.historySearchQuery.set("");
+                        void props.scope.loadHistory(0, 100);
+                      }}
+                      class="cursor-pointer"
+                    >
+                      <Icon name="close" size={11} tone="muted" />
+                    </View>
+                  </View>
+                ) : null}
                 {branch ? (
                   <View
                     class={`flex-row items-center gap-1.5 px-2 py-0.5 rounded-[4px] border ${palette().borderStrong} ${palette().surfaceRaised}`}

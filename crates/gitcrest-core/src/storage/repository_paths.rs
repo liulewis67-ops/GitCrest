@@ -102,14 +102,24 @@ fn map_path_error(error: std::io::Error) -> RepositoryError {
 
 #[cfg(windows)]
 fn normalize_canonical_path(path: PathBuf) -> PathBuf {
-    let path = path.to_string_lossy();
-    if let Some(unc_path) = path.strip_prefix(r"\\?\UNC\") {
-        PathBuf::from(format!(r"\\{unc_path}"))
-    } else if let Some(drive_path) = path.strip_prefix(r"\\?\") {
-        PathBuf::from(drive_path)
+    let raw = path.to_string_lossy();
+    let candidate = if let Some(unc_path) = raw.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{unc_path}")
+    } else if let Some(drive_path) = raw.strip_prefix(r"\\?\") {
+        drive_path.to_owned()
     } else {
-        PathBuf::from(path.as_ref())
+        return PathBuf::from(raw.as_ref());
+    };
+    // Keep the extended-length `\\?\` prefix for paths approaching MAX_PATH (260 UTF-16 units)
+    // or ending in spaces/dots so Windows systems without LongPathsEnabled keep working.
+    let utf16_len = candidate.encode_utf16().count();
+    let has_trailing_dot_or_space = candidate
+        .split(['\\', '/'])
+        .any(|seg| seg.ends_with('.') || seg.ends_with(' '));
+    if utf16_len >= 240 || has_trailing_dot_or_space {
+        return path;
     }
+    PathBuf::from(candidate)
 }
 
 #[cfg(not(windows))]

@@ -2,6 +2,7 @@
 // from `src/shared/i18n/{en,zh}.ts` (single source of truth, zero React dependency).
 
 import { signal } from "nsh";
+import { GitCrest } from "../../api/native";
 import { en, type MessageKey } from "../../../../src/shared/i18n/en";
 import { zh } from "../../../../src/shared/i18n/zh";
 
@@ -22,10 +23,15 @@ export function getLocale(): Locale {
 export function setLocale(next: Locale) {
   if (next === localeSignal()) return;
   localeSignal.set(next);
+  try {
+    GitCrest.syncLocale(next);
+  } catch {
+    // Ignore before desktop host command channel is initialized
+  }
 }
 
 export function toggleLocale() {
-  localeSignal.set(localeSignal() === "zh" ? "en" : "zh");
+  setLocale(localeSignal() === "zh" ? "en" : "zh");
 }
 
 export function translate(locale: Locale, key: MessageKey, params?: TranslateParams): string {
@@ -53,6 +59,6 @@ export function formatCoreError(error: unknown): string {
       ? error
       : error && typeof error === "object" && "message" in error
         ? String((error as { message: unknown }).message)
-        : String(error ?? t("err.unexpected"));
+        : String(error ?? uiText("发生未知错误", "An unexpected error occurred."));
   return raw.replace(/^Core error \(\d+\):\s*/i, "").trim();
 }

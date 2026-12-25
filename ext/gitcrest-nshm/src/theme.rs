@@ -146,17 +146,19 @@ static NATIVE_PALETTE: LazyLock<RwLock<NativeThemePalette>> =
 static DATA_DIR: LazyLock<RwLock<Option<PathBuf>>> = LazyLock::new(|| RwLock::new(None));
 
 /// Configure the persistent application data directory (typically `%APPDATA%/GitCrest`)
-/// where `appearance.json` is stored beside `gitcrest.sqlite`.
+/// where `appearance.json` and `preferences.json` are stored beside `gitcrest.sqlite`.
 pub fn set_data_dir(dir: PathBuf) {
     if let Ok(mut guard) = DATA_DIR.write() {
         *guard = Some(dir);
     }
 }
 
+pub fn current_data_dir() -> Option<PathBuf> {
+    DATA_DIR.read().ok().and_then(|guard| guard.clone())
+}
+
 fn appearance_file_path() -> PathBuf {
-    if let Ok(guard) = DATA_DIR.read()
-        && let Some(ref dir) = *guard
-    {
+    if let Some(dir) = current_data_dir() {
         return dir.join("appearance.json");
     }
     PathBuf::from("appearance.json")
@@ -165,10 +167,13 @@ fn appearance_file_path() -> PathBuf {
 /// Read persisted appearance preferences JSON from disk (empty string if none exists yet).
 pub fn read_appearance_json() -> String {
     let path = appearance_file_path();
+    if !path.exists() {
+        crate::preferences::ensure_electron_migration();
+    }
     fs::read_to_string(path).unwrap_or_default()
 }
 
-/// Atomically persist appearance preferences JSON to disk.
+/// Atomically persist appearance preferences JSON to disk across Windows/macOS/Linux.
 pub fn write_appearance_json(json_str: &str) -> Result<bool, String> {
     let parsed: Value = serde_json::from_str(json_str)
         .map_err(|e| format!("Invalid appearance JSON payload: {e}"))?;
@@ -176,21 +181,7 @@ pub fn write_appearance_json(json_str: &str) -> Result<bool, String> {
         return Err("Appearance JSON must be an object".to_owned());
     }
     let path = appearance_file_path();
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        fs::create_dir_all(parent)
-            .map_err(|e| format!("Failed to create appearance directory: {e}"))?;
-    }
-    let tmp_path = path.with_extension(format!("json.tmp.{}", std::process::id()));
-    fs::write(&tmp_path, json_str.as_bytes())
-        .map_err(|e| format!("Failed to write temporary appearance file: {e}"))?;
-    if fs::rename(&tmp_path, &path).is_err() {
-        // Windows rename can fail if target exists; fall back to direct overwrite + cleanup.
-        fs::write(&path, json_str.as_bytes())
-            .map_err(|e| format!("Failed to write appearance file: {e}"))?;
-        let _ = fs::remove_file(&tmp_path);
-    }
+    crate::preferences::write_file_atomic(&path, json_str.as_bytes())?;
     Ok(true)
 }
 

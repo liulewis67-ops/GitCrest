@@ -159,6 +159,7 @@ export interface IconButtonProps {
   icon?: string | (() => string);
   svgIcon?: IconName | (() => IconName);
   iconSize?: number;
+  tone?: IconTone | (() => IconTone);
   variant?: "ghost" | "secondary";
   size?: "xs" | "sm";
   title?: string | (() => string);
@@ -200,7 +201,12 @@ export function IconButton(props: IconButtonProps) {
         <Icon
           name={props.svgIcon}
           size={props.iconSize ?? 15}
-          tone={() => (readBool(props.active) ? "accentStrong" : "secondary")}
+          tone={() => {
+            if (props.tone !== undefined) {
+              return typeof props.tone === "function" ? props.tone() : props.tone;
+            }
+            return readBool(props.active) ? "accentStrong" : "secondary";
+          }}
         />
       ) : (
         <Text

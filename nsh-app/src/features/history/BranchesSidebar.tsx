@@ -5,7 +5,7 @@
 
 import { computed, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import { GitCrest, type BranchDto, type WorktreeDto } from "../../api/native";
+import { GitCrest, type BranchDto, type TagDto, type WorktreeDto } from "../../api/native";
 import {
   Badge,
   Button,
@@ -13,7 +13,7 @@ import {
   IconButton,
   type MenuActionItem,
 } from "../../components";
-import { t, uiText } from "../../domain/i18n";
+import { formatCoreError, t, uiText } from "../../domain/i18n";
 import {
   eventMenuPoint,
   openBranchPicker,
@@ -108,7 +108,13 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
         icon: "merge",
         disabled: branch.isCurrent || !branch.oid,
         separatorBefore: true,
-        onSelect: () => void props.scope.runCommitWorkflow("merge", branch.oid),
+        onSelect: () =>
+          openDialog({
+            kind: "workflow",
+            repoId: props.scope.repoId,
+            action: "merge",
+            targetOid: branch.oid,
+          }),
       },
       {
         id: "compare",
@@ -496,18 +502,79 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
 
         {() =>
           tagsOpen()
-            ? props.scope.tags().slice(0, 80).map((tag) => (
-                <View
-                  onPress={() => void props.scope.inspectCommit(tag.targetOid)}
-                  class={`flex-row items-center justify-between min-h-[26px] px-2 rounded-[4px] cursor-pointer ${palette().hoverSurface}`}
-                >
-                  <View class="flex-row items-center gap-1.5 flex-1 min-w-0">
-                    <Icon name="tag" size={12} tone="accentStrong" />
-                    <Text class={`text-[13px] truncate ${palette().text}`}>{tag.name}</Text>
+            ? props.scope.tags().slice(0, 80).map((tag: TagDto) => {
+                const openTagMenu = (event?: PointerPositionEvent) => {
+                  const pt = eventMenuPoint(event, 260, 320);
+                  const items: MenuActionItem[] = [
+                    {
+                      id: "tag-inspect",
+                      label: uiText("查看对应提交", "Inspect commit"),
+                      icon: "commit",
+                      onSelect: () => void props.scope.inspectCommit(tag.targetOid),
+                    },
+                    {
+                      id: "tag-copy",
+                      label: uiText("复制标签名", "Copy tag name"),
+                      icon: "copy",
+                      onSelect: () => {
+                        GitCrest.copyToClipboard(tag.name);
+                        pushNotice("info", uiText("已复制标签名", "Copied tag name"), tag.name);
+                      },
+                    },
+                    {
+                      id: "tag-delete",
+                      label: uiText("删除本地标签…", "Delete local tag…"),
+                      icon: "trash",
+                      danger: true,
+                      separatorBefore: true,
+                      onSelect: () =>
+                        openDialog({
+                          kind: "confirmAction",
+                          title: uiText(`删除本地标签「${tag.name}」`, `Delete local tag "${tag.name}"`),
+                          subtitle: uiText(
+                            "仅移除本地标签，不会删除远端服务器上的同名标签。",
+                            "Deletes the local tag only without affecting remote tags.",
+                          ),
+                          detail: tag.shortOid,
+                          confirmLabel: uiText("确认删除", "Delete Tag"),
+                          danger: true,
+                          onConfirm: async () => {
+                            try {
+                              await GitCrest.deleteTag(props.scope.repoId, tag.name);
+                              pushNotice("info", uiText("已删除本地标签", "Deleted local tag"), tag.name);
+                              void props.scope.refreshTags();
+                            } catch (err) {
+                              pushNotice("error", uiText("删除标签失败", "Delete tag failed"), formatCoreError(err));
+                            }
+                          },
+                        }),
+                    },
+                  ];
+                  openFloatingContextMenu({ x: pt.x, y: pt.y, width: 220, items });
+                };
+                return (
+                  <View
+                    onPress={() => void props.scope.inspectCommit(tag.targetOid)}
+                    onContextMenu={(event?: PointerPositionEvent) => openTagMenu(event)}
+                    class={`flex-row items-center justify-between min-h-[26px] px-2 rounded-[4px] cursor-pointer ${palette().hoverSurface}`}
+                  >
+                    <View class="flex-row items-center gap-1.5 flex-1 min-w-0">
+                      <Icon name="tag" size={12} tone="accentStrong" />
+                      <Text class={`text-[13px] truncate ${palette().text}`}>{tag.name}</Text>
+                    </View>
+                    <View class="flex-row items-center gap-1">
+                      <Text class={`text-[12px] font-mono ${palette().textMuted}`}>{tag.shortOid}</Text>
+                      <IconButton
+                        svgIcon="more"
+                        iconSize={12}
+                        size="xs"
+                        tooltip={() => uiText("更多标签操作", "More tag actions")}
+                        onPress={(event?: PointerPositionEvent) => openTagMenu(event)}
+                      />
+                    </View>
                   </View>
-                  <Text class={`text-[12px] font-mono ${palette().textMuted}`}>{tag.shortOid}</Text>
-                </View>
-              ))
+                );
+              })
             : null
         }
 

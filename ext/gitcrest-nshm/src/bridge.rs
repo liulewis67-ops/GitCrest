@@ -746,9 +746,10 @@ impl GitCrest {
         let page = page.map_err(|e| e.to_string())?;
         let refs = refs.ok();
         let repo_id_bg = repo_id.clone();
+        let append = offset > 0;
         let meta = runtime
             .tokio_handle
-            .spawn_blocking(move || load_real_history_page(&repo_id_bg, &page, refs.as_ref()))
+            .spawn_blocking(move || load_real_history_page(&repo_id_bg, &page, refs.as_ref(), append))
             .await
             .map_err(|e| format!("History layout worker failed: {e}"))?;
         STATE.send_modify(|s| {
@@ -982,11 +983,56 @@ impl GitCrest {
         Ok(true)
     }
 
+    /// Broadcast active UI locale (`"en"` | `"zh"`) to all secondary windows (`DiffWindow`, `ConflictWindow`).
+    pub fn sync_locale(locale: String) -> Result<bool, String> {
+        send_host_command(HostCommand::SyncLocale(locale))?;
+        Ok(true)
+    }
+
     /// Notify native GPUI views whether an NSH overlay/popover/dialog is currently open so
     /// hosted native views do not intercept clicks meant for overlays drawn above them.
     pub fn set_overlay_active(active: bool) -> Result<bool, String> {
         crate::set_overlay_active(active);
         Ok(active)
+    }
+
+    /// Window-scoped overlay state (`"main"` | `"diff"` | `"conflict"`) so a modal in one OS window
+    /// never freezes pointer/scroll input in another.
+    pub fn set_overlay_active_for(role: String, active: bool) -> Result<bool, String> {
+        crate::set_overlay_active_for(&role, active);
+        Ok(active)
+    }
+
+    /// Read versioned `preferences.json` (runs one-time read-only Electron v0.1.13 migration).
+    pub fn read_preferences_json() -> Result<String, String> {
+        Ok(crate::preferences::read_preferences_json())
+    }
+
+    /// Atomically persist versioned `preferences.json` beside `gitcrest.sqlite`.
+    pub fn write_preferences_json(json: String) -> Result<bool, String> {
+        crate::preferences::write_preferences_json(&json)
+    }
+
+    pub async fn get_task_retention_days() -> Result<u32, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        runtime
+            .tokio_handle
+            .spawn(async move { handle.get_task_retention_days().await })
+            .await
+            .map_err(|e| format!("Task settings worker failed: {e}"))?
+            .map_err(|e| e.to_string())
+    }
+
+    pub async fn set_task_retention_days(days: u32) -> Result<u32, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        runtime
+            .tokio_handle
+            .spawn(async move { handle.set_task_retention_days(days).await })
+            .await
+            .map_err(|e| format!("Task settings worker failed: {e}"))?
+            .map_err(|e| e.to_string())
     }
 
     /// Open a native OS directory picker dialog (returns chosen path or empty string if cancelled).
@@ -1599,9 +1645,10 @@ impl GitCrest {
         let page = page.map_err(|e| e.to_string())?;
         let refs = refs.ok();
         let repo_id_bg = repo_id.clone();
+        let append = offset > 0;
         let meta = runtime
             .tokio_handle
-            .spawn_blocking(move || load_real_history_page(&repo_id_bg, &page, refs.as_ref()))
+            .spawn_blocking(move || load_real_history_page(&repo_id_bg, &page, refs.as_ref(), append))
             .await
             .map_err(|e| format!("History layout worker failed: {e}"))?;
         STATE.send_modify(|s| {
@@ -1919,12 +1966,26 @@ impl GitCrest {
         repo_id: String,
         target_oid: String,
         mode: String,
+        expected_head_oid: String,
+        preview_revision: String,
+        confirm_reset: bool,
     ) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
         let handle = runtime.main_handle.clone();
         let task = runtime
             .tokio_handle
-            .spawn(async move { handle.start_reset(&repo_id, &target_oid, &mode).await })
+            .spawn(async move {
+                handle
+                    .start_reset(
+                        &repo_id,
+                        &target_oid,
+                        &mode,
+                        &expected_head_oid,
+                        &preview_revision,
+                        confirm_reset,
+                    )
+                    .await
+            })
             .await
             .map_err(|e| format!("Reset worker failed: {e}"))?
             .map_err(|e| e.to_string())?;
@@ -2351,6 +2412,9 @@ impl GitCrest {
         repo_id: String,
         action: String,
         target_oid: String,
+        expected_head_oid: String,
+        expected_head_identity_kind: String,
+        expected_head_identity_ref: String,
         no_fast_forward: bool,
         mainline: u32,
     ) -> Result<TaskDto, String> {
@@ -2365,6 +2429,9 @@ impl GitCrest {
                         &repo_id,
                         &action,
                         &target_oid,
+                        &expected_head_oid,
+                        &expected_head_identity_kind,
+                        &expected_head_identity_ref,
                         no_fast_forward,
                         ml,
                     )
@@ -2511,12 +2578,26 @@ impl GitCrest {
         Ok(pull_preflight_to_dto(res))
     }
 
-    pub async fn pull_with_strategy(repo_id: String, strategy: String) -> Result<TaskDto, String> {
+    pub async fn pull_with_strategy(
+        repo_id: String,
+        strategy: String,
+        expected_local_oid: String,
+        expected_tracking_oid: String,
+    ) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
         let handle = runtime.main_handle.clone();
         let task = runtime
             .tokio_handle
-            .spawn(async move { handle.pull_with_strategy(&repo_id, &strategy).await })
+            .spawn(async move {
+                handle
+                    .pull_with_strategy(
+                        &repo_id,
+                        &strategy,
+                        &expected_local_oid,
+                        &expected_tracking_oid,
+                    )
+                    .await
+            })
             .await
             .map_err(|e| format!("Pull worker failed: {e}"))?
             .map_err(|e| e.to_string())?;
@@ -2547,6 +2628,8 @@ impl GitCrest {
         repo_id: String,
         remote_name: String,
         remote_branch: String,
+        expected_local_oid: String,
+        expected_remote_oid: String,
         force_with_lease: bool,
         tags_mode: String,
     ) -> Result<TaskDto, String> {
@@ -2560,6 +2643,8 @@ impl GitCrest {
                         &repo_id,
                         &remote_name,
                         &remote_branch,
+                        &expected_local_oid,
+                        &expected_remote_oid,
                         force_with_lease,
                         &tags_mode,
                     )

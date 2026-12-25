@@ -15,10 +15,11 @@ import {
   type WorkflowPreflightDto,
 } from "../../api/native";
 import { Badge, Button, Dialog } from "../../components";
-import { formatCoreError } from "../../domain/i18n";
+import { formatCoreError, uiText } from "../../domain/i18n";
 import {
   activeDialog,
   closeDialog,
+  openDialog,
   openTaskCenterForTask,
   pushNotice,
   refreshTasks,
@@ -168,11 +169,12 @@ export function Phase4Dialogs() {
         void GitCrest.preflightRebase(dlg.repoId, dlg.ontoOid)
           .then((p) => {
             rbPreview.set(p);
+            const init = dlg.initialAction;
             rbItems.set(
               p.commits.map((c) => ({
                 oid: c.oid,
                 subject: c.subject,
-                action: "pick",
+                action: init && c.oid === init.targetOid ? init.action : "pick",
                 message: c.subject,
               })),
             );
@@ -194,7 +196,7 @@ export function Phase4Dialogs() {
           .catch((err) => pullError.set(formatCoreError(err)))
           .finally(() => pullLoading.set(false));
       } else if (dlg.kind === "push") {
-        pushForceWithLease.set(false);
+        pushForceWithLease.set(Boolean(dlg.initialForceWithLease));
         pushTagsMode.set("none");
         void loadPushPreview(dlg.repoId);
       } else if (dlg.kind === "remotes") {
@@ -272,6 +274,9 @@ export function Phase4Dialogs() {
                     d.repoId,
                     d.action,
                     p.targetOid,
+                    p.headOid,
+                    p.headIdentityKind,
+                    p.headIdentityRef,
                     d.action === "merge" && wfNoFastForward(),
                     p.requiresMainline ? wfMainline() : 0,
                   );
@@ -545,11 +550,19 @@ export function Phase4Dialogs() {
               }
               onPress={async () => {
                 const d = activeDialog();
-                if (d?.kind !== "reset") return;
+                const p = rstPreview();
+                if (d?.kind !== "reset" || !p) return;
                 try {
-                  await GitCrest.startReset(d.repoId, d.targetOid, rstMode());
+                  await GitCrest.startReset(
+                    d.repoId,
+                    p.targetOid,
+                    rstMode(),
+                    p.expectedHeadOid,
+                    p.previewRevision,
+                    rstMode() === "hard" ? rstConfirmHard() : true,
+                  );
                   closeDialog();
-                  pushNotice("success", `Reset (${rstMode()}) started`, d.targetOid.slice(0, 7));
+                  pushNotice("success", `Reset (${rstMode()}) started`, p.targetOid.slice(0, 7));
                   void refreshTasks();
                 } catch (err) {
                   pushNotice("error", "Reset failed", formatCoreError(err));
@@ -650,9 +663,15 @@ export function Phase4Dialogs() {
               }}
               onPress={async () => {
                 const d = activeDialog();
-                if (d?.kind !== "pull") return;
+                const p = pullPreview();
+                if (d?.kind !== "pull" || !p) return;
                 try {
-                  const task = await GitCrest.pullWithStrategy(d.repoId, pullStrategy());
+                  const task = await GitCrest.pullWithStrategy(
+                    d.repoId,
+                    pullStrategy(),
+                    p.localOid,
+                    p.trackingOid,
+                  );
                   closeDialog();
                   pushNotice("success", `Pull (${pullStrategy()}) started`);
                   void refreshTasks();
@@ -719,7 +738,16 @@ export function Phase4Dialogs() {
             <Button
               label={() => (pushForceWithLease() ? "Force Push (with lease)" : "Push")}
               variant={pushForceWithLease() ? "danger" : "primary"}
-              disabled={() => pushLoading() || !pushPreview()}
+              disabled={() => {
+                const p = pushPreview();
+                if (pushLoading() || !p) return true;
+                const editedRemote = pushRemoteName().trim();
+                const editedBranch = pushRemoteBranch().trim();
+                return (
+                  (editedRemote !== "" && editedRemote !== p.remoteName) ||
+                  (editedBranch !== "" && editedBranch !== p.remoteBranch)
+                );
+              }}
               onPress={async () => {
                 const d = activeDialog();
                 const p = pushPreview();
@@ -729,6 +757,8 @@ export function Phase4Dialogs() {
                     d.repoId,
                     p.remoteName,
                     p.remoteBranch,
+                    p.localOid,
+                    p.expectedRemoteOid,
                     pushForceWithLease(),
                     pushTagsMode(),
                   );
@@ -770,6 +800,14 @@ export function Phase4Dialogs() {
                   onPress={() => void loadPushPreview(d.repoId, pushRemoteName(), pushRemoteBranch())}
                 />
               </View>
+
+              {p &&
+              ((pushRemoteName().trim() !== "" && pushRemoteName().trim() !== p.remoteName) ||
+                (pushRemoteBranch().trim() !== "" && pushRemoteBranch().trim() !== p.remoteBranch)) ? (
+                <Text class={`text-[12px] ${palette().warningText}`}>
+                  Target changed — click Preview to refresh safety lease before pushing.
+                </Text>
+              ) : null}
 
               {pushLoading() ? (
                 <Text class={`text-xs ${palette().textMuted}`}>Loading push preflight...</Text>
@@ -890,14 +928,33 @@ export function Phase4Dialogs() {
                             label="Delete"
                             size="xs"
                             variant="danger"
-                            onPress={async () => {
-                              try {
-                                await GitCrest.deleteRemote(d.repoId, r.name);
-                                pushNotice("success", `Removed remote ${r.name}`);
-                                await loadRemotes(d.repoId);
-                              } catch (err) {
-                                pushNotice("error", "Failed to delete remote", formatCoreError(err));
-                              }
+                            onPress={() => {
+                              const repoId = d.repoId;
+                              const remoteName = r.name;
+                              openDialog({
+                                kind: "confirmAction",
+                                title: uiText(`删除远端 ${remoteName}`, `Delete remote "${remoteName}"`),
+                                subtitle: uiText(
+                                  "仅移除本地 Git 远端配置与跟踪引用，不会删除远端服务器仓库。",
+                                  "Removes the local remote configuration and tracking refs; does not delete the remote server repository.",
+                                ),
+                                detail: r.fetchUrl,
+                                confirmLabel: uiText("确认删除", "Delete Remote"),
+                                danger: true,
+                                onConfirm: async () => {
+                                  try {
+                                    await GitCrest.deleteRemote(repoId, remoteName);
+                                    pushNotice("success", `Removed remote ${remoteName}`);
+                                    await loadRemotes(repoId);
+                                  } catch (err) {
+                                    pushNotice(
+                                      "error",
+                                      "Failed to delete remote",
+                                      formatCoreError(err),
+                                    );
+                                  }
+                                },
+                              });
                             }}
                           />
                         </View>

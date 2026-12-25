@@ -40,7 +40,7 @@ impl RepositoryStore {
         }
         let connection = Connection::open(path).map_err(|error| error.to_string())?;
         connection
-            .busy_timeout(std::time::Duration::from_secs(2))
+            .busy_timeout(std::time::Duration::from_secs(5))
             .map_err(|error| error.to_string())?;
         // Before any pragma: switching to WAL already rewrites the file header, and a newer database must stay as it is.
         migrations::check_supported(&connection)?;

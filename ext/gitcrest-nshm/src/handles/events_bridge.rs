@@ -48,7 +48,7 @@ impl EventBusBridge {
         let seq = self.seq.fetch_add(1, Ordering::Relaxed);
         let repo_id = envelope.repo_id.clone().unwrap_or_default();
         if !repo_id.is_empty() {
-            let mut revisions = self.repo_revisions.write().unwrap();
+            let mut revisions = self.repo_revisions.write().unwrap_or_else(|e| e.into_inner());
             *revisions.entry(repo_id.clone()).or_insert(0) += 1;
         }
         let full_refresh = envelope
@@ -78,7 +78,7 @@ impl EventBusBridge {
     pub fn repo_revision(&self, repo_id: &str) -> u32 {
         self.repo_revisions
             .read()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .get(repo_id)
             .copied()
             .unwrap_or(0)

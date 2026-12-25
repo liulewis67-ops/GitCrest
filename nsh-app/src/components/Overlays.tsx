@@ -122,14 +122,21 @@ export function Popover(props: PopoverProps) {
     <>
       {() =>
         props.open() ? (
-          <View
-            class={(() => {
-              const p = palette();
-              return `absolute top-full ${alignClass} mt-1.5 z-50 ${props.widthClass ?? "w-64"} rounded-[7px] border ${p.borderStrong} ${p.surfaceRaised} shadow-xl p-1 flex-col gap-0.5`;
-            })()}
-          >
-            {props.children}
-          </View>
+          <>
+            <View
+              onPress={props.onClose}
+              onContextMenu={props.onClose}
+              class="fixed inset-0 z-40"
+            />
+            <View
+              class={(() => {
+                const p = palette();
+                return `absolute top-full ${alignClass} mt-1.5 z-50 ${props.widthClass ?? "w-64"} rounded-[7px] border ${p.borderStrong} ${p.surfaceRaised} shadow-xl p-1 flex-col gap-0.5`;
+              })()}
+            >
+              {props.children}
+            </View>
+          </>
         ) : null
       }
     </>

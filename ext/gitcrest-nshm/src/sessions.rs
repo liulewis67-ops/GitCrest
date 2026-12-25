@@ -148,7 +148,6 @@ pub struct LogConsoleData {
     pub revision: u64,
 }
 
-#[derive(Default)]
 pub struct SessionRegistry {
     pub syntax: SyntaxRegistry,
     pub status_files: RwLock<Vec<StatusFile>>,
@@ -158,15 +157,33 @@ pub struct SessionRegistry {
     pub log_consoles: RwLock<HashMap<String, Arc<RwLock<LogConsoleData>>>>,
 }
 
+impl Default for SessionRegistry {
+    fn default() -> Self {
+        let syntax = crate::theme::current_data_dir()
+            .map(|dir| dir.join("language-plugins"))
+            .filter(|dir| dir.is_dir())
+            .map(|dir| SyntaxRegistry::with_plugin_dir(&dir))
+            .unwrap_or_default();
+        Self {
+            syntax,
+            status_files: RwLock::new(Vec::new()),
+            diff_sessions: RwLock::new(HashMap::new()),
+            commit_graphs: RwLock::new(HashMap::new()),
+            conflict_sessions: RwLock::new(HashMap::new()),
+            log_consoles: RwLock::new(HashMap::new()),
+        }
+    }
+}
+
 pub static SESSIONS: LazyLock<SessionRegistry> = LazyLock::new(SessionRegistry::default);
 
 impl SessionRegistry {
     pub fn set_status_files(&self, files: Vec<StatusFile>) {
-        *self.status_files.write().unwrap() = files;
+        *self.status_files.write().unwrap_or_else(|e| e.into_inner()) = files;
     }
 
     pub fn read_status_slice(&self, start: usize, count: usize) -> Vec<StatusFile> {
-        let guard = self.status_files.read().unwrap();
+        let guard = self.status_files.read().unwrap_or_else(|e| e.into_inner());
         if start >= guard.len() {
             return Vec::new();
         }
@@ -175,7 +192,11 @@ impl SessionRegistry {
     }
 
     pub fn get_diff(&self, session_id: &str) -> Option<Arc<RwLock<DiffSessionData>>> {
-        self.diff_sessions.read().unwrap().get(session_id).cloned()
+        self.diff_sessions
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(session_id)
+            .cloned()
     }
 
     pub fn put_diff(&self, session: DiffSessionData) -> Arc<RwLock<DiffSessionData>> {
@@ -189,7 +210,11 @@ impl SessionRegistry {
     }
 
     pub fn get_graph(&self, graph_id: &str) -> Option<Arc<CommitGraphData>> {
-        self.commit_graphs.read().unwrap().get(graph_id).cloned()
+        self.commit_graphs
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(graph_id)
+            .cloned()
     }
 
     pub fn put_graph(&self, graph: CommitGraphData) -> Arc<CommitGraphData> {
@@ -221,7 +246,11 @@ impl SessionRegistry {
     }
 
     pub fn get_log_console(&self, console_id: &str) -> Option<Arc<RwLock<LogConsoleData>>> {
-        self.log_consoles.read().unwrap().get(console_id).cloned()
+        self.log_consoles
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(console_id)
+            .cloned()
     }
 
     pub fn put_log_console(
@@ -230,9 +259,9 @@ impl SessionRegistry {
         title: String,
         lines: Vec<String>,
     ) -> u64 {
-        let mut map = self.log_consoles.write().unwrap();
+        let mut map = self.log_consoles.write().unwrap_or_else(|e| e.into_inner());
         if let Some(existing) = map.get(&console_id) {
-            let mut guard = existing.write().unwrap();
+            let mut guard = existing.write().unwrap_or_else(|e| e.into_inner());
             guard.title = title;
             guard.lines = lines;
             guard.revision = guard.revision.wrapping_add(1).max(1);
@@ -609,7 +638,7 @@ pub fn apply_conflict_action(
     block_index: usize,
 ) -> Option<(usize, bool, bool, bool, String)> {
     let arc = SESSIONS.get_conflict(session_id)?;
-    let mut guard = arc.write().unwrap();
+    let mut guard = arc.write().unwrap_or_else(|e| e.into_inner());
     match action {
         "ours" => {
             guard.buffer.accept_block(block_index, BlockChoice::Ours);

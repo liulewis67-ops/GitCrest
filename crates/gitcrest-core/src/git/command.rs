@@ -356,20 +356,28 @@ impl GitCommandService {
         &self,
         repository_path: &Path,
     ) -> Result<Vec<WorktreeEntry>, TaskFailure> {
-        let output = capture_git_output(
+        let output = match capture_git_output(
             &self.git_program,
             repository_path,
             ["worktree", "list", "--porcelain", "-z"],
             256 * 1024,
         )
-        .await?;
-        let text = std::str::from_utf8(&output).map_err(|_| {
-            TaskFailure::diagnosed(
-                GitFailureCode::PreconditionChanged,
-                "Worktree paths cannot be represented safely",
-            )
-        })?;
-        Ok(parse_worktree_list(text))
+        .await
+        {
+            Ok(bytes) => bytes,
+            // Git < 2.36 does not support `worktree list -z`; fall back to newline-delimited porcelain.
+            Err(_) => {
+                capture_git_output(
+                    &self.git_program,
+                    repository_path,
+                    ["worktree", "list", "--porcelain"],
+                    256 * 1024,
+                )
+                .await?
+            }
+        };
+        let text = String::from_utf8_lossy(&output);
+        Ok(parse_worktree_list(&text))
     }
 
     /// True when the working tree at `path` has tracked changes or untracked files.

@@ -17,7 +17,7 @@ use crate::{
         remote::PushTags,
         request_access::RequestAccess,
         task::{TaskSnapshot, TaskStatus},
-        workflow::{MergeKind, WorkflowAction, WorkflowOperation},
+        workflow::{MergeKind, WorkflowAction, WorkflowHeadIdentity, WorkflowOperation},
     },
     features::{
         identity,
@@ -44,7 +44,8 @@ use crate::{
                 RebaseActionDto, RebaseRequest, RebaseTodoItemDto, WorkflowConflictChooseRequest,
                 WorkflowConflictMutationRequest, WorkflowConflictSaveRequest,
                 WorkflowConflictSideDto, WorkflowConflictSuggestionRequest,
-                WorkflowRecoveryActionDto, WorkflowRecoveryRequest, WorkflowRequest,
+                WorkflowHeadIdentityDto, WorkflowRecoveryActionDto, WorkflowRecoveryRequest,
+                WorkflowRequest,
             },
             rebase, reset as workflow_reset,
         },
@@ -69,6 +70,8 @@ pub struct WorkflowPreflightSummary {
     pub repo_id: String,
     pub action: String,
     pub head_oid: Option<String>,
+    pub head_identity_kind: String,
+    pub head_identity_ref: String,
     pub current_branch: Option<String>,
     pub target_oid: String,
     pub target_subject: String,
@@ -942,10 +945,17 @@ impl ScopedCoreHandle {
             ),
             None => (None, 0),
         };
+        let (head_identity_kind, head_identity_ref) = match preview.head_identity {
+            WorkflowHeadIdentity::Branch { full_ref } => ("branch".to_owned(), full_ref),
+            WorkflowHeadIdentity::Detached => ("detached".to_owned(), String::new()),
+            WorkflowHeadIdentity::Unborn => ("unborn".to_owned(), String::new()),
+        };
         Ok(WorkflowPreflightSummary {
             repo_id: preview.repo_id,
             action: action.to_owned(),
             head_oid: preview.head_oid,
+            head_identity_kind,
+            head_identity_ref,
             current_branch: preview.current_branch,
             target_oid: preview.target_oid,
             target_subject: preview.target_subject,
@@ -977,6 +987,9 @@ impl ScopedCoreHandle {
         repo_id: &str,
         action: &str,
         target_oid: &str,
+        expected_head_oid: &str,
+        expected_head_identity_kind: &str,
+        expected_head_identity_ref: &str,
         no_fast_forward: bool,
         mainline: Option<u32>,
     ) -> Result<TaskSnapshot, EngineError> {
@@ -992,21 +1005,40 @@ impl ScopedCoreHandle {
                 })
             }
         };
-        let repo = self
-            .engine
-            .state
-            .repositories
-            .refresh_metadata(repo_id)
-            .await?;
-        let head_oid = repo.head.ok_or_else(|| EngineError::Api {
-            status: 409,
-            message: "HEAD is unborn; cannot run commit workflow.".to_owned(),
-        })?;
+        if expected_head_oid.trim().is_empty() {
+            return Err(EngineError::Api {
+                status: 409,
+                message: "Reviewed expected_head_oid is required; refresh workflow preflight before starting.".to_owned(),
+            });
+        }
+        let expected_head_identity = match expected_head_identity_kind.trim() {
+            "branch" => {
+                let full_ref = expected_head_identity_ref.trim();
+                if full_ref.is_empty() {
+                    return Err(EngineError::Api {
+                        status: 400,
+                        message: "expected_head_identity_ref is required when head identity is branch.".to_owned(),
+                    });
+                }
+                Some(WorkflowHeadIdentityDto::Branch {
+                    full_ref: full_ref.to_owned(),
+                })
+            }
+            "detached" => Some(WorkflowHeadIdentityDto::Detached),
+            "unborn" => Some(WorkflowHeadIdentityDto::Unborn),
+            "" => None,
+            other => {
+                return Err(EngineError::Api {
+                    status: 400,
+                    message: format!("Unsupported expected_head_identity_kind: {other}"),
+                })
+            }
+        };
         let req = WorkflowRequest {
             action: action_dto,
             target_oid: target_oid.to_owned(),
-            expected_head_oid: head_oid,
-            expected_head_identity: None,
+            expected_head_oid: expected_head_oid.to_owned(),
+            expected_head_identity,
             no_fast_forward: no_fast_forward && action == "merge",
             mainline: if action == "merge" { None } else { mainline },
         };
@@ -1296,20 +1328,26 @@ impl ScopedCoreHandle {
         &self,
         repo_id: &str,
         strategy: &str,
+        expected_local_oid: &str,
+        expected_tracking_oid: &str,
     ) -> Result<TaskSnapshot, EngineError> {
         self.require_main_write()?;
         let strat = match strategy {
             "rebase" => PullStrategy::Rebase,
             _ => PullStrategy::Merge,
         };
-        let preflight =
-            remotes::handlers::read_pull_preview(&self.engine.state, repo_id.to_owned()).await?;
+        if expected_local_oid.trim().is_empty() || expected_tracking_oid.trim().is_empty() {
+            return Err(EngineError::Api {
+                status: 409,
+                message: "Reviewed pull preflight OIDs are required; refresh pull preview before starting.".to_owned(),
+            });
+        }
         let (_, Json(task)) = remotes::handlers::pull_repository(
             State(self.engine.state.clone()),
             Path(repo_id.to_owned()),
             Ok(Json(PullRequest {
-                expected_local_oid: preflight.local_oid,
-                expected_tracking_oid: preflight.tracking_oid,
+                expected_local_oid: expected_local_oid.to_owned(),
+                expected_tracking_oid: expected_tracking_oid.to_owned(),
                 strategy: strat,
             })),
         )
@@ -1380,13 +1418,18 @@ impl ScopedCoreHandle {
         repo_id: &str,
         remote_name: &str,
         remote_branch: &str,
+        expected_local_oid: &str,
+        expected_remote_oid: &str,
         force_with_lease: bool,
         tags_mode: &str,
     ) -> Result<TaskSnapshot, EngineError> {
         self.require_main_write()?;
-        let preflight = self
-            .preflight_push(repo_id, Some(remote_name), Some(remote_branch))
-            .await?;
+        if expected_local_oid.trim().is_empty() {
+            return Err(EngineError::Api {
+                status: 409,
+                message: "Reviewed push preflight expected_local_oid is required; refresh push preview before starting.".to_owned(),
+            });
+        }
         let tags = match tags_mode {
             "follow" | "followTags" => PushTags::FollowTags,
             "all" => PushTags::All,
@@ -1396,11 +1439,11 @@ impl ScopedCoreHandle {
             State(self.engine.state.clone()),
             Path(repo_id.to_owned()),
             Ok(Json(PushRequest {
-                expected_local_oid: preflight.local_oid,
-                expected_remote_oid: preflight.expected_remote_oid,
+                expected_local_oid: expected_local_oid.to_owned(),
+                expected_remote_oid: expected_remote_oid.to_owned(),
                 force_with_lease,
-                remote_name: preflight.remote_name,
-                remote_branch: preflight.remote_branch,
+                remote_name: remote_name.to_owned(),
+                remote_branch: remote_branch.to_owned(),
                 tags,
             })),
         )
@@ -2176,6 +2219,26 @@ impl ScopedCoreHandle {
             })?
             .map_err(ApiError::from_credential_error)?;
         Ok(())
+    }
+
+    pub async fn get_task_retention_days(&self) -> Result<u32, EngineError> {
+        self.require_main_write()?;
+        Ok(self.engine.state.tasks.retention_days() as u32)
+    }
+
+    pub async fn set_task_retention_days(&self, days: u32) -> Result<u32, EngineError> {
+        self.require_main_write()?;
+        let clamped = days.clamp(1, 365);
+        self.engine
+            .state
+            .tasks
+            .set_retention_days(u64::from(clamped))
+            .await
+            .map_err(|message| EngineError::Api {
+                status: 400,
+                message,
+            })?;
+        Ok(self.engine.state.tasks.retention_days() as u32)
     }
 
     pub async fn get_ai_settings(&self) -> Result<AiSettingsSummary, EngineError> {

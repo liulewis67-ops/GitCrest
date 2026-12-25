@@ -362,7 +362,7 @@ impl NativeComponent for NativeCommitGraph {
 
                     for r in &node.refs {
                         let is_head_ref = r.starts_with("HEAD") || (node.is_head && !r.contains('/'));
-                        let is_tag_ref = r.starts_with("tag:") || r.starts_with('v');
+                        let is_tag_ref = r.starts_with("tag:");
                         let is_remote_ref = r.contains('/');
                         let (b_bg, b_border, b_fg) = if is_head_ref {
                             (head_badge_bg, head_badge_border, accent_strong)

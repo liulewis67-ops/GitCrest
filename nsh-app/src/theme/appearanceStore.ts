@@ -28,7 +28,10 @@ export type AppearanceMode = (typeof APPEARANCE_MODES)[number];
 export const MOTION_PREFERENCES = ["system", "reduced", "full"] as const;
 export type MotionPreference = (typeof MOTION_PREFERENCES)[number];
 
+export const APPEARANCE_SCHEMA_VERSION = 1;
+
 export interface AppearancePreferences {
+  schemaVersion: number;
   mode: AppearanceMode;
   lightThemeId: string;
   darkThemeId: string;
@@ -39,7 +42,8 @@ export interface AppearancePreferences {
 }
 
 const DEFAULT_PREFERENCES: AppearancePreferences = {
-  mode: "dark",
+  schemaVersion: APPEARANCE_SCHEMA_VERSION,
+  mode: "system",
   lightThemeId: DEFAULT_THEME_ID.light,
   darkThemeId: DEFAULT_THEME_ID.dark,
   customThemes: [],
@@ -49,10 +53,40 @@ const DEFAULT_PREFERENCES: AppearancePreferences = {
 };
 
 const MAX_CUSTOM_THEMES = 40;
+let preservedAppearanceExtras: Record<string, unknown> = {};
+let appearanceSchemaTooNew = false;
+
+const KNOWN_APPEARANCE_KEYS = new Set([
+  "schemaVersion",
+  "version",
+  "mode",
+  "lightThemeId",
+  "darkThemeId",
+  "customThemes",
+  "typography",
+  "style",
+  "motion",
+]);
 
 function parsePreferences(raw: unknown): AppearancePreferences {
   if (!raw || typeof raw !== "object") return { ...DEFAULT_PREFERENCES };
   const source = raw as Record<string, unknown>;
+  const rawVersion =
+    typeof source.schemaVersion === "number"
+      ? source.schemaVersion
+      : typeof source.version === "number"
+        ? source.version
+        : APPEARANCE_SCHEMA_VERSION;
+  appearanceSchemaTooNew = rawVersion > APPEARANCE_SCHEMA_VERSION;
+
+  const extras: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(source)) {
+    if (!KNOWN_APPEARANCE_KEYS.has(k)) {
+      extras[k] = v;
+    }
+  }
+  preservedAppearanceExtras = extras;
+
   const mode: AppearanceMode =
     source.mode === "system" || source.mode === "light" || source.mode === "dark"
       ? source.mode
@@ -75,6 +109,7 @@ function parsePreferences(raw: unknown): AppearancePreferences {
     return DEFAULT_THEME_ID[base];
   };
   return {
+    schemaVersion: rawVersion,
     mode,
     lightThemeId: findSlot(source.lightThemeId, "light"),
     darkThemeId: findSlot(source.darkThemeId, "dark"),
@@ -141,8 +176,17 @@ export function themeLabel(theme: ThemeDefinition): string {
 
 function persistPreferences(next: AppearancePreferences) {
   appearancePreferences.set(next);
+  if (appearanceSchemaTooNew) {
+    // Forward-compatibility guard: avoid clobbering an appearance.json written by a newer GitCrest version.
+    return;
+  }
   try {
-    GitCrest.writeAppearanceJson(JSON.stringify(next, null, 2));
+    const payload = {
+      ...preservedAppearanceExtras,
+      ...next,
+      schemaVersion: APPEARANCE_SCHEMA_VERSION,
+    };
+    GitCrest.writeAppearanceJson(JSON.stringify(payload, null, 2));
   } catch {
     // Ignore persistence errors before native runtime is initialized
   }

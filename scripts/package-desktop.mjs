@@ -98,6 +98,62 @@ function findMakensis() {
   return undefined;
 }
 
+function findSigntool() {
+  const candidates = [
+    process.env.SIGNTOOL,
+    "signtool",
+    "C:\\Program Files (x86)\\Windows Kits\\10\\bin\\10.0.26100.0\\x64\\signtool.exe",
+    "C:\\Program Files (x86)\\Windows Kits\\10\\bin\\10.0.22621.0\\x64\\signtool.exe",
+    "C:\\Program Files (x86)\\Windows Kits\\10\\App Certification Kit\\signtool.exe",
+  ].filter(Boolean);
+  for (const candidate of candidates) {
+    const probe = spawnSync(candidate, ["sign", "/?"], { stdio: "ignore" });
+    if (!probe.error) return candidate;
+  }
+  return undefined;
+}
+
+async function signWindowsBinaryIfConfigured(filePath) {
+  const cscLink = (process.env.WINDOWS_CSC_LINK || process.env.CSC_LINK || "").trim();
+  if (!cscLink) return false;
+  const signtool = findSigntool();
+  if (!signtool) {
+    throw new Error("WINDOWS_CSC_LINK is configured, but signtool.exe was not found.");
+  }
+  const timestampUrl = process.env.WINDOWS_TIMESTAMP_URL || "http://timestamp.digicert.com";
+  const password = process.env.WINDOWS_CSC_KEY_PASSWORD || process.env.CSC_KEY_PASSWORD || "";
+  let pfxPath = cscLink;
+  let tempPfx = false;
+  if (!existsSync(cscLink)) {
+    pfxPath = join(root, "dist", ".windows-signing-cert.pfx");
+    const raw = cscLink.replace(/^data:[^;]+;base64,/i, "");
+    await writeFile(pfxPath, Buffer.from(raw, "base64"));
+    tempPfx = true;
+  }
+  try {
+    const signArgs = [
+      "sign",
+      "/fd",
+      "SHA256",
+      "/tr",
+      timestampUrl,
+      "/td",
+      "SHA256",
+      "/f",
+      pfxPath,
+      ...(password ? ["/p", password] : []),
+      filePath,
+    ];
+    run(signtool, signArgs);
+    return true;
+  } finally {
+    if (tempPfx && existsSync(pfxPath)) {
+      const { unlink } = await import("node:fs/promises");
+      await unlink(pfxPath).catch(() => {});
+    }
+  }
+}
+
 async function emitWindowsManifest(distDir, version, installerPath) {
   const sha512 = createHash("sha512").update(await readFile(installerPath)).digest("base64");
   const size = (await stat(installerPath)).size;
@@ -122,6 +178,7 @@ async function packageWindows(version) {
   await mkdir(unpackedDir, { recursive: true });
   const targetExe = join(unpackedDir, "GitCrest.exe");
   await copyFile(releaseExe, targetExe);
+  await signWindowsBinaryIfConfigured(targetExe);
   const exeBytes = (await stat(targetExe)).size;
   console.log(`Staged ${targetExe} (${(exeBytes / (1024 * 1024)).toFixed(2)} MiB)`);
 
@@ -144,6 +201,7 @@ async function packageWindows(version) {
     resolve(root, "packaging", "windows", "gitcrest.nsi"),
   ];
   run(makensis, nsisArgs);
+  await signWindowsBinaryIfConfigured(outInstaller);
   await emitWindowsManifest(distDir, version, outInstaller);
   const installerBytes = (await stat(outInstaller)).size;
   console.log(`Built NSIS installer: ${outInstaller} (${(installerBytes / (1024 * 1024)).toFixed(2)} MiB)`);

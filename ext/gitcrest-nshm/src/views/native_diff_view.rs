@@ -16,6 +16,21 @@ use crate::{
 
 pub const NAME: &str = "gitcrest.diffView";
 
+fn diff_monospace_family() -> &'static str {
+    #[cfg(target_os = "macos")]
+    {
+        "SF Mono"
+    }
+    #[cfg(target_os = "windows")]
+    {
+        "Consolas"
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        "monospace"
+    }
+}
+
 pub struct NativeDiffView {
     context: ComponentContext,
     session_id: String,
@@ -25,6 +40,7 @@ pub struct NativeDiffView {
     scroll_handle: UniformListScrollHandle,
     focus: Option<FocusHandle>,
     state_entity: Option<Entity<u64>>,
+    window_role: String,
 }
 
 impl NativeDiffView {
@@ -38,6 +54,7 @@ impl NativeDiffView {
             scroll_handle: UniformListScrollHandle::new(),
             focus: None,
             state_entity: None,
+            window_role: "main".to_owned(),
         })
     }
 
@@ -54,7 +71,7 @@ impl NativeDiffView {
 
 impl NativeComponent for NativeDiffView {
     fn takes_pointer(&self) -> bool {
-        !crate::is_overlay_active()
+        !crate::is_overlay_active_for(&self.window_role)
     }
 
     fn focus_handle(&self) -> Option<FocusHandle> {
@@ -63,6 +80,9 @@ impl NativeComponent for NativeDiffView {
 
     fn set_prop(&mut self, name: &str, value: Option<&Value>, _: &mut Window, cx: &mut App) {
         match name {
+            "windowRole" => {
+                self.window_role = value.and_then(Value::as_str).unwrap_or("main").to_owned();
+            }
             "sessionId" => {
                 self.session_id = value.and_then(Value::as_str).unwrap_or("").to_owned();
                 self.bump_state(cx);
@@ -160,6 +180,7 @@ impl NativeComponent for NativeDiffView {
         let interactive = self.interactive_staging;
         let context = self.context.clone();
         let session_for_list = Arc::clone(&session_arc);
+        let role_for_list = self.window_role.clone();
 
         let mut list = uniform_list("gitcrest-native-diff-list", row_count, move |range, _, cx| {
             let _rev = *state_entity.read(cx);
@@ -227,10 +248,11 @@ impl NativeComponent for NativeDiffView {
 
                     if interactive && row.is_change {
                         let entity_click = state_for_click.clone();
+                        let role_click = role_for_list.clone();
                         row_el
                             .cursor_pointer()
                             .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                                if crate::is_overlay_active() {
+                                if crate::is_overlay_active_for(&role_click) {
                                     return;
                                 }
                                 cx.stop_propagation();
@@ -266,7 +288,7 @@ impl NativeComponent for NativeDiffView {
         })
         .size_full()
         .track_scroll(&self.scroll_handle);
-        if crate::is_overlay_active() {
+        if crate::is_overlay_active_for(&self.window_role) {
             list = list.overflow_y_hidden();
         }
 
@@ -276,7 +298,7 @@ impl NativeComponent for NativeDiffView {
                 .track_focus(&focus)
                 .size_full()
                 .bg(bg)
-                .font_family("Consolas")
+                .font_family(diff_monospace_family())
                 .text_size(px(code_size))
                 .child(list)
                 .into_any_element(),

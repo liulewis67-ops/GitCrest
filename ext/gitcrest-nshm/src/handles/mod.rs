@@ -170,11 +170,32 @@ mod tests {
             }],
         };
 
-        let meta = load_real_history_page("repo-hist", &page, Some(&refs));
+        let meta = load_real_history_page("repo-hist", &page, Some(&refs), false);
         assert_eq!(meta.total_loaded, 2);
         let rows = read_commit_slice(&meta.graph_id, 0, 10);
         assert_eq!(rows.len(), 2);
         assert!(rows[0].is_head);
         assert_eq!(rows[0].refs_label, "nsh");
+
+        let page2 = CommitPage {
+            repo_id: "repo-hist".to_owned(),
+            offset: 2,
+            limit: 100,
+            commits: vec![gitcrest_core::CommitSummary {
+                oid: "3333333333333333333333333333333333333333".to_owned(),
+                parents: vec![],
+                author_name: "Alice".to_owned(),
+                author_email: "alice@example.com".to_owned(),
+                committed_at_ms: 1_700_000_000_000,
+                subject: "root".to_owned(),
+            }],
+            next_offset: None,
+            search_pending: false,
+        };
+        let meta2 = load_real_history_page("repo-hist", &page2, Some(&refs), true);
+        assert_eq!(meta2.total_loaded, 3);
+        let all_rows = read_commit_slice(&meta2.graph_id, 0, 10);
+        assert_eq!(all_rows.len(), 3);
+        assert_eq!(all_rows[2].oid, "3333333333333333333333333333333333333333");
     }
 }

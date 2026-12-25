@@ -27,14 +27,32 @@ export type ActiveDialog =
   | { kind: "compare"; repoId: string; base?: string; head?: string }
   | { kind: "submodules"; repoId: string }
   | { kind: "workflow"; repoId: string; action: "merge" | "cherryPick" | "revert"; targetOid: string }
-  | { kind: "interactiveRebase"; repoId: string; ontoOid: string }
+  | {
+      kind: "interactiveRebase";
+      repoId: string;
+      ontoOid: string;
+      initialAction?: {
+        targetOid: string;
+        action: "pick" | "reword" | "edit" | "squash" | "fixup" | "drop";
+      };
+    }
   | { kind: "reset"; repoId: string; targetOid: string; initialMode?: "soft" | "mixed" | "hard" }
   | { kind: "pull"; repoId: string }
-  | { kind: "push"; repoId: string }
+  | { kind: "push"; repoId: string; initialForceWithLease?: boolean }
   | { kind: "remotes"; repoId: string }
   | { kind: "clone"; initialUrl?: string; targetPath?: string }
   | { kind: "createStash"; repoId: string; paths?: string[] }
   | { kind: "branchSwitcher"; repoId: string }
+  | {
+      kind: "confirmAction";
+      title: string;
+      subtitle?: string;
+      detail?: string;
+      targets?: string[];
+      confirmLabel: string;
+      danger?: boolean;
+      onConfirm: () => Promise<void> | void;
+    }
   | { kind: "quickGuide" }
   | { kind: "shortcuts" }
   | null;

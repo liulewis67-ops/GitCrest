@@ -13,10 +13,14 @@ const PREFLIGHT_DEADLINE: Duration = Duration::from_secs(20);
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-/// Apply standard background Git subprocess defaults: suppress optional index locks
-/// and prevent console window flashes on Windows GUI builds.
+/// Apply standard background Git subprocess defaults: deterministic C locale,
+/// suppress optional index locks, and prevent console window flashes on Windows GUI builds.
 pub(crate) fn apply_git_process_defaults(command: &mut Command) {
-    command.env("GIT_OPTIONAL_LOCKS", "0");
+    command
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("LC_ALL", "C")
+        .env("LANG", "C")
+        .env("LANGUAGE", "C");
     #[cfg(windows)]
     command.creation_flags(CREATE_NO_WINDOW);
 }
@@ -24,7 +28,11 @@ pub(crate) fn apply_git_process_defaults(command: &mut Command) {
 /// Apply standard background Git subprocess defaults to a synchronous `std::process::Command`.
 #[allow(dead_code)]
 pub(crate) fn apply_std_git_process_defaults(command: &mut std::process::Command) {
-    command.env("GIT_OPTIONAL_LOCKS", "0");
+    command
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("LC_ALL", "C")
+        .env("LANG", "C")
+        .env("LANGUAGE", "C");
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

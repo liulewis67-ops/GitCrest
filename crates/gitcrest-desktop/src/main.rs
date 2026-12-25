@@ -151,6 +151,60 @@ fn run_headless_smoke(started_at: Instant) -> i32 {
     }
 }
 
+fn show_fatal_startup_dialog(title: &str, message: &str) {
+    eprintln!("{title}\n\n{message}");
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn MessageBoxW(
+                hwnd: isize,
+                text: *const u16,
+                caption: *const u16,
+                utype: u32,
+            ) -> i32;
+        }
+        const MB_OK: u32 = 0x0000_0000;
+        const MB_ICONERROR: u32 = 0x0000_0010;
+        let to_wide = |s: &str| -> Vec<u16> {
+            std::ffi::OsStr::new(s)
+                .encode_wide()
+                .chain(std::iter::once(0))
+                .collect()
+        };
+        let wide_msg = to_wide(message);
+        let wide_title = to_wide(title);
+        unsafe {
+            MessageBoxW(0, wide_msg.as_ptr(), wide_title.as_ptr(), MB_OK | MB_ICONERROR);
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
+        let script = format!(
+            "display alert \"{}\" message \"{}\" as critical",
+            esc(title),
+            esc(message)
+        );
+        let _ = std::process::Command::new("osascript")
+            .args(["-e", &script])
+            .status();
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let shown = std::process::Command::new("zenity")
+            .args(["--error", "--title", title, "--text", message])
+            .status()
+            .is_ok();
+        if !shown {
+            let _ = std::process::Command::new("kdialog")
+                .args(["--error", message, "--title", title])
+                .status();
+        }
+    }
+}
+
 fn main() {
     // [Guard 1] Immediate GIT_ASKPASS self-execution intercept before spawning any thread,
     // Tokio runtime, GPUI window, or QuickJS VM (never call AttachConsole on Windows!).
@@ -195,9 +249,23 @@ fn main() {
     {
         gitcrest_nshm::theme::set_data_dir(parent.to_path_buf());
     }
-    let engine = tokio_rt
-        .block_on(CoreEngine::start(CoreEngineConfig::new(db_path)))
-        .expect("failed to start in-process CoreEngine");
+    let engine = match tokio_rt.block_on(CoreEngine::start(CoreEngineConfig::new(db_path.clone())))
+    {
+        Ok(engine) => engine,
+        Err(err) => {
+            let msg = format!(
+                "GitCrest could not open its local database and exited without modifying it.\n\n\
+                 Database path:\n{}\n\n\
+                 Details:\n{}\n\n\
+                 If you recently downgraded from a newer GitCrest version, upgrade back to the newer version \
+                 or restore the pre-upgrade backup file beside the database.",
+                db_path.display(),
+                err
+            );
+            show_fatal_startup_dialog("GitCrest — Database Startup Error", &msg);
+            std::process::exit(1);
+        }
+    };
 
     let mut host_rx = gitcrest_nshm::init_host_commands();
     gitcrest_nshm::init_host_runtime(engine.clone(), tokio_rt.handle().clone(), started_at);

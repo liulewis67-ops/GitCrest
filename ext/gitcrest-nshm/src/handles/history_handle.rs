@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 use gitcrest_core::{
@@ -31,29 +31,45 @@ pub struct CommitRowDto {
     pub refs_label: String,
 }
 
-/// Build or replace a real repository's `CommitGraphData` from an in-process `CommitPage` + `RefSnapshot`.
+/// Build, replace, or append a real repository's `CommitGraphData` from an in-process `CommitPage` + `RefSnapshot`.
 pub fn load_real_history_page(
     repo_id: &str,
     page: &CommitPage,
     refs: Option<&RefSnapshot>,
+    append: bool,
 ) -> HistoryPageMetaDto {
     let started = Instant::now();
     let head_oid = refs.and_then(|r| r.head.as_deref());
     let mut ref_names_by_oid: HashMap<&str, Vec<String>> = HashMap::new();
     if let Some(snapshot) = refs {
         for r in &snapshot.refs {
+            let label = if r.kind == "tag" && !r.name.starts_with("tag:") {
+                format!("tag:{}", r.name)
+            } else {
+                r.name.clone()
+            };
             ref_names_by_oid
                 .entry(r.oid.as_str())
                 .or_default()
-                .push(r.name.clone());
+                .push(label);
         }
     }
 
-    let mut layout = IncrementalCommitGraphLayout::new();
-    let mut nodes = Vec::with_capacity(page.commits.len());
-    let mut inputs = Vec::with_capacity(page.commits.len());
+    let graph_id = format!("history:{repo_id}");
+    let mut nodes: Vec<CommitRenderNode> = if append {
+        SESSIONS
+            .get_graph(&graph_id)
+            .map(|existing| existing.nodes.clone())
+            .unwrap_or_default()
+    } else {
+        Vec::with_capacity(page.commits.len())
+    };
+    let mut seen_oids: HashSet<String> = nodes.iter().map(|n| n.oid.clone()).collect();
 
     for commit in &page.commits {
+        if !seen_oids.insert(commit.oid.clone()) {
+            continue;
+        }
         let short_oid = commit.oid.chars().take(7).collect::<String>();
         let is_head = head_oid.is_some_and(|h| h == commit.oid);
         let is_merge = commit.parents.len() > 1;
@@ -62,10 +78,6 @@ pub fn load_real_history_page(
             .cloned()
             .unwrap_or_default();
 
-        inputs.push(CommitGraphNodeInput {
-            oid: commit.oid.clone(),
-            parents: commit.parents.clone(),
-        });
         nodes.push(CommitRenderNode {
             oid: commit.oid.clone(),
             short_oid,
@@ -79,10 +91,18 @@ pub fn load_real_history_page(
         });
     }
 
+    let mut layout = IncrementalCommitGraphLayout::new();
+    let inputs: Vec<CommitGraphNodeInput> = nodes
+        .iter()
+        .map(|node| CommitGraphNodeInput {
+            oid: node.oid.clone(),
+            parents: node.parents.clone(),
+        })
+        .collect();
+
     layout.update(&inputs);
     let layout_ms = started.elapsed().as_secs_f64() * 1000.0;
     let total_loaded = nodes.len() as u32;
-    let graph_id = format!("history:{repo_id}");
     SESSIONS.put_graph(CommitGraphData {
         graph_id: graph_id.clone(),
         nodes,

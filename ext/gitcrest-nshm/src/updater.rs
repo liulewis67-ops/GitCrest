@@ -186,27 +186,182 @@ pub fn verify_linux_update_manifest_signature(manifest: &Value, public_key_spki_
         .is_ok()
 }
 
-/// Locate the packaged Linux Ed25519 public key beside the current executable, if bundled.
-pub fn read_embedded_linux_public_key() -> Option<String> {
-    let exe = std::env::current_exe().ok()?;
-    let dir = exe.parent()?;
-    read_embedded_linux_public_key_from_dir(dir)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LinuxManifestVerifyOutcome {
+    Verified,
+    UnsupportedVersion(u64),
+    Invalid,
 }
 
-pub fn read_embedded_linux_public_key_from_dir(dir: &Path) -> Option<String> {
+/// Verify an Ed25519 signature over a canonical Linux update manifest JSON/YAML object
+/// against one or more trusted SPKI base64 public keys (supporting key rotation).
+pub fn verify_linux_update_manifest_with_keys(
+    manifest: &Value,
+    public_keys: &[String],
+) -> LinuxManifestVerifyOutcome {
+    let Some(obj) = manifest.as_object() else {
+        return LinuxManifestVerifyOutcome::Invalid;
+    };
+    let Some(version) = obj.get("gitcrestSignatureVersion").and_then(Value::as_u64) else {
+        return LinuxManifestVerifyOutcome::Invalid;
+    };
+    if version != LINUX_SIGNATURE_VERSION {
+        return LinuxManifestVerifyOutcome::UnsupportedVersion(version);
+    }
+    for raw_entry in public_keys {
+        let key_b64 = raw_entry
+            .split_once(':')
+            .map(|(_, k)| k.trim())
+            .unwrap_or_else(|| raw_entry.trim());
+        if verify_linux_update_manifest_signature(manifest, key_b64) {
+            return LinuxManifestVerifyOutcome::Verified;
+        }
+    }
+    LinuxManifestVerifyOutcome::Invalid
+}
+
+/// Parse a flat/nested YAML release manifest (e.g. `latest-linux.yml`) or JSON into `serde_json::Value`.
+pub fn parse_linux_update_manifest(raw: &str) -> Option<Value> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if trimmed.starts_with('{') {
+        return serde_json::from_str(trimmed).ok();
+    }
+
+    fn parse_scalar(raw_val: &str) -> Value {
+        let s = raw_val.trim();
+        if s.is_empty() || s == "null" || s == "~" {
+            return Value::Null;
+        }
+        if s == "true" {
+            return Value::Bool(true);
+        }
+        if s == "false" {
+            return Value::Bool(false);
+        }
+        if s.starts_with('\'') && s.ends_with('\'') && s.len() >= 2 {
+            return Value::String(s[1..s.len() - 1].replace("''", "'"));
+        }
+        if s.starts_with('"') && s.ends_with('"') && s.len() >= 2 {
+            if let Ok(unquoted) = serde_json::from_str::<String>(s) {
+                return Value::String(unquoted);
+            }
+            return Value::String(s[1..s.len() - 1].to_owned());
+        }
+        if let Ok(i) = s.parse::<i64>() {
+            return Value::Number(i.into());
+        }
+        if let Ok(u) = s.parse::<u64>() {
+            return Value::Number(u.into());
+        }
+        Value::String(s.to_owned())
+    }
+
+    let mut root = serde_json::Map::new();
+    let mut current_list_key: Option<String> = None;
+    let mut current_list: Vec<Value> = Vec::new();
+    let mut current_item: Option<serde_json::Map<String, Value>> = None;
+
+    let flush_list = |root: &mut serde_json::Map<String, Value>,
+                      list_key: &mut Option<String>,
+                      list: &mut Vec<Value>,
+                      item: &mut Option<serde_json::Map<String, Value>>| {
+        if let Some(map) = item.take() {
+            list.push(Value::Object(map));
+        }
+        if let Some(key) = list_key.take() {
+            root.insert(key, Value::Array(std::mem::take(list)));
+        }
+    };
+
+    for raw_line in raw.lines() {
+        let trimmed_line = raw_line.trim();
+        if trimmed_line.is_empty() || trimmed_line.starts_with('#') {
+            continue;
+        }
+        let indent = raw_line.bytes().take_while(|b| *b == b' ').count();
+        if indent == 0 {
+            flush_list(&mut root, &mut current_list_key, &mut current_list, &mut current_item);
+            let (key, val) = trimmed_line.split_once(':')?;
+            let key = key.trim().to_owned();
+            let val_trimmed = val.trim();
+            if val_trimmed.is_empty() {
+                current_list_key = Some(key);
+            } else {
+                root.insert(key, parse_scalar(val_trimmed));
+            }
+        } else if current_list_key.is_some() {
+            if let Some(rest) = trimmed_line.strip_prefix("- ") {
+                if let Some(map) = current_item.take() {
+                    current_list.push(Value::Object(map));
+                }
+                if let Some((k, v)) = rest.split_once(':') {
+                    let mut map = serde_json::Map::new();
+                    map.insert(k.trim().to_owned(), parse_scalar(v));
+                    current_item = Some(map);
+                } else {
+                    current_list.push(parse_scalar(rest));
+                }
+            } else if let Some((k, v)) = trimmed_line.split_once(':') {
+                let map = current_item.get_or_insert_with(serde_json::Map::new);
+                map.insert(k.trim().to_owned(), parse_scalar(v));
+            }
+        }
+    }
+    flush_list(&mut root, &mut current_list_key, &mut current_list, &mut current_item);
+    Some(Value::Object(root))
+}
+
+/// Locate packaged Linux Ed25519 public key(s), checking `GITCREST_RESOURCES_DIR` first.
+pub fn read_embedded_linux_public_keys() -> Vec<String> {
+    if let Ok(res_dir) = std::env::var("GITCREST_RESOURCES_DIR")
+        && !res_dir.trim().is_empty()
+    {
+        let keys = read_embedded_linux_public_keys_from_dir(Path::new(res_dir.trim()));
+        if !keys.is_empty() {
+            return keys;
+        }
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        return read_embedded_linux_public_keys_from_dir(dir);
+    }
+    Vec::new()
+}
+
+pub fn read_embedded_linux_public_keys_from_dir(dir: &Path) -> Vec<String> {
     let candidates: [PathBuf; 2] = [
         dir.join("resources").join("gitcrest-update-public-key"),
         dir.join("gitcrest-update-public-key"),
     ];
     for candidate in candidates {
         if let Ok(content) = std::fs::read_to_string(&candidate) {
-            let trimmed = content.trim().to_owned();
-            if !trimmed.is_empty() {
-                return Some(trimmed);
+            let keys: Vec<String> = content
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty() && !line.starts_with('#'))
+                .map(str::to_owned)
+                .collect();
+            if !keys.is_empty() {
+                return keys;
             }
         }
     }
-    None
+    Vec::new()
+}
+
+/// Locate the primary packaged Linux Ed25519 public key, if bundled.
+pub fn read_embedded_linux_public_key() -> Option<String> {
+    read_embedded_linux_public_keys().into_iter().next()
+}
+
+pub fn read_embedded_linux_public_key_from_dir(dir: &Path) -> Option<String> {
+    read_embedded_linux_public_keys_from_dir(dir)
+        .into_iter()
+        .next()
 }
 
 /// Query GitHub Releases for a newer GitCrest release.
@@ -303,23 +458,117 @@ pub async fn check_for_updates(repository_override: Option<&str>) -> UpdateStatu
         .to_owned();
 
     let available = is_newer_version(CURRENT_VERSION, &tag);
-    let linux_key = read_embedded_linux_public_key();
+    let mut signature_verified = false;
+    let mut state = if available {
+        "available".to_owned()
+    } else {
+        "upToDate".to_owned()
+    };
+    let mut message = if available {
+        format!("GitCrest v{tag} is available for download.")
+    } else {
+        format!("GitCrest v{CURRENT_VERSION} is up to date.")
+    };
+
+    // On Linux, download and cryptographically verify `latest-linux.yml` before reporting
+    // `signature_verified = true` (never trust merely because a local public key file exists).
+    if cfg!(target_os = "linux") {
+        let linux_keys = read_embedded_linux_public_keys();
+        let manifest_url = payload
+            .get("assets")
+            .and_then(Value::as_array)
+            .and_then(|assets| {
+                assets.iter().find_map(|asset| {
+                    let name = asset.get("name").and_then(Value::as_str)?;
+                    if name == "latest-linux.yml" || name == "latest-linux.json" {
+                        asset
+                            .get("browser_download_url")
+                            .and_then(Value::as_str)
+                            .map(str::to_owned)
+                    } else {
+                        None
+                    }
+                })
+            });
+
+        if !linux_keys.is_empty() {
+            match manifest_url {
+                Some(url) => match client.get(&url).send().await {
+                    Ok(resp) if resp.status().is_success() => match resp.text().await {
+                        Ok(raw) => match parse_linux_update_manifest(&raw) {
+                            Some(manifest_val) => {
+                                match verify_linux_update_manifest_with_keys(
+                                    &manifest_val,
+                                    &linux_keys,
+                                ) {
+                                    LinuxManifestVerifyOutcome::Verified => {
+                                        signature_verified = true;
+                                    }
+                                    LinuxManifestVerifyOutcome::UnsupportedVersion(v) => {
+                                        signature_verified = false;
+                                        if available {
+                                            message = format!(
+                                                "GitCrest v{tag} uses newer signature format v{v}; please download it manually from GitHub Releases."
+                                            );
+                                        }
+                                    }
+                                    LinuxManifestVerifyOutcome::Invalid => {
+                                        signature_verified = false;
+                                        if available {
+                                            state = "error".to_owned();
+                                            message = format!(
+                                                "Rejected GitCrest v{tag}: Linux update manifest Ed25519 signature verification failed."
+                                            );
+                                        }
+                                    }
+                                }
+                            }
+                            None if available => {
+                                state = "error".to_owned();
+                                message = format!(
+                                    "Rejected GitCrest v{tag}: could not parse latest-linux.yml manifest."
+                                );
+                            }
+                            None => {}
+                        },
+                        Err(err) if available => {
+                            state = "error".to_owned();
+                            message = format!("Failed to read Linux update manifest: {err}");
+                        }
+                        Err(_) => {}
+                    },
+                    Ok(resp) if available => {
+                        state = "error".to_owned();
+                        message = format!(
+                            "Failed to download Linux update manifest (HTTP {}).",
+                            resp.status()
+                        );
+                    }
+                    Err(err) if available => {
+                        state = "error".to_owned();
+                        message = format!("Failed to fetch Linux update manifest: {err}");
+                    }
+                    _ => {}
+                },
+                None if available => {
+                    state = "error".to_owned();
+                    message = format!(
+                        "Rejected GitCrest v{tag}: release is missing signed latest-linux.yml manifest."
+                    );
+                }
+                None => {}
+            }
+        }
+    }
+
     let status = UpdateStatusDto {
-        state: if available {
-            "available".to_owned()
-        } else {
-            "upToDate".to_owned()
-        },
+        state,
         current_version: CURRENT_VERSION.to_owned(),
         latest_version: tag.clone(),
         release_url: html_url,
         platform: current_platform_name().to_owned(),
-        signature_verified: cfg!(target_os = "linux") && linux_key.is_some(),
-        message: if available {
-            format!("GitCrest v{tag} is available for download.")
-        } else {
-            format!("GitCrest v{CURRENT_VERSION} is up to date.")
-        },
+        signature_verified,
+        message,
     };
     store_status(&status);
     status
@@ -384,5 +633,26 @@ mod tests {
         tampered["version"] = Value::String("0.2.1".to_owned());
         assert!(!verify_linux_update_manifest_signature(&tampered, &pub_b64));
         assert!(!verify_linux_update_manifest_signature(&signed, "not-valid-b64"));
+
+        // YAML parsing + multi-key rotation + forward version handling
+        let yaml_manifest = format!(
+            "version: 0.2.0\nfiles:\n  - url: GitCrest-0.2.0.AppImage\n    sha512: {}\n    size: 1234\nreleaseDate: '2026-12-21T00:00:00.000Z'\ngitcrestSignatureVersion: 1\ngitcrestSignature: {sig_b64}\n",
+            "a".repeat(128)
+        );
+        let parsed_yaml = parse_linux_update_manifest(&yaml_manifest).expect("parse yaml");
+        assert_eq!(
+            verify_linux_update_manifest_with_keys(
+                &parsed_yaml,
+                &["legacy-key:invalid".to_owned(), format!("k1:{pub_b64}")]
+            ),
+            LinuxManifestVerifyOutcome::Verified
+        );
+
+        let mut future_manifest = signed.clone();
+        future_manifest["gitcrestSignatureVersion"] = json!(2);
+        assert_eq!(
+            verify_linux_update_manifest_with_keys(&future_manifest, &[pub_b64]),
+            LinuxManifestVerifyOutcome::UnsupportedVersion(2)
+        );
     }
 }

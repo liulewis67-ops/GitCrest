@@ -1,6 +1,7 @@
 pub mod bridge;
 pub mod handles;
 pub mod host_commands;
+pub mod preferences;
 pub mod sessions;
 pub mod theme;
 pub mod updater;
@@ -13,17 +14,38 @@ use std::{
 
 use nsh_platform_gpui::AppView;
 
-static OVERLAY_ACTIVE: AtomicBool = AtomicBool::new(false);
+static MAIN_OVERLAY_ACTIVE: AtomicBool = AtomicBool::new(false);
+static DIFF_OVERLAY_ACTIVE: AtomicBool = AtomicBool::new(false);
+static CONFLICT_OVERLAY_ACTIVE: AtomicBool = AtomicBool::new(false);
 
-/// Whether an NSH overlay (popover, context menu, command palette, modal dialog) is open above
-/// hosted GPUI native components.
-pub fn is_overlay_active() -> bool {
-    OVERLAY_ACTIVE.load(Ordering::Acquire)
+fn overlay_slot(role: &str) -> &'static AtomicBool {
+    match role {
+        "diff" => &DIFF_OVERLAY_ACTIVE,
+        "conflict" => &CONFLICT_OVERLAY_ACTIVE,
+        _ => &MAIN_OVERLAY_ACTIVE,
+    }
 }
 
-/// Update global overlay-active state from JS so native components yield pointer events cleanly.
+/// Whether an NSH overlay (popover, context menu, command palette, modal dialog) is open above
+/// hosted GPUI native components in the given window role (`"main"` | `"diff"` | `"conflict"`).
+pub fn is_overlay_active_for(role: &str) -> bool {
+    overlay_slot(role).load(Ordering::Acquire)
+}
+
+/// Update window-scoped overlay-active state from JS so overlays in one OS window never block
+/// pointer/scroll events in another open OS window.
+pub fn set_overlay_active_for(role: &str, active: bool) {
+    overlay_slot(role).store(active, Ordering::Release);
+}
+
+/// Backward-compatible accessor for the main window overlay state.
+pub fn is_overlay_active() -> bool {
+    is_overlay_active_for("main")
+}
+
+/// Backward-compatible setter for the main window overlay state.
 pub fn set_overlay_active(active: bool) {
-    OVERLAY_ACTIVE.store(active, Ordering::Release);
+    set_overlay_active_for("main", active);
 }
 
 pub use bridge::{init_host_runtime, record_first_frame_ms, registry, scoped_core_handle};

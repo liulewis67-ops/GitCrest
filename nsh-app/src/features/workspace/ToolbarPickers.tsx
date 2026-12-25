@@ -127,7 +127,7 @@ function BranchPickerPanel(props: { repoId: string }) {
     }
   }
 
-  async function batchDeleteSelected() {
+  function batchDeleteSelected() {
     const deletable = selectedList().filter(
       (b: BranchDto) => b.kind === "local" && !b.isCurrent && !b.worktreePath,
     );
@@ -138,19 +138,35 @@ function BranchPickerPanel(props: { repoId: string }) {
       );
       return;
     }
-    busy.set(true);
-    try {
-      for (const b of deletable) {
-        await scope.deleteBranch(b.name, false);
-      }
-      selected.set({});
-      pushNotice(
-        "success",
-        uiText(`已删除 ${deletable.length} 个本地分支`, `Deleted ${deletable.length} local branch(es)`),
-      );
-    } finally {
-      busy.set(false);
-    }
+    openDialog({
+      kind: "confirmAction",
+      title: uiText(`删除 ${deletable.length} 个本地分支`, `Delete ${deletable.length} local branch(es)`),
+      subtitle: uiText(
+        "请确认要删除的本地分支列表（受保护、当前或已被工作树占用的分支已自动排除）。",
+        "Review the exact local branches to delete (current or occupied branches are excluded).",
+      ),
+      targets: deletable.map((b: BranchDto) => b.name),
+      confirmLabel: uiText("确认删除", "Delete Branches"),
+      danger: true,
+      onConfirm: async () => {
+        busy.set(true);
+        try {
+          for (const b of deletable) {
+            await scope.deleteBranch(b.name, false);
+          }
+          selected.set({});
+          pushNotice(
+            "success",
+            uiText(
+              `已删除 ${deletable.length} 个本地分支`,
+              `Deleted ${deletable.length} local branch(es)`,
+            ),
+          );
+        } finally {
+          busy.set(false);
+        }
+      },
+    });
   }
 
   async function batchToggleFavorite(targets: readonly BranchDto[], favorite: boolean) {
@@ -281,7 +297,12 @@ function BranchPickerPanel(props: { repoId: string }) {
         disabled: branch.isCurrent || !branch.oid,
         onSelect: () => {
           closeToolbarPicker();
-          void scope.runCommitWorkflow("merge", branch.oid);
+          openDialog({
+            kind: "workflow",
+            repoId: props.repoId,
+            action: "merge",
+            targetOid: branch.oid,
+          });
         },
       },
       {
@@ -340,7 +361,17 @@ function BranchPickerPanel(props: { repoId: string }) {
         hint: branch.worktreePath ? t("br.removeWorktreeFirst") : undefined,
         onSelect: () => {
           closeToolbarPicker();
-          void scope.deleteBranch(branch.name, false);
+          openDialog({
+            kind: "confirmAction",
+            title: uiText(`删除本地分支 ${branch.name}`, `Delete local branch ${branch.name}`),
+            subtitle: uiText(
+              "仅安全删除已合并的本地分支，不会影响远端分支。",
+              "Deletes the local branch safely without affecting remote tracking branches.",
+            ),
+            confirmLabel: uiText("确认删除", "Delete Branch"),
+            danger: true,
+            onConfirm: () => scope.deleteBranch(branch.name, false),
+          });
         },
       });
     }
@@ -357,7 +388,7 @@ function BranchPickerPanel(props: { repoId: string }) {
     const openMenuAt = (event?: PointerPositionEvent) => {
       const pt = eventMenuPoint(event, 380, 220);
       const sel = selectedList();
-      const items = sel.length > 0 ? batchBranchMenuItems(sel) : branchMenuItems(branch);
+      const items = checked && sel.length > 0 ? batchBranchMenuItems(sel) : branchMenuItems(branch);
       openFloatingContextMenu({
         x: pt.x,
         y: pt.y,
@@ -747,7 +778,7 @@ function WorktreePickerPanel(props: { repoId: string }) {
     selected.set(next);
   };
 
-  async function batchRemoveWorktrees() {
+  function batchRemoveWorktrees() {
     const removable = selectedList().filter(
       (w: WorktreeDto) => !worktreeRemoveReason(w) && !w.isDirty,
     );
@@ -761,20 +792,36 @@ function WorktreePickerPanel(props: { repoId: string }) {
       );
       return;
     }
-    for (const w of removable) {
-      try {
-        const task = await GitCrest.removeWorktree(props.repoId, w.path, false);
-        upsertTask(task);
-      } catch (err) {
-        pushNotice("error", formatCoreError(err));
-      }
-    }
-    selected.set({});
-    void scope.refreshWorktrees();
-    pushNotice(
-      "success",
-      uiText(`已提交移除 ${removable.length} 个工作树`, `Removing ${removable.length} worktree(s)`),
-    );
+    openDialog({
+      kind: "confirmAction",
+      title: uiText(`移除 ${removable.length} 个工作树`, `Remove ${removable.length} worktree(s)`),
+      subtitle: uiText(
+        "将移除下列干净的关联工作树目录（主工作树、当前、锁定或含未提交改动的工作树已自动保护）。",
+        "The following clean linked worktrees will be removed (main, current, locked, or dirty worktrees remain protected).",
+      ),
+      targets: removable.map((w: WorktreeDto) => w.path),
+      confirmLabel: uiText("确认移除", "Remove Worktrees"),
+      danger: true,
+      onConfirm: async () => {
+        for (const w of removable) {
+          try {
+            const task = await GitCrest.removeWorktree(props.repoId, w.path, false);
+            upsertTask(task);
+          } catch (err) {
+            pushNotice("error", formatCoreError(err));
+          }
+        }
+        selected.set({});
+        void scope.refreshWorktrees();
+        pushNotice(
+          "success",
+          uiText(
+            `已提交移除 ${removable.length} 个工作树`,
+            `Removing ${removable.length} worktree(s)`,
+          ),
+        );
+      },
+    });
   }
 
   function batchWorktreeMenuItems(targets: readonly WorktreeDto[]): MenuActionItem[] {
@@ -895,7 +942,7 @@ function WorktreePickerPanel(props: { repoId: string }) {
     const openMenuAt = (event?: PointerPositionEvent) => {
       const pt = eventMenuPoint(event, 340, 220);
       const sel = selectedList();
-      const items = sel.length > 0 ? batchWorktreeMenuItems(sel) : wtMenuItems(wt);
+      const items = checked && sel.length > 0 ? batchWorktreeMenuItems(sel) : wtMenuItems(wt);
       openFloatingContextMenu({
         x: pt.x,
         y: pt.y,

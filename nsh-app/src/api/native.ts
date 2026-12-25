@@ -140,6 +140,8 @@ export interface WorkflowPreflightDto {
   repoId: string;
   action: string;
   headOid: string;
+  headIdentityKind: string;
+  headIdentityRef: string;
   currentBranch: string;
   targetOid: string;
   targetSubject: string;
@@ -753,7 +755,14 @@ export interface GitCrestNativeApi {
     targetOid: string,
     mainline: number,
   ): Promise<TaskDto>;
-  startReset(repoId: string, targetOid: string, mode: "soft" | "mixed" | "hard"): Promise<TaskDto>;
+  startReset(
+    repoId: string,
+    targetOid: string,
+    mode: "soft" | "mixed" | "hard",
+    expectedHeadOid: string,
+    previewRevision: string,
+    confirmReset: boolean,
+  ): Promise<TaskDto>;
   loadHistory(
     repoId: string,
     offset: number,
@@ -797,7 +806,13 @@ export interface GitCrestNativeApi {
   readAppearanceJson(): string;
   writeAppearanceJson(json: string): boolean;
   syncNativeAppearance(payloadJson: string): boolean;
+  syncLocale(locale: "en" | "zh"): boolean;
   setOverlayActive(active: boolean): boolean;
+  setOverlayActiveFor(role: "main" | "diff" | "conflict", active: boolean): boolean;
+  readPreferencesJson(): string;
+  writePreferencesJson(json: string): boolean;
+  getTaskRetentionDays(): Promise<number>;
+  setTaskRetentionDays(days: number): Promise<number>;
   chooseFolder(title: string): Promise<string>;
   saveTextFile(suggestedName: string, content: string): Promise<string>;
   copyToClipboard(text: string): boolean;
@@ -882,6 +897,9 @@ export interface GitCrestNativeApi {
     repoId: string,
     action: "merge" | "cherryPick" | "revert",
     targetOid: string,
+    expectedHeadOid: string,
+    expectedHeadIdentityKind: string,
+    expectedHeadIdentityRef: string,
     noFastForward: boolean,
     mainline: number,
   ): Promise<TaskDto>;
@@ -908,7 +926,12 @@ export interface GitCrestNativeApi {
     actionKind: string,
   ): Promise<OperationActionResultDto>;
   preflightPull(repoId: string): Promise<PullPreflightDto>;
-  pullWithStrategy(repoId: string, strategy: "merge" | "rebase"): Promise<TaskDto>;
+  pullWithStrategy(
+    repoId: string,
+    strategy: "merge" | "rebase",
+    expectedLocalOid: string,
+    expectedTrackingOid: string,
+  ): Promise<TaskDto>;
   preflightPush(
     repoId: string,
     remoteName: string,
@@ -918,6 +941,8 @@ export interface GitCrestNativeApi {
     repoId: string,
     remoteName: string,
     remoteBranch: string,
+    expectedLocalOid: string,
+    expectedRemoteOid: string,
     forceWithLease: boolean,
     tagsMode: "none" | "followTags" | "all",
   ): Promise<TaskDto>;
@@ -992,10 +1017,11 @@ export const NativeDiffView = nativeComponent<
     layout: "split" | "unified";
     interactiveStaging: boolean;
     scrollToLine?: number;
+    windowRole?: "main" | "diff";
   },
   { selectLine: { rowIndex: number; selected: boolean; selectedCount: number } }
 >("gitcrest.diffView", {
-  props: ["sessionId", "layout", "interactiveStaging", "scrollToLine"],
+  props: ["sessionId", "layout", "interactiveStaging", "scrollToLine", "windowRole"],
   events: ["selectLine"],
 });
 

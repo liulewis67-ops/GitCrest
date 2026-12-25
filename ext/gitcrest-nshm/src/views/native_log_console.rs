@@ -34,7 +34,7 @@ impl NativeLogConsole {
 
 impl NativeComponent for NativeLogConsole {
     fn takes_pointer(&self) -> bool {
-        false
+        !crate::is_overlay_active()
     }
 
     fn focus_handle(&self) -> Option<FocusHandle> {

@@ -32,6 +32,10 @@ pub fn open_nsh_surface(
         _ => "dark",
     };
     params.insert("systemAppearance".into(), json!(sys_appearance));
+    params.insert(
+        "platform".into(),
+        json!(gitcrest_nshm::updater::current_platform_name()),
+    );
 
     // SAFETY: bytecode is compiled by our own `build.rs` from `nsh-app/src/App.tsx`
     // using the exact matching `nsh-js` runtime version and embedded at build time.
@@ -128,6 +132,26 @@ impl WindowManager {
                     .host()
                     .send("appearanceChanged", json!({ "payloadJson": payload_json }));
             }
+            let _ = entry.handle.update(cx, |_, window, _| window.refresh());
+        }
+    }
+
+    pub fn apply_locale_all(&mut self, locale: &str, cx: &mut App) {
+        self.prune_closed(cx);
+        for entry in self.diff_windows.values() {
+            let _ = entry
+                .view
+                .read(cx)
+                .host()
+                .send("localeChanged", json!({ "locale": locale }));
+            let _ = entry.handle.update(cx, |_, window, _| window.refresh());
+        }
+        for entry in self.conflict_windows.values() {
+            let _ = entry
+                .view
+                .read(cx)
+                .host()
+                .send("localeChanged", json!({ "locale": locale }));
             let _ = entry.handle.update(cx, |_, window, _| window.refresh());
         }
     }
@@ -326,6 +350,9 @@ pub fn handle_host_command(
             manager
                 .borrow_mut()
                 .apply_appearance_all(dark, &payload_json, cx);
+        }
+        HostCommand::SyncLocale(locale) => {
+            manager.borrow_mut().apply_locale_all(&locale, cx);
         }
         HostCommand::ChooseFolder { title, reply } => {
             let rx = cx.prompt_for_paths(PathPromptOptions {

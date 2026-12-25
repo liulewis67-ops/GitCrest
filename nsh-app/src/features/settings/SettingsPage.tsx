@@ -29,6 +29,7 @@ import {
   pushNotice,
   refreshAiConfigured,
   resetShortcutBindings,
+  saveTaskRetentionDays,
   setActivePage,
   setDiffLayout,
   settingsSection,
@@ -762,11 +763,11 @@ export function SettingsPage() {
                       <View
                         class={`flex-row items-center gap-0.5 p-[2px] rounded-[6px] border ${palette().borderStrong} ${palette().canvas}`}
                       >
-                        {[7, 14, 30, 90].map((days) => (
+                        {[7, 15, 30, 90].map((days) => (
                           <SegmentedOption
                             label={() => uiText(`${days} 天`, `${days}d`)}
                             selected={() => taskRetentionDays() === days}
-                            onPress={() => taskRetentionDays.set(days)}
+                            onPress={() => void saveTaskRetentionDays(days)}
                           />
                         ))}
                       </View>
@@ -848,8 +849,16 @@ export function SettingsPage() {
                                     label={() => uiText("设为当前", "Select")}
                                     size="xs"
                                     onPress={async () => {
-                                      await GitCrest.selectAccount(acc.accountId);
-                                      await loadAccountsSection();
+                                      try {
+                                        await GitCrest.selectAccount(acc.accountId);
+                                        await loadAccountsSection();
+                                      } catch (err) {
+                                        pushNotice(
+                                          "error",
+                                          uiText("切换账户失败", "Could not select account"),
+                                          formatCoreError(err),
+                                        );
+                                      }
                                     }}
                                   />
                                 ) : null}
@@ -858,9 +867,17 @@ export function SettingsPage() {
                                   size="xs"
                                   variant="danger"
                                   onPress={async () => {
-                                    await GitCrest.signOutAccount(acc.accountId);
-                                    pushNotice("info", uiText("已退出账户", "Signed out"), acc.login);
-                                    await loadAccountsSection();
+                                    try {
+                                      await GitCrest.signOutAccount(acc.accountId);
+                                      pushNotice("info", uiText("已退出账户", "Signed out"), acc.login);
+                                      await loadAccountsSection();
+                                    } catch (err) {
+                                      pushNotice(
+                                        "error",
+                                        uiText("退出账户失败", "Could not sign out"),
+                                        formatCoreError(err),
+                                      );
+                                    }
                                   }}
                                 />
                               </View>
@@ -1348,6 +1365,11 @@ export function SettingsPage() {
                               label={() => "OpenAI Chat"}
                               selected={() => aiFormat() === "openAiChatCompletions"}
                               onPress={() => aiFormat.set("openAiChatCompletions")}
+                            />
+                            <SegmentedOption
+                              label={() => "OpenAI Responses"}
+                              selected={() => aiFormat() === "openAiResponses"}
+                              onPress={() => aiFormat.set("openAiResponses")}
                             />
                             <SegmentedOption
                               label={() => "Anthropic"}

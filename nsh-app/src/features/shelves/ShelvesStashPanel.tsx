@@ -120,15 +120,31 @@ export function ShelfCenter(props: { scope: RepoWorkspaceScope }) {
                       label={() => uiText("删除", "Delete")}
                       size="xs"
                       variant="danger"
-                      onPress={async () => {
-                        try {
-                          await GitCrest.deleteShelf(props.scope.repoId, shelf.shelfId);
-                          pushNotice("info", uiText("已删除搁置", "Shelf deleted"), shelf.name);
-                          await refresh();
-                        } catch (err) {
-                          pushNotice("error", uiText("删除搁置失败", "Delete shelf failed"), formatCoreError(err));
-                        }
-                      }}
+                      onPress={() =>
+                        openDialog({
+                          kind: "confirmAction",
+                          title: uiText(`删除搁置「${shelf.name}」`, `Delete shelf "${shelf.name}"`),
+                          subtitle: uiText(
+                            "删除后该搁置补丁无法恢复。",
+                            "Deleting this shelf permanently removes its saved patch.",
+                          ),
+                          confirmLabel: uiText("确认删除", "Delete Shelf"),
+                          danger: true,
+                          onConfirm: async () => {
+                            try {
+                              await GitCrest.deleteShelf(props.scope.repoId, shelf.shelfId);
+                              pushNotice("info", uiText("已删除搁置", "Shelf deleted"), shelf.name);
+                              await refresh();
+                            } catch (err) {
+                              pushNotice(
+                                "error",
+                                uiText("删除搁置失败", "Delete shelf failed"),
+                                formatCoreError(err),
+                              );
+                            }
+                          },
+                        })
+                      }
                     />
                   </View>
                 </View>
@@ -284,15 +300,32 @@ export function StashList(props: { scope: RepoWorkspaceScope }) {
                       label={() => uiText("丢弃", "Drop")}
                       size="xs"
                       variant="danger"
-                      onPress={async () => {
-                        try {
-                          await GitCrest.dropStash(props.scope.repoId, entry.oid);
-                          pushNotice("info", uiText("已丢弃储藏", "Stash dropped"));
-                          await refresh();
-                        } catch (err) {
-                          pushNotice("error", uiText("丢弃失败", "Drop failed"), formatCoreError(err));
-                        }
-                      }}
+                      onPress={() =>
+                        openDialog({
+                          kind: "confirmAction",
+                          title: uiText(`丢弃储藏 stash@{${entry.index}}`, `Drop stash@{${entry.index}}`),
+                          subtitle: uiText(
+                            "丢弃后该 Git 储藏条目将从 stash 列表移除。",
+                            "Dropping removes this stash entry from Git's stash list.",
+                          ),
+                          detail: entry.message,
+                          confirmLabel: uiText("确认丢弃", "Drop Stash"),
+                          danger: true,
+                          onConfirm: async () => {
+                            try {
+                              await GitCrest.dropStash(props.scope.repoId, entry.oid);
+                              pushNotice("info", uiText("已丢弃储藏", "Stash dropped"));
+                              await refresh();
+                            } catch (err) {
+                              pushNotice(
+                                "error",
+                                uiText("丢弃失败", "Drop failed"),
+                                formatCoreError(err),
+                              );
+                            }
+                          },
+                        })
+                      }
                     />
                   </View>
                 </View>

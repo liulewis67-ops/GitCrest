@@ -1,5 +1,5 @@
 use rusqlite::Connection;
-const LATEST_SCHEMA_VERSION: u32 = 28;
+pub(in crate::storage) const LATEST_SCHEMA_VERSION: u32 = 28;
 
 /// Copies an existing database aside once, just before an upgrade migration changes its schema, so a bad upgrade
 /// can be undone. Best effort: a failed copy never blocks startup, and an existing backup is never overwritten.
@@ -20,9 +20,20 @@ pub(super) fn backup_before_upgrade(
     if backup.exists() {
         return None;
     }
-    connection
-        .execute("VACUUM INTO ?1", [backup.to_str()?])
-        .ok()?;
+    let Some(backup_str) = backup.to_str() else {
+        eprintln!(
+            "GitCrest warning: pre-upgrade database backup skipped because path is non-UTF-8: {}",
+            backup.display()
+        );
+        return None;
+    };
+    if let Err(err) = connection.execute("VACUUM INTO ?1", [backup_str]) {
+        eprintln!(
+            "GitCrest warning: could not create pre-upgrade database backup {}: {err}",
+            backup.display()
+        );
+        return None;
+    }
     Some(backup)
 }
 

@@ -1,6 +1,7 @@
 // Modal Dialog primitive faithfully matching v0.1.13 `.sharedDialog` anatomy.
 
-import { Text, View } from "nsh";
+import { Scroll, Text, View } from "nsh";
+import { windowBounds } from "../stores/shellStore";
 import { palette } from "../theme/tokens";
 import { IconButton } from "./Button";
 
@@ -23,6 +24,7 @@ export function Dialog(props: DialogProps) {
             {/* Click-outside backdrop sibling (never intercepts clicks inside the dialog card) */}
             <View onPress={props.onClose} class="absolute inset-0 bg-black/52" />
             <View
+              style={{ maxHeight: Math.max(320, windowBounds().height - 48) }}
               class={(() => {
                 const p = palette();
                 return `relative ${props.widthClass ?? "w-[480px]"} max-w-full rounded-[8px] border ${p.borderStrong} ${p.surfaceRaised} shadow-2xl flex-col overflow-hidden`;
@@ -30,7 +32,7 @@ export function Dialog(props: DialogProps) {
             >
               {/* DialogHeader */}
               <View
-                class={`flex-row items-start justify-between gap-3 px-4 py-3.5 border-b ${palette().border} ${palette().surfaceRaised}`}
+                class={`flex-row items-start justify-between gap-3 px-4 py-3.5 border-b ${palette().border} ${palette().surfaceRaised} shrink-0`}
               >
                 <View class="flex-col gap-1 flex-1 min-w-0">
                   <Text class={`text-[16px] font-semibold leading-tight ${palette().text}`}>
@@ -50,12 +52,14 @@ export function Dialog(props: DialogProps) {
               </View>
 
               {/* DialogBody */}
-              <View class={`p-4 flex-col gap-3 ${palette().surface}`}>{props.children}</View>
+              <Scroll class={`flex-1 min-h-0 ${palette().surface}`}>
+                <View class="p-4 flex-col gap-3">{props.children}</View>
+              </Scroll>
 
               {/* DialogFooter */}
               {props.footer ? (
                 <View
-                  class={`flex-row items-center justify-end gap-2 px-4 py-3 border-t ${palette().border} ${palette().surfaceRaised}`}
+                  class={`flex-row items-center justify-end gap-2 px-4 py-3 border-t ${palette().border} ${palette().surfaceRaised} shrink-0`}
                 >
                   {props.footer}
                 </View>

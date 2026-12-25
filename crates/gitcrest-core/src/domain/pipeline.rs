@@ -52,7 +52,7 @@ pub(crate) struct PipelineTarget {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct HookCommand {
     pub program: String,
     pub args: Vec<String>,

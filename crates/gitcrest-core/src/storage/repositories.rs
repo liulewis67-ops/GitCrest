@@ -138,6 +138,10 @@ impl RepositoryStore {
             .connection
             .lock()
             .map_err(|_| "repository database lock poisoned".to_string())?;
+        let _ = connection.execute(
+            "DELETE FROM repository_project_keys WHERE repo_id=?1",
+            [repo_id],
+        );
         connection
             .execute("DELETE FROM repositories WHERE repo_id=?1", [repo_id])
             .map(|changed| changed > 0)

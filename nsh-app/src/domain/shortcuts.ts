@@ -1,5 +1,6 @@
 // Pure TS shortcut definitions, validation, display formatting, and command palette matching.
 
+import { host } from "nsh";
 import { t, type MessageKey } from "./i18n";
 
 export const shortcutActions = [
@@ -121,7 +122,11 @@ export function shortcutConflict(
   return other ? t("sc.assigned", { label: t(other.labelKey) }) : undefined;
 }
 
-export function displayShortcut(binding: string, isMac = false): string {
+function defaultIsMac(): boolean {
+  return ((host.params ?? {}) as Record<string, unknown>).platform === "macos";
+}
+
+export function displayShortcut(binding: string, isMac = defaultIsMac()): string {
   const labels = binding.split("+").map((part) => {
     if (part === "Mod") return isMac ? "⌘" : "Ctrl";
     if (part === "Shift") return isMac ? "⇧" : "Shift";

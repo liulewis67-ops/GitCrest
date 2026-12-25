@@ -1,7 +1,9 @@
-// 6. Settings Store — theme, locale, diff viewer preferences, and customizable shortcuts.
+// 6. Settings Store — theme, locale, diff viewer preferences, customizable shortcuts,
+// and versioned `preferences.json` persistence (with unknown-field forward compatibility).
 
-import { signal } from "nsh";
+import { effect, host, signal } from "nsh";
 import { GitCrest } from "../api/native";
+import { localeSignal, setLocale, type Locale } from "../domain/i18n";
 import {
   defaultShortcutPreferences,
   shortcutConflict,
@@ -9,9 +11,39 @@ import {
   type ShortcutPreferences,
 } from "../domain/shortcuts";
 import { resolvedBase, setAppearanceMode } from "../theme/appearanceStore";
+import {
+  historyDiffHeight,
+  inspectorVisible,
+  inspectorWidth,
+  leftRailWidth,
+  setHistoryDiffHeight,
+  setInspectorWidth,
+  setLeftRailWidth,
+  sidebarVisible,
+} from "./shellStore";
 
 export type ThemeMode = "dark" | "light";
 export type DiffLayoutMode = "split" | "unified";
+export type HostPlatform = "windows" | "macos" | "linux";
+
+export const PREFERENCES_SCHEMA_VERSION = 1;
+
+export function hostPlatform(): HostPlatform {
+  const raw = ((host.params ?? {}) as Record<string, unknown>).platform;
+  if (raw === "macos" || raw === "linux" || raw === "windows") return raw;
+  return "windows";
+}
+
+export function isMacPlatform(): boolean {
+  return hostPlatform() === "macos";
+}
+
+function defaultExternalTerminal(): string {
+  const plat = hostPlatform();
+  if (plat === "macos") return "Terminal";
+  if (plat === "linux") return "x-terminal-emulator";
+  return "wt";
+}
 
 /** Backward-compatible reactive getter returning the resolved theme base (`"dark"` | `"light"`). */
 export function themeMode(): ThemeMode {
@@ -22,10 +54,192 @@ export const fullFileDiffMode = signal(false);
 export const ignoreWhitespace = signal(false);
 export const collapseUnchanged = signal(true);
 export const externalEditor = signal("code");
-export const externalTerminal = signal("wt");
-export const taskRetentionDays = signal(14);
+export const externalTerminal = signal(defaultExternalTerminal());
+export const taskRetentionDays = signal(15);
 export const shortcutPreferences = signal<ShortcutPreferences>({ ...defaultShortcutPreferences });
 export const aiConfigured = signal(false);
+
+let preferencesInitialized = false;
+let suppressPreferencesSave = false;
+let preferencesSchemaTooNew = false;
+let preservedPreferenceExtras: Record<string, unknown> = {};
+let savePrefsTimer: ReturnType<typeof setTimeout> | undefined;
+
+const KNOWN_PREF_KEYS = new Set([
+  "schemaVersion",
+  "locale",
+  "diffLayout",
+  "fullFileDiffMode",
+  "ignoreWhitespace",
+  "collapseUnchanged",
+  "externalEditor",
+  "externalTerminal",
+  "shortcuts",
+  "leftRailWidth",
+  "inspectorWidth",
+  "historyDiffHeight",
+  "sidebarVisible",
+  "inspectorVisible",
+]);
+
+function hydratePreferencesFromDisk() {
+  suppressPreferencesSave = true;
+  try {
+    const raw = GitCrest.readPreferencesJson();
+    if (!raw || !raw.trim()) return;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return;
+    const src = parsed as Record<string, unknown>;
+    const ver = typeof src.schemaVersion === "number" ? src.schemaVersion : 1;
+    preferencesSchemaTooNew = ver > PREFERENCES_SCHEMA_VERSION;
+
+    const extras: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(src)) {
+      if (!KNOWN_PREF_KEYS.has(k)) extras[k] = v;
+    }
+    preservedPreferenceExtras = extras;
+
+    if (src.locale === "en" || src.locale === "zh") {
+      localeSignal.set(src.locale);
+    }
+    if (src.diffLayout === "split" || src.diffLayout === "unified") {
+      diffLayout.set(src.diffLayout);
+    }
+    if (typeof src.fullFileDiffMode === "boolean") {
+      fullFileDiffMode.set(src.fullFileDiffMode);
+    }
+    if (typeof src.ignoreWhitespace === "boolean") {
+      ignoreWhitespace.set(src.ignoreWhitespace);
+    }
+    if (typeof src.collapseUnchanged === "boolean") {
+      collapseUnchanged.set(src.collapseUnchanged);
+    }
+    if (typeof src.externalEditor === "string" && src.externalEditor.trim()) {
+      externalEditor.set(src.externalEditor.trim());
+    }
+    if (typeof src.externalTerminal === "string" && src.externalTerminal.trim()) {
+      externalTerminal.set(src.externalTerminal.trim());
+    }
+    if (src.shortcuts && typeof src.shortcuts === "object") {
+      const merged = { ...defaultShortcutPreferences };
+      for (const [k, v] of Object.entries(src.shortcuts as Record<string, unknown>)) {
+        if (k in merged && typeof v === "string" && v.trim()) {
+          merged[k as ShortcutAction] = v.trim();
+        }
+      }
+      shortcutPreferences.set(merged);
+    }
+    if (typeof src.leftRailWidth === "number") setLeftRailWidth(src.leftRailWidth);
+    if (typeof src.inspectorWidth === "number") setInspectorWidth(src.inspectorWidth);
+    if (typeof src.historyDiffHeight === "number") setHistoryDiffHeight(src.historyDiffHeight);
+    if (typeof src.sidebarVisible === "boolean") sidebarVisible.set(src.sidebarVisible);
+    if (typeof src.inspectorVisible === "boolean") inspectorVisible.set(src.inspectorVisible);
+  } catch {
+    // Keep clean defaults if preferences.json is missing or corrupt.
+  } finally {
+    suppressPreferencesSave = false;
+  }
+}
+
+function schedulePersistPreferences() {
+  if (suppressPreferencesSave || preferencesSchemaTooNew) return;
+  const params = (host.params ?? {}) as Record<string, unknown>;
+  // Only the main window owns writes to preferences.json to avoid cross-window races.
+  if (params.role && params.role !== "main") return;
+  if (savePrefsTimer !== undefined) clearTimeout(savePrefsTimer);
+  savePrefsTimer = setTimeout(() => {
+    savePrefsTimer = undefined;
+    try {
+      const payload = {
+        ...preservedPreferenceExtras,
+        schemaVersion: PREFERENCES_SCHEMA_VERSION,
+        locale: localeSignal(),
+        diffLayout: diffLayout(),
+        fullFileDiffMode: fullFileDiffMode(),
+        ignoreWhitespace: ignoreWhitespace(),
+        collapseUnchanged: collapseUnchanged(),
+        externalEditor: externalEditor(),
+        externalTerminal: externalTerminal(),
+        shortcuts: shortcutPreferences(),
+        leftRailWidth: leftRailWidth(),
+        inspectorWidth: inspectorWidth(),
+        historyDiffHeight: historyDiffHeight(),
+        sidebarVisible: sidebarVisible(),
+        inspectorVisible: inspectorVisible(),
+      };
+      GitCrest.writePreferencesJson(JSON.stringify(payload, null, 2));
+    } catch {
+      // Ignore write errors before native bridge initialization.
+    }
+  }, 150);
+}
+
+export async function refreshTaskRetentionDays(): Promise<number> {
+  try {
+    const days = await GitCrest.getTaskRetentionDays();
+    if (Number.isFinite(days) && days >= 1) {
+      taskRetentionDays.set(days);
+    }
+    return taskRetentionDays();
+  } catch {
+    return taskRetentionDays();
+  }
+}
+
+export async function saveTaskRetentionDays(days: number): Promise<number> {
+  const clamped = Math.max(1, Math.min(365, Math.round(days)));
+  taskRetentionDays.set(clamped);
+  try {
+    const persisted = await GitCrest.setTaskRetentionDays(clamped);
+    taskRetentionDays.set(persisted);
+    return persisted;
+  } catch {
+    return clamped;
+  }
+}
+
+/** Initialize versioned preferences hydration, SQLite task retention sync, and cross-window locale sync. */
+export function initPreferences() {
+  if (preferencesInitialized) return;
+  preferencesInitialized = true;
+
+  hydratePreferencesFromDisk();
+
+  // Secondary windows listen for live locale broadcasts from the main window.
+  host.on("localeChanged", (payload: unknown) => {
+    const next = (payload as { locale?: unknown } | null)?.locale;
+    if (next === "en" || next === "zh") {
+      suppressPreferencesSave = true;
+      try {
+        setLocale(next as Locale);
+      } finally {
+        suppressPreferencesSave = false;
+      }
+    }
+  });
+
+  const params = (host.params ?? {}) as Record<string, unknown>;
+  if (!params.role || params.role === "main") {
+    void refreshTaskRetentionDays();
+    effect(() => {
+      // Track all persisted preference signals.
+      localeSignal();
+      diffLayout();
+      fullFileDiffMode();
+      ignoreWhitespace();
+      collapseUnchanged();
+      externalEditor();
+      externalTerminal();
+      shortcutPreferences();
+      leftRailWidth();
+      inspectorWidth();
+      historyDiffHeight();
+      sidebarVisible();
+      inspectorVisible();
+      schedulePersistPreferences();
+    });
+  }
+}
 
 export async function refreshAiConfigured(): Promise<boolean> {
   try {

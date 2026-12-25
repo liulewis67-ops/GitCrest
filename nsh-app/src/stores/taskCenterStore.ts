@@ -2,11 +2,86 @@
 
 import { computed, signal } from "nsh";
 import { GitCrest, type TaskDto } from "../api/native";
+import { uiText } from "../domain/i18n";
+import { pushNotice } from "./dialogStore";
 
 export const tasks = signal<TaskDto[]>([]);
 export const taskDrawerOpen = signal(false);
 export const highlightedTaskId = signal<string | null>(null);
 export const tasksLoading = signal(false);
+
+const lastTaskStatuses = new Map<string, string>();
+const autoOpenedConflictTasks = new Set<string>();
+let initialTaskSnapshotLoaded = false;
+
+interface TaskWaiter {
+  taskId: string;
+  resolve: (task: TaskDto | null) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+const taskWaiters: TaskWaiter[] = [];
+
+function isTerminalOrWaiting(status: string): boolean {
+  return (
+    status === "succeeded" ||
+    status === "failed" ||
+    status === "cancelled" ||
+    status === "waitingForInput"
+  );
+}
+
+function notifyTaskTransitions(nextList: TaskDto[], isInitialSeed: boolean) {
+  for (const task of nextList) {
+    const prev = lastTaskStatuses.get(task.taskId);
+    lastTaskStatuses.set(task.taskId, task.status);
+
+    if (isTerminalOrWaiting(task.status)) {
+      for (let i = taskWaiters.length - 1; i >= 0; i -= 1) {
+        if (taskWaiters[i].taskId === task.taskId) {
+          const waiter = taskWaiters.splice(i, 1)[0];
+          clearTimeout(waiter.timer);
+          waiter.resolve(task);
+        }
+      }
+    }
+
+    if (isInitialSeed || prev === task.status) continue;
+
+    if (task.status === "waitingForInput" && task.repoId && !autoOpenedConflictTasks.has(task.taskId)) {
+      autoOpenedConflictTasks.add(task.taskId);
+      try {
+        GitCrest.openConflictWindow(task.repoId, task.taskId, "");
+      } catch {
+        // Non-fatal if secondary window cannot open; Task Center retains recovery entry.
+      }
+    } else if (task.status === "failed") {
+      pushNotice(
+        "error",
+        uiText(`任务失败：${task.operation}`, `Task failed: ${task.operation}`),
+        task.message || undefined,
+      );
+    }
+  }
+}
+
+export function waitForTaskCompletion(
+  taskId: string,
+  timeoutMs = 120_000,
+): Promise<TaskDto | null> {
+  const existing = tasks().find((t) => t.taskId === taskId);
+  if (existing && isTerminalOrWaiting(existing.status)) {
+    return Promise.resolve(existing);
+  }
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      const idx = taskWaiters.findIndex((w) => w.taskId === taskId && w.resolve === resolve);
+      if (idx >= 0) taskWaiters.splice(idx, 1);
+      resolve(tasks().find((t) => t.taskId === taskId) ?? null);
+    }, timeoutMs);
+    taskWaiters.push({ taskId, resolve, timer });
+    scheduleTaskRefresh(60);
+  });
+}
 
 export const activeTasks = computed(() =>
   tasks().filter(
@@ -60,7 +135,10 @@ export async function refreshTasks(): Promise<TaskDto[]> {
   const run = (async () => {
     try {
       const list = await GitCrest.listTasks();
+      const isInitialSeed = !initialTaskSnapshotLoaded;
+      initialTaskSnapshotLoaded = true;
       tasks.set(list);
+      notifyTaskTransitions(list, isInitialSeed);
       return list;
     } catch {
       return tasks();
@@ -104,6 +182,7 @@ export function upsertTask(task: TaskDto) {
   } else {
     tasks.set([task, ...current]);
   }
+  notifyTaskTransitions([task], false);
 }
 
 // Fine-grained EventBus subscription: coalesces rapid task/pipeline bursts into clean refreshes.

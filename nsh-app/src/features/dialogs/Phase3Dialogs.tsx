@@ -17,14 +17,19 @@ import {
   activeRepository,
   closeDialog,
   getOrCreateRepoScope,
+  openDialog,
   openRepository,
   pushNotice,
   removeRepositoryFromCatalog,
   upsertTask,
+  waitForTaskCompletion,
 } from "../../stores";
 import { palette } from "../../theme/tokens";
 
 export function Phase3Dialogs() {
+  // Confirm Action dialog state
+  const confirmActionBusy = signal(false);
+
   // Open Repo by path state
   const openPath = signal("");
 
@@ -545,14 +550,17 @@ export function Phase3Dialogs() {
                   );
                   upsertTask(task);
                   closeDialog();
-                  pushNotice(
-                    "success",
-                    uiText(`已创建工作树：${targetBranch}`, `Created worktree: ${targetBranch}`),
-                    targetPath,
-                  );
+                  const finished = await waitForTaskCompletion(task.taskId);
                   void getOrCreateRepoScope(dlg.repoId).refreshWorktrees();
-                  if (wtOpenAfter()) {
-                    void openRepository(targetPath);
+                  if (!finished || finished.status === "succeeded") {
+                    pushNotice(
+                      "success",
+                      uiText(`已创建工作树：${targetBranch}`, `Created worktree: ${targetBranch}`),
+                      targetPath,
+                    );
+                    if (wtOpenAfter()) {
+                      void openRepository(targetPath);
+                    }
                   }
                 } catch (err) {
                   pushNotice("error", formatCoreError(err));
@@ -850,12 +858,16 @@ export function Phase3Dialogs() {
                           }}
                         />
                         <Button
-                          label="Reset Soft"
+                          label="Reset…"
                           size="xs"
                           variant="ghost"
                           onPress={() => {
-                            closeDialog();
-                            void getOrCreateRepoScope(dlg.repoId).runReset(entry.oid, "soft");
+                            openDialog({
+                              kind: "reset",
+                              repoId: dlg.repoId,
+                              targetOid: entry.oid,
+                              initialMode: "soft",
+                            });
                           }}
                         />
                       </View>
@@ -1061,6 +1073,82 @@ export function Phase3Dialogs() {
             ));
           }}
         </Scroll>
+      </Dialog>
+
+      {/* 12. Shared Destructive / Review Confirmation Dialog */}
+      <Dialog
+        open={() => activeDialog()?.kind === "confirmAction"}
+        title={() => {
+          const d = activeDialog();
+          return d?.kind === "confirmAction" ? d.title : "";
+        }}
+        subtitle={() => {
+          const d = activeDialog();
+          return d?.kind === "confirmAction" ? (d.subtitle ?? "") : "";
+        }}
+        widthClass="w-[460px]"
+        onClose={() => {
+          if (!confirmActionBusy()) closeDialog();
+        }}
+        footer={
+          <View class="flex-row items-center gap-2">
+            <Button
+              label={() => t("common.cancel")}
+              variant="ghost"
+              disabled={() => confirmActionBusy()}
+              onPress={closeDialog}
+            />
+            <Button
+              label={() => {
+                const d = activeDialog();
+                return d?.kind === "confirmAction" ? d.confirmLabel : t("common.confirm");
+              }}
+              variant={
+                activeDialog()?.kind === "confirmAction" &&
+                (activeDialog() as { danger?: boolean }).danger
+                  ? "danger"
+                  : "primary"
+              }
+              disabled={() => confirmActionBusy()}
+              onPress={async () => {
+                const d = activeDialog();
+                if (d?.kind !== "confirmAction") return;
+                confirmActionBusy.set(true);
+                try {
+                  await d.onConfirm();
+                  closeDialog();
+                } catch (err) {
+                  pushNotice("error", formatCoreError(err));
+                } finally {
+                  confirmActionBusy.set(false);
+                }
+              }}
+            />
+          </View>
+        }
+      >
+        {() => {
+          const d = activeDialog();
+          if (d?.kind !== "confirmAction") return null;
+          return (
+            <View class="flex-col gap-2">
+              {d.detail ? (
+                <Text class={`text-[12.5px] font-mono ${palette().textSecondary}`}>{d.detail}</Text>
+              ) : null}
+              {d.targets && d.targets.length > 0 ? (
+                <Scroll class="max-h-40">
+                  <View
+                    class={`p-2.5 rounded-[6px] border ${palette().border} ${palette().surfaceSoft} flex-col gap-1`}
+                  >
+                    {d.targets.map((item) => (
+                      <Text class={`text-[12px] font-mono ${palette().text}`}>{item}</Text>
+                    ))}
+                  </View>
+                </Scroll>
+              ) : null}
+            </View>
+          );
+        }}
       </Dialog>
     </>
   );
