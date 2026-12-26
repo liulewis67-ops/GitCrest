@@ -1,5 +1,5 @@
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     sync::{Arc, LazyLock, RwLock},
     time::Instant,
 };
@@ -63,6 +63,8 @@ pub struct DiffSessionData {
     pub removed_count: usize,
     pub selected_rows: HashSet<usize>,
     pub build_ms: f64,
+    pub repo_revision: u32,
+    pub cached_outline: Option<Vec<crate::handles::diff_handle::StructureOutlineItemDto>>,
 }
 
 /// Project paired side-by-side diff rows into a canonical unified diff stream where
@@ -151,10 +153,13 @@ pub struct LogConsoleData {
     pub revision: u64,
 }
 
+pub const MAX_CACHED_DIFF_SESSIONS: usize = 48;
+
 pub struct SessionRegistry {
     pub syntax: SyntaxRegistry,
     pub status_files: RwLock<Vec<StatusFile>>,
     pub diff_sessions: RwLock<HashMap<String, Arc<RwLock<DiffSessionData>>>>,
+    diff_lru: RwLock<VecDeque<String>>,
     pub commit_graphs: RwLock<HashMap<String, Arc<CommitGraphData>>>,
     pub conflict_sessions: RwLock<HashMap<String, Arc<RwLock<ConflictSessionData>>>>,
     pub log_consoles: RwLock<HashMap<String, Arc<RwLock<LogConsoleData>>>>,
@@ -171,6 +176,7 @@ impl Default for SessionRegistry {
             syntax,
             status_files: RwLock::new(Vec::new()),
             diff_sessions: RwLock::new(HashMap::new()),
+            diff_lru: RwLock::new(VecDeque::new()),
             commit_graphs: RwLock::new(HashMap::new()),
             conflict_sessions: RwLock::new(HashMap::new()),
             log_consoles: RwLock::new(HashMap::new()),
@@ -202,14 +208,66 @@ impl SessionRegistry {
             .cloned()
     }
 
+    pub fn touch_diff(&self, session_id: &str) {
+        let mut lru = self.diff_lru.write().unwrap_or_else(|e| e.into_inner());
+        if let Some(pos) = lru.iter().position(|id| id == session_id) {
+            lru.remove(pos);
+        }
+        lru.push_back(session_id.to_owned());
+    }
+
     pub fn put_diff(&self, session: DiffSessionData) -> Arc<RwLock<DiffSessionData>> {
         let id = session.session_id.clone();
         let arc = Arc::new(RwLock::new(session));
-        self.diff_sessions
-            .write()
-            .unwrap()
-            .insert(id, Arc::clone(&arc));
+        {
+            let mut map = self
+                .diff_sessions
+                .write()
+                .unwrap_or_else(|e| e.into_inner());
+            map.insert(id.clone(), Arc::clone(&arc));
+            let mut lru = self.diff_lru.write().unwrap_or_else(|e| e.into_inner());
+            if let Some(pos) = lru.iter().position(|existing| existing == &id) {
+                lru.remove(pos);
+            }
+            lru.push_back(id);
+            while lru.len() > MAX_CACHED_DIFF_SESSIONS {
+                if let Some(evicted) = lru.pop_front() {
+                    map.remove(&evicted);
+                }
+            }
+        }
         arc
+    }
+
+    /// Invalidate cached working-tree / index diff sessions for `repo_id` when status or staging changes.
+    /// Immutable commit-diff and commit-range sessions remain cached for instant switching.
+    pub fn invalidate_repo_worktree_diffs(&self, repo_id: &str) {
+        if repo_id.is_empty() {
+            self.invalidate_all_worktree_diffs();
+            return;
+        }
+        let prefix = format!("diff:{repo_id}:");
+        let range_worktree_prefix = format!("range-diff:{repo_id}:");
+        let mut map = self
+            .diff_sessions
+            .write()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut lru = self.diff_lru.write().unwrap_or_else(|e| e.into_inner());
+        map.retain(|k, _| {
+            !k.starts_with(&prefix)
+                && !(k.starts_with(&range_worktree_prefix) && k.contains("::full:") || k.starts_with(&range_worktree_prefix) && k.contains("::hunks:"))
+        });
+        lru.retain(|k| map.contains_key(k));
+    }
+
+    pub fn invalidate_all_worktree_diffs(&self) {
+        let mut map = self
+            .diff_sessions
+            .write()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut lru = self.diff_lru.write().unwrap_or_else(|e| e.into_inner());
+        map.retain(|k, _| !k.starts_with("diff:"));
+        lru.retain(|k| map.contains_key(k));
     }
 
     pub fn get_graph(&self, graph_id: &str) -> Option<Arc<CommitGraphData>> {
@@ -399,6 +457,8 @@ pub fn build_diff_session_from_document(
         removed_count,
         selected_rows: HashSet::new(),
         build_ms: start.elapsed().as_secs_f64() * 1000.0,
+        repo_revision: 0,
+        cached_outline: None,
     }
 }
 
@@ -510,6 +570,8 @@ pub fn build_benchmark_diff(
         removed_count,
         selected_rows: HashSet::new(),
         build_ms: start.elapsed().as_secs_f64() * 1000.0,
+        repo_revision: 0,
+        cached_outline: None,
     }
 }
 
@@ -887,5 +949,46 @@ mod tests {
                 UnifiedDiffRow { source_row_idx: 4, kind: UnifiedDiffRowKind::Context },
             ]
         );
+    }
+
+    #[test]
+    fn diff_lru_cache_bounds_eviction_and_invalidates_only_worktree_sessions() {
+        let reg = SessionRegistry::default();
+        let make_session = |id: &str, repo_id: &str| {
+            let mut s = build_benchmark_diff(id.to_owned(), 20, &reg.syntax);
+            s.repo_id = repo_id.to_owned();
+            s.repo_revision = 7;
+            s
+        };
+
+        // Fill beyond MAX_CACHED_DIFF_SESSIONS and confirm oldest entries are evicted.
+        for i in 0..(MAX_CACHED_DIFF_SESSIONS + 5) {
+            reg.put_diff(make_session(&format!("diff:repo-a:workingTree:hunks:f{i}.rs"), "repo-a"));
+        }
+        assert!(reg.get_diff("diff:repo-a:workingTree:hunks:f0.rs").is_none());
+        assert!(
+            reg.get_diff(&format!(
+                "diff:repo-a:workingTree:hunks:f{}.rs",
+                MAX_CACHED_DIFF_SESSIONS + 4
+            ))
+            .is_some()
+        );
+
+        // Insert immutable commit diff + another repo's worktree diff.
+        reg.put_diff(make_session("commit-diff:repo-a:abc123:hunks:main.rs", "repo-a"));
+        reg.put_diff(make_session("diff:repo-b:workingTree:hunks:other.rs", "repo-b"));
+
+        // Invalidating repo-a worktree diffs clears repo-a workingTree/index entries
+        // while preserving immutable commit diffs and repo-b entries.
+        reg.invalidate_repo_worktree_diffs("repo-a");
+        assert!(
+            reg.get_diff(&format!(
+                "diff:repo-a:workingTree:hunks:f{}.rs",
+                MAX_CACHED_DIFF_SESSIONS + 4
+            ))
+            .is_none()
+        );
+        assert!(reg.get_diff("commit-diff:repo-a:abc123:hunks:main.rs").is_some());
+        assert!(reg.get_diff("diff:repo-b:workingTree:hunks:other.rs").is_some());
     }
 }

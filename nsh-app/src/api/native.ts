@@ -786,6 +786,7 @@ export interface GitCrestNativeApi {
   ): Promise<BlameLineDto[]>;
   listDiffWindowStatusPaths(repoId: string): Promise<string[]>;
   readDiffOutline(sessionId: string): StructureOutlineItemDto[];
+  readDiffOutlineAsync(sessionId: string): Promise<StructureOutlineItemDto[]>;
   stageSelectedDiffLines(
     repoId: string,
     sessionId: string,

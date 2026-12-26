@@ -52,6 +52,12 @@ impl EventBusBridge {
             let mut revisions = self.repo_revisions.write().unwrap_or_else(|e| e.into_inner());
             *revisions.entry(repo_id.clone()).or_insert(0) += 1;
         }
+        if matches!(
+            envelope.event_type.as_str(),
+            "status.changed" | "repository.updated" | "events.resync"
+        ) {
+            crate::sessions::SESSIONS.invalidate_repo_worktree_diffs(&repo_id);
+        }
         let full_refresh = envelope
             .payload
             .get("full")
@@ -105,6 +111,7 @@ pub fn spawn_event_bus_bridge(engine: Arc<CoreEngine>, tokio_handle: &tokio::run
                 }
                 Err(broadcast::error::RecvError::Lagged(_)) => {
                     // Emit a synthetic full-sync notice so active repos reconcile cleanly.
+                    crate::sessions::SESSIONS.invalidate_all_worktree_diffs();
                     let seq = EVENT_BRIDGE.seq.fetch_add(1, Ordering::Relaxed);
                     let _ = EVENT_BRIDGE.sender.send(RepoEventDto {
                         seq,

@@ -81,16 +81,27 @@ impl NativeComponent for NativeDiffView {
                 }
             }
             "sessionId" => {
-                self.session_id = value.and_then(Value::as_str).unwrap_or("").to_owned();
-                self.bump_state(cx);
+                let next = value.and_then(Value::as_str).unwrap_or("");
+                if self.session_id != next {
+                    self.session_id = next.to_owned();
+                    self.scroll_to_line = 0;
+                    self.scroll_handle.scroll_to_item(0, ScrollStrategy::Top);
+                    self.bump_state(cx);
+                }
             }
             "layout" => {
-                self.split_layout = value.and_then(Value::as_str).unwrap_or("split") != "unified";
-                self.bump_state(cx);
+                let next_split = value.and_then(Value::as_str).unwrap_or("split") != "unified";
+                if self.split_layout != next_split {
+                    self.split_layout = next_split;
+                    self.bump_state(cx);
+                }
             }
             "interactiveStaging" => {
-                self.interactive_staging = value.and_then(Value::as_bool).unwrap_or(true);
-                self.bump_state(cx);
+                let next_interactive = value.and_then(Value::as_bool).unwrap_or(true);
+                if self.interactive_staging != next_interactive {
+                    self.interactive_staging = next_interactive;
+                    self.bump_state(cx);
+                }
             }
             "scrollToLine" => {
                 let next_line = value.and_then(Value::as_u64).unwrap_or(0) as u32;

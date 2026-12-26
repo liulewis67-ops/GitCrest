@@ -254,7 +254,11 @@ export function DiffWindowApp(props: { initial: DiffWindowParams }) {
             removed: res.removedCount,
             buildMs: res.buildMs,
           });
-          outline.set(GitCrest.readDiffOutline(res.sessionId));
+          void GitCrest.readDiffOutlineAsync(res.sessionId)
+            .then((items) => {
+              if (sessionId() === res.sessionId) outline.set(items);
+            })
+            .catch(() => {});
         })
         .catch((err) => {
           errorText.set(formatCoreError(err));

@@ -4,7 +4,7 @@
 // Right Diff stage with 36px header, segmented Unstaged/Staged & Split/Unified switches, grouped Diff Options
 // popover, Focus toggle, Blame strip, 120Hz NativeDiffView / ImageDiffView, and AST StructureOutline.
 
-import { Scroll, signal, Text, View } from "nsh";
+import { computed, effect, Scroll, signal, Text, View } from "nsh";
 import { Input, ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { GitCrest, NativeDiffView, type VirtualStatusRow } from "../../api/native";
 import {
@@ -73,6 +73,17 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
   const moreMenuOpen = signal(false);
   const diffOptionsOpen = signal(false);
   const outlineVisible = signal(false);
+  const hasSelectedFile = computed(() => Boolean(props.scope.selectedFilePath()));
+
+  // Load Tree-sitter AST structure outline lazily off-thread only when the outline rail is open.
+  effect(() => {
+    const sid = props.scope.diffSessionId();
+    if (outlineVisible() && sid) {
+      void props.scope.loadDiffOutline();
+    } else if (!sid) {
+      props.scope.diffOutline.set([]);
+    }
+  });
   const panelTab = signal<"commit" | "shelves" | "stash">("commit");
   const commitAiOpen = signal(false);
   const commitAiHeight = signal<number>(COMMIT_COMPOSER_HEIGHT.aiMin);
@@ -772,8 +783,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
         {/* Main Diff Panel (`flex-1`, v0.1.13 `.diffPanel`) */}
         <ResizablePanel minSize={320} class={`flex-col min-h-0 ${palette().canvas}`}>
         {() => {
-          const selPath = props.scope.selectedFilePath();
-          if (!selPath) {
+          if (!hasSelectedFile()) {
             const clean = props.scope.statusSummary().totalFiles === 0;
             return (
               <View class="flex-1 items-center justify-center p-8 flex-col gap-2">
@@ -808,12 +818,9 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
             );
           }
 
-          const parts = splitPathParts(selPath);
-          const st = props.scope.diffStats();
-
           return (
             <View class="flex-1 flex-col min-w-0 min-h-0">
-              {/* 36px Diff Panel Header (v0.1.13 `.diffPanelHeader`) */}
+              {/* 36px Diff Panel Header (fine-grained bindings keep <NativeDiffView> mounted in-place) */}
               <View
                 class={`relative z-20 h-[36px] flex-row items-center justify-between pl-3 pr-2 border-b ${palette().border} ${palette().surface} gap-2`}
               >
@@ -821,13 +828,16 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                 <View class="flex-row items-center gap-2 flex-1 min-w-0">
                   <View class="flex-row items-baseline gap-2 min-w-0">
                     <Text class={`text-[13px] font-mono font-semibold truncate ${palette().text}`}>
-                      {parts.name}
+                      {() => splitPathParts(props.scope.selectedFilePath()).name}
                     </Text>
-                    {parts.dir ? (
-                      <Text class={`text-[12px] font-mono truncate ${palette().textMuted}`}>
-                        {parts.dir}
-                      </Text>
-                    ) : null}
+                    {() => {
+                      const dir = splitPathParts(props.scope.selectedFilePath()).dir;
+                      return dir ? (
+                        <Text class={`text-[12px] font-mono truncate ${palette().textMuted}`}>
+                          {dir}
+                        </Text>
+                      ) : null;
+                    }}
                   </View>
 
                   {/* Segmented Unstaged | Staged Scope Switch */}
@@ -835,7 +845,9 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                     class={`flex-row items-stretch rounded-[5px] border overflow-hidden ${palette().border}`}
                   >
                     <View
-                      onPress={() => void props.scope.openFileDiff(selPath, "workingTree")}
+                      onPress={() =>
+                        void props.scope.openFileDiff(props.scope.selectedFilePath(), "workingTree")
+                      }
                       class={`px-2 py-0.5 cursor-pointer ${
                         props.scope.diffScope() === "workingTree"
                           ? palette().accentSoftBg
@@ -853,7 +865,9 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                       </Text>
                     </View>
                     <View
-                      onPress={() => void props.scope.openFileDiff(selPath, "index")}
+                      onPress={() =>
+                        void props.scope.openFileDiff(props.scope.selectedFilePath(), "index")
+                      }
                       class={`px-2 py-0.5 border-l cursor-pointer ${palette().border} ${
                         props.scope.diffScope() === "index"
                           ? palette().accentSoftBg
@@ -872,16 +886,18 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                     </View>
                   </View>
 
-                  {!props.scope.imageDiff() ? (
-                    <View class="flex-row items-center gap-1.5">
-                      <Text class={`text-[12px] font-mono ${palette().successText}`}>
-                        +{st.added}
-                      </Text>
-                      <Text class={`text-[12px] font-mono ${palette().dangerText}`}>
-                        -{st.removed}
-                      </Text>
-                    </View>
-                  ) : null}
+                  {() =>
+                    !props.scope.imageDiff() ? (
+                      <View class="flex-row items-center gap-1.5">
+                        <Text class={`text-[12px] font-mono ${palette().successText}`}>
+                          {() => `+${props.scope.diffStats().added}`}
+                        </Text>
+                        <Text class={`text-[12px] font-mono ${palette().dangerText}`}>
+                          {() => `-${props.scope.diffStats().removed}`}
+                        </Text>
+                      </View>
+                    ) : null
+                  }
                 </View>
 
                 {/* Right Controls: Line Staging + Split/Unified + Grouped Diff Options + Pop-out + Focus */}
@@ -966,7 +982,11 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                         <View
                           onPress={() => {
                             toggleFullFileDiffMode();
-                            void props.scope.openFileDiff(selPath);
+                            void props.scope.openFileDiff(
+                              props.scope.selectedFilePath(),
+                              undefined,
+                              true,
+                            );
                           }}
                           class={`flex-row items-center justify-between px-2.5 py-1.5 rounded-[4px] cursor-pointer ${palette().hoverAccentSoft}`}
                         >
@@ -1032,9 +1052,11 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                     size="xs"
                     tooltip={() => t("ctx.openDiffWindow")}
                     onPress={() => {
+                      const path = props.scope.selectedFilePath();
+                      if (!path) return;
                       GitCrest.openDiffWindow(
                         props.scope.repoId,
-                        selPath,
+                        path,
                         props.scope.diffScope(),
                         "",
                         "",

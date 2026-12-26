@@ -2,7 +2,7 @@
 // dismissible advanced filter popover + removable filter chips + 120Hz NativeCommitGraph +
 // inline selected commit file diff + CommitInspector).
 
-import { signal, Text, View } from "nsh";
+import { computed, signal, Text, View } from "nsh";
 import { Input, ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { GitCrest, NativeCommitGraph, NativeDiffView } from "../../api/native";
 import {
@@ -44,6 +44,9 @@ export interface HistoryWorkbenchProps {
 
 export function HistoryWorkbench(props: HistoryWorkbenchProps) {
   const filtersOpen = signal(false);
+  const hasCommitDiff = computed(() =>
+    Boolean(props.scope.selectedCommitFilePath() && props.scope.selectedCommitOid()),
+  );
 
   function runSearch() {
     filtersOpen.set(false);
@@ -354,28 +357,31 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
               />
             </ResizablePanel>
 
-            {/* Bottom Split: Selected Commit File Diff */}
+            {/* Bottom Split: Selected Commit File Diff (keeps <NativeDiffView> mounted across file switches) */}
             <ResizablePanel
               size={historyDiffHeight()}
               minSize={HISTORY_DIFF_HEIGHT.min}
               maxSize={HISTORY_DIFF_HEIGHT.max}
               fixed={true}
-              visible={Boolean(props.scope.selectedCommitFilePath() && props.scope.selectedCommitOid())}
+              visible={hasCommitDiff()}
               onResize={({ size }: { size: number }) => setHistoryDiffHeight(size)}
               class={`flex-col min-w-0 ${palette().canvas}`}
             >
               {() => {
-                const filePath = props.scope.selectedCommitFilePath();
-                const oid = props.scope.selectedCommitOid();
-                if (!filePath || !oid) return null;
+                if (!hasCommitDiff()) return null;
                 return (
                   <View class={`flex-1 flex-col min-h-0 ${palette().canvas}`}>
                     <View
                       class={`h-[36px] flex-row items-center justify-between px-3 border-b ${palette().border} ${palette().surface}`}
                     >
                       <View class="flex-row items-center gap-2 flex-1 min-w-0">
-                        <Badge label={oid.slice(0, 7)} tone="accent" />
-                        <Text class={`text-[13px] font-mono truncate ${palette().text}`}>{filePath}</Text>
+                        <Badge
+                          label={() => props.scope.selectedCommitOid().slice(0, 7)}
+                          tone="accent"
+                        />
+                        <Text class={`text-[13px] font-mono truncate ${palette().text}`}>
+                          {() => props.scope.selectedCommitFilePath()}
+                        </Text>
                       </View>
                       <View class="flex-row items-center gap-1.5">
                         <View
@@ -421,7 +427,11 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
                           size="xs"
                           tooltip={() => t("ctx.openDiffWindow")}
                           onPress={() => {
-                            GitCrest.openDiffWindow(props.scope.repoId, filePath, "commit", oid, "", "");
+                            const fp = props.scope.selectedCommitFilePath();
+                            const o = props.scope.selectedCommitOid();
+                            if (fp && o) {
+                              GitCrest.openDiffWindow(props.scope.repoId, fp, "commit", o, "", "");
+                            }
                           }}
                         />
                         <IconButton

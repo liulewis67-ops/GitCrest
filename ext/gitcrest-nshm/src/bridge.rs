@@ -612,6 +612,9 @@ impl GitCrest {
             .await
             .map_err(|e| format!("Core worker failed: {e}"))?
             .map_err(|e| e.to_string())?;
+        if force {
+            SESSIONS.invalidate_repo_worktree_diffs(&repo_id);
+        }
         SESSIONS.set_status_files(snapshot.files.clone());
         let summary = STATUS_HANDLE.set_files(&repo_id, snapshot.files);
         STATE.send_modify(|s| {
@@ -821,12 +824,14 @@ impl GitCrest {
             },
             paths: if paths.is_empty() { None } else { Some(paths) },
         };
+        let repo_id_for_inval = repo_id.clone();
         let task = runtime
             .tokio_handle
             .spawn(async move { handle.submit_staging(&repo_id, request).await })
             .await
             .map_err(|e| format!("Core worker failed: {e}"))?
             .map_err(|e| e.to_string())?;
+        SESSIONS.invalidate_repo_worktree_diffs(&repo_id_for_inval);
         Ok(task_to_dto(task))
     }
 
@@ -887,7 +892,7 @@ impl GitCrest {
         Ok(STATE.borrow().clone())
     }
 
-    /// Read Tree-sitter AST structure outline for an active Rust diff session.
+    /// Read Tree-sitter AST structure outline for an active Rust diff session (synchronous fallback).
     pub fn read_diff_outline(session_id: String) -> Vec<StructureOutlineItemDto> {
         let Some(arc) = SESSIONS.get_diff(&session_id) else {
             return Vec::new();
@@ -897,6 +902,35 @@ impl GitCrest {
             return Vec::new();
         }
         read_diff_structure_outline(&session_id)
+    }
+
+    /// Read Tree-sitter AST structure outline asynchronously on a background worker thread so
+    /// switching files never blocks the 120Hz GPUI main render loop.
+    pub async fn read_diff_outline_async(
+        session_id: String,
+    ) -> Result<Vec<StructureOutlineItemDto>, String> {
+        let Some(arc) = SESSIONS.get_diff(&session_id) else {
+            return Ok(Vec::new());
+        };
+        {
+            let guard = arc.read().unwrap_or_else(|e| e.into_inner());
+            if !can_read_repo_soft(&guard.repo_id) {
+                return Ok(Vec::new());
+            }
+            if let Some(ref cached) = guard.cached_outline {
+                return Ok(cached.clone());
+            }
+            if guard.language.is_none() {
+                return Ok(Vec::new());
+            }
+        }
+        let runtime = require_runtime()?;
+        let items = runtime
+            .tokio_handle
+            .spawn_blocking(move || read_diff_structure_outline(&session_id))
+            .await
+            .map_err(|e| format!("Diff outline worker failed: {e}"))?;
+        Ok(items)
     }
 
     /// List branches for a repository using fast zero-subprocess libgit2 listing (B-03).
@@ -1388,11 +1422,47 @@ impl GitCrest {
         path: String,
         scope: String,
         full_file: bool,
-        read_only: bool,
+        _read_only: bool,
     ) -> Result<DiffOpenResultDto, String> {
         let runtime = require_runtime()?;
         let cap = require_repo_read_capability(&repo_id)?;
-        let is_main = matches!(cap, WindowCapability::MainReadWrite);
+        let session_id = format!(
+            "diff:{}:{}:{}:{}",
+            repo_id,
+            scope,
+            if full_file { "full" } else { "hunks" },
+            path
+        );
+        let current_rev = EVENT_BRIDGE.repo_revision(&repo_id);
+
+        // Fast-path LRU cache hit for unchanged working-tree/index files (zero git spawn, zero re-highlight).
+        if let Some(cached_arc) = SESSIONS.get_diff(&session_id) {
+            let hit = {
+                let guard = cached_arc.read().unwrap_or_else(|e| e.into_inner());
+                if guard.repo_revision == current_rev {
+                    Some((
+                        guard.rows.len() as u32,
+                        guard.added_count as u32,
+                        guard.removed_count as u32,
+                    ))
+                } else {
+                    None
+                }
+            };
+            if let Some((rows, added_count, removed_count)) = hit {
+                SESSIONS.touch_diff(&session_id);
+                return Ok(DiffOpenResultDto {
+                    session_id,
+                    path,
+                    scope,
+                    rows,
+                    added_count,
+                    removed_count,
+                    build_ms: 0.0,
+                });
+            }
+        }
+
         let handle = runtime.engine.scoped(cap);
         let diff_scope = match scope.as_str() {
             "index" => DiffScope::Index,
@@ -1416,36 +1486,21 @@ impl GitCrest {
             .await
             .map_err(|e| format!("Diff worker failed: {e}"))?
             .map_err(|e| e.to_string())?;
-        let session_id = format!(
-            "diff:{}:{}:{}:{}",
-            repo_id,
-            scope,
-            if full_file { "full" } else { "hunks" },
-            path
-        );
         let session_id_bg = session_id.clone();
         let repo_id_bg = repo_id.clone();
-        let session = runtime
+        let mut session = runtime
             .tokio_handle
             .spawn_blocking(move || {
                 build_diff_session_from_document(session_id_bg, repo_id_bg, &doc, &SESSIONS.syntax)
             })
             .await
             .map_err(|e| format!("Diff syntax worker failed: {e}"))?;
+        session.repo_revision = current_rev;
         let rows = session.rows.len() as u32;
         let added_count = session.added_count as u32;
         let removed_count = session.removed_count as u32;
         let build_ms = session.build_ms;
         SESSIONS.put_diff(session);
-        if is_main && !read_only {
-            STATE.send_modify(|s| {
-                s.revision += 1;
-                s.active_diff_session = session_id.clone();
-                s.active_diff_path = path.clone();
-                s.active_diff_rows = rows;
-                s.active_diff_build_ms = build_ms;
-            });
-        }
         Ok(DiffOpenResultDto {
             session_id,
             path,
@@ -1467,6 +1522,36 @@ impl GitCrest {
     ) -> Result<DiffOpenResultDto, String> {
         let runtime = require_runtime()?;
         let cap = require_repo_read_capability(&repo_id)?;
+        let session_id = format!(
+            "commit-diff:{}:{}:{}:{}",
+            repo_id,
+            oid,
+            if full_file { "full" } else { "hunks" },
+            path
+        );
+
+        // Commit objects are immutable — reuse cached highlighted session in < 0.1ms.
+        if let Some(cached_arc) = SESSIONS.get_diff(&session_id) {
+            let (rows, added_count, removed_count) = {
+                let guard = cached_arc.read().unwrap_or_else(|e| e.into_inner());
+                (
+                    guard.rows.len() as u32,
+                    guard.added_count as u32,
+                    guard.removed_count as u32,
+                )
+            };
+            SESSIONS.touch_diff(&session_id);
+            return Ok(DiffOpenResultDto {
+                session_id,
+                path,
+                scope: "commit".to_owned(),
+                rows,
+                added_count,
+                removed_count,
+                build_ms: 0.0,
+            });
+        }
+
         let handle = runtime.engine.scoped(cap);
         let context = if full_file {
             DiffContext::FullFile
@@ -1486,13 +1571,6 @@ impl GitCrest {
             .await
             .map_err(|e| format!("Commit diff worker failed: {e}"))?
             .map_err(|e| e.to_string())?;
-        let session_id = format!(
-            "commit-diff:{}:{}:{}:{}",
-            repo_id,
-            oid,
-            if full_file { "full" } else { "hunks" },
-            path
-        );
         let session_id_bg = session_id.clone();
         let repo_id_bg = repo_id.clone();
         let session = runtime
@@ -1529,6 +1607,39 @@ impl GitCrest {
     ) -> Result<DiffOpenResultDto, String> {
         let runtime = require_runtime()?;
         let cap = require_repo_read_capability(&repo_id)?;
+        let session_id = format!(
+            "range-diff:{}:{}:{}:{}:{}",
+            repo_id,
+            from_oid,
+            to_oid,
+            if full_file { "full" } else { "hunks" },
+            path
+        );
+
+        // Commit-to-commit ranges are immutable — hit LRU cache directly.
+        if !to_oid.is_empty()
+            && let Some(cached_arc) = SESSIONS.get_diff(&session_id)
+        {
+            let (rows, added_count, removed_count) = {
+                let guard = cached_arc.read().unwrap_or_else(|e| e.into_inner());
+                (
+                    guard.rows.len() as u32,
+                    guard.added_count as u32,
+                    guard.removed_count as u32,
+                )
+            };
+            SESSIONS.touch_diff(&session_id);
+            return Ok(DiffOpenResultDto {
+                session_id,
+                path,
+                scope: "range".to_owned(),
+                rows,
+                added_count,
+                removed_count,
+                build_ms: 0.0,
+            });
+        }
+
         let handle = runtime.engine.scoped(cap);
         let context = if full_file {
             DiffContext::FullFile
@@ -1559,14 +1670,6 @@ impl GitCrest {
             .await
             .map_err(|e| format!("Range diff worker failed: {e}"))?
             .map_err(|e| e.to_string())?;
-        let session_id = format!(
-            "range-diff:{}:{}:{}:{}:{}",
-            repo_id,
-            from_oid,
-            to_oid,
-            if full_file { "full" } else { "hunks" },
-            path
-        );
         let session_id_bg = session_id.clone();
         let repo_id_bg = repo_id.clone();
         let session = runtime
@@ -1706,6 +1809,7 @@ impl GitCrest {
         } else {
             DiffScope::WorkingTree
         };
+        let repo_id_for_inval = repo_id.clone();
         let task = runtime
             .tokio_handle
             .spawn(async move {
@@ -1716,6 +1820,7 @@ impl GitCrest {
             .await
             .map_err(|e| format!("Partial staging worker failed: {e}"))?
             .map_err(|e| e.to_string())?;
+        SESSIONS.invalidate_repo_worktree_diffs(&repo_id_for_inval);
         if let Some(arc) = SESSIONS.get_diff(&session_id) {
             arc.write().unwrap_or_else(|e| e.into_inner()).selected_rows.clear();
         }
@@ -1757,6 +1862,7 @@ impl GitCrest {
         } else {
             DiffScope::WorkingTree
         };
+        let repo_id_for_inval = repo_id.clone();
         let task = runtime
             .tokio_handle
             .spawn(async move {
@@ -1767,6 +1873,7 @@ impl GitCrest {
             .await
             .map_err(|e| format!("Hunk staging worker failed: {e}"))?
             .map_err(|e| e.to_string())?;
+        SESSIONS.invalidate_repo_worktree_diffs(&repo_id_for_inval);
         if let Some(arc) = SESSIONS.get_diff(&session_id) {
             let mut guard = arc.write().unwrap_or_else(|e| e.into_inner());
             let target_indices: std::collections::HashSet<usize> = guard
@@ -1784,24 +1891,28 @@ impl GitCrest {
     pub async fn discard_file_changes(repo_id: String, path: String) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
         let handle = caller_handle(runtime)?;
+        let repo_id_for_inval = repo_id.clone();
         let task = runtime
             .tokio_handle
             .spawn(async move { handle.discard_file_changes(&repo_id, &path).await })
             .await
             .map_err(|e| format!("Discard worker failed: {e}"))?
             .map_err(|e| e.to_string())?;
+        SESSIONS.invalidate_repo_worktree_diffs(&repo_id_for_inval);
         Ok(task_to_dto(task))
     }
 
     pub async fn undo_recent_operation(repo_id: String) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
         let handle = caller_handle(runtime)?;
+        let repo_id_for_inval = repo_id.clone();
         let task = runtime
             .tokio_handle
             .spawn(async move { handle.undo_recent_operation(&repo_id).await })
             .await
             .map_err(|e| format!("Undo worker failed: {e}"))?
             .map_err(|e| e.to_string())?;
+        SESSIONS.invalidate_repo_worktree_diffs(&repo_id_for_inval);
         Ok(task_to_dto(task))
     }
 

@@ -109,7 +109,8 @@ export interface RepoWorkspaceScope {
   selectAllForCommit(selected: boolean): void;
   toggleRowExpanded(rowId: string): void;
   setFilter(query: string, treeMode?: boolean): void;
-  openFileDiff(path: string, scope?: ActiveDiffScope): Promise<void>;
+  openFileDiff(path: string, scope?: ActiveDiffScope, force?: boolean): Promise<void>;
+  loadDiffOutline(): Promise<void>;
   jumpToDiffLine(line: number): void;
   toggleBlame(): Promise<void>;
   stageSelectedLines(unstage?: boolean): Promise<void>;
@@ -127,7 +128,7 @@ export interface RepoWorkspaceScope {
   deleteBranch(name: string, allowUnmerged?: boolean): Promise<void>;
   loadHistory(offset?: number, limit?: number): Promise<void>;
   inspectCommit(oid: string): Promise<void>;
-  openCommitFileDiff(oid: string, path: string): Promise<void>;
+  openCommitFileDiff(oid: string, path: string, force?: boolean): Promise<void>;
   exportCommitPatch(oid: string): Promise<void>;
   runCommitWorkflow(action: "merge" | "cherryPick" | "revert", oid: string): Promise<void>;
   runReset(oid: string, mode: "soft" | "mixed" | "hard"): Promise<void>;
@@ -322,9 +323,40 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     }
   }
 
-  async function openFileDiff(path: string, scopeOverride?: ActiveDiffScope) {
+  let fileDiffRequestSeq = 0;
+  let commitDiffRequestSeq = 0;
+  let outlineRequestSeq = 0;
+
+  async function loadDiffOutline() {
+    const sid = diffSessionId();
+    if (!sid) {
+      diffOutline.set([]);
+      return;
+    }
+    const seq = ++outlineRequestSeq;
+    try {
+      const items = await GitCrest.readDiffOutlineAsync(sid);
+      if (seq !== outlineRequestSeq || diffSessionId() !== sid) return;
+      diffOutline.set(items);
+    } catch {
+      if (seq === outlineRequestSeq) {
+        diffOutline.set([]);
+      }
+    }
+  }
+
+  async function openFileDiff(path: string, scopeOverride?: ActiveDiffScope, force = false) {
     if (!repoId || !path) return;
     const targetScope = scopeOverride ?? diffScope();
+    if (
+      !force &&
+      selectedFilePath() === path &&
+      diffScope() === targetScope &&
+      (diffSessionId() !== "" || imageDiff() !== null)
+    ) {
+      return;
+    }
+    const reqSeq = ++fileDiffRequestSeq;
     diffScope.set(targetScope);
     selectedFilePath.set(path);
     diffScrollLine.set(0);
@@ -333,18 +365,22 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     if (isComparableImagePath(path)) {
       try {
         const img = await GitCrest.readImageDiff(repoId, path, targetScope, "", false);
+        if (reqSeq !== fileDiffRequestSeq) return;
         imageDiff.set(img);
         diffSessionId.set("");
         diffOutline.set([]);
         diffStats.set({ rows: 0, added: 0, removed: 0, buildMs: 0 });
       } catch (err) {
+        if (reqSeq !== fileDiffRequestSeq) return;
         imageDiff.set(null);
         pushNotice("error", formatCoreError(err));
       }
       return;
     }
 
-    imageDiff.set(null);
+    if (imageDiff() !== null) {
+      imageDiff.set(null);
+    }
     try {
       const res = await GitCrest.openScopedFileDiff(
         repoId,
@@ -353,6 +389,7 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
         fullFileDiffMode(),
         false,
       );
+      if (reqSeq !== fileDiffRequestSeq) return;
       diffSessionId.set(res.sessionId);
       diffStats.set({
         rows: res.rows,
@@ -360,11 +397,11 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
         removed: res.removedCount,
         buildMs: res.buildMs,
       });
-      diffOutline.set(GitCrest.readDiffOutline(res.sessionId));
       if (blameEnabled()) {
         void loadBlameForCurrentFile();
       }
     } catch (err) {
+      if (reqSeq !== fileDiffRequestSeq) return;
       pushNotice("error", formatCoreError(err));
     }
   }
@@ -403,7 +440,7 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
       );
       await refreshStatus(true);
       if (selectedFilePath()) {
-        await openFileDiff(selectedFilePath(), diffScope());
+        await openFileDiff(selectedFilePath(), diffScope(), true);
       }
     } catch (err) {
       pushNotice("error", formatCoreError(err));
@@ -426,7 +463,7 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
       );
       await refreshStatus(true);
       if (selectedFilePath()) {
-        await openFileDiff(selectedFilePath(), diffScope());
+        await openFileDiff(selectedFilePath(), diffScope(), true);
       }
     } catch (err) {
       pushNotice("error", formatCoreError(err));
@@ -673,25 +710,40 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     }
   }
 
-  async function openCommitFileDiff(oid: string, path: string) {
+  async function openCommitFileDiff(oid: string, path: string, force = false) {
     if (!repoId || !oid || !path) return;
+    if (
+      !force &&
+      selectedCommitFilePath() === path &&
+      selectedCommitOid() === oid &&
+      (commitDiffSessionId() !== "" || commitImageDiff() !== null)
+    ) {
+      return;
+    }
+    const reqSeq = ++commitDiffRequestSeq;
     selectedCommitFilePath.set(path);
     if (isComparableImagePath(path)) {
       try {
         const img = await GitCrest.readImageDiff(repoId, path, "commit", oid, false);
+        if (reqSeq !== commitDiffRequestSeq) return;
         commitImageDiff.set(img);
         commitDiffSessionId.set("");
       } catch (err) {
+        if (reqSeq !== commitDiffRequestSeq) return;
         commitImageDiff.set(null);
         pushNotice("error", formatCoreError(err));
       }
       return;
     }
-    commitImageDiff.set(null);
+    if (commitImageDiff() !== null) {
+      commitImageDiff.set(null);
+    }
     try {
       const res = await GitCrest.openCommitFileDiff(repoId, oid, path, fullFileDiffMode(), false);
+      if (reqSeq !== commitDiffRequestSeq) return;
       commitDiffSessionId.set(res.sessionId);
     } catch (err) {
+      if (reqSeq !== commitDiffRequestSeq) return;
       pushNotice("error", formatCoreError(err));
     }
   }
@@ -996,6 +1048,7 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     toggleRowExpanded,
     setFilter,
     openFileDiff,
+    loadDiffOutline,
     jumpToDiffLine,
     toggleBlame,
     stageSelectedLines,
