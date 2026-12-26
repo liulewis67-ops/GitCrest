@@ -2033,12 +2033,17 @@ impl GitCrest {
         name: String,
         remote: bool,
         commit: bool,
+        carry_changes: bool,
     ) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
         let handle = caller_handle(runtime)?;
         let task = runtime
             .tokio_handle
-            .spawn(async move { handle.switch_branch(&repo_id, &name, remote, commit).await })
+            .spawn(async move {
+                handle
+                    .switch_branch(&repo_id, &name, remote, commit, carry_changes)
+                    .await
+            })
             .await
             .map_err(|e| format!("Branch switch worker failed: {e}"))?
             .map_err(|e| e.to_string())?;
@@ -2883,6 +2888,7 @@ impl GitCrest {
         strategy: String,
         expected_local_oid: String,
         expected_tracking_oid: String,
+        preserve_changes: bool,
     ) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
         let handle = caller_handle(runtime)?;
@@ -2895,6 +2901,7 @@ impl GitCrest {
                         &strategy,
                         &expected_local_oid,
                         &expected_tracking_oid,
+                        preserve_changes,
                     )
                     .await
             })

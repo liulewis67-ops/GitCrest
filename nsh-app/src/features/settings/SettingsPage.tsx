@@ -823,8 +823,8 @@ export function SettingsPage() {
                         <Text class={`text-[12px] ${palette().textMuted}`}>
                           {() =>
                             uiText(
-                              "检测到未提交文件与目标分支重叠时，默认询问确认、自动搁置或直接尝试携带切换。",
-                              "Choose whether to ask, auto-shelve overlapping edits, or carry changes when switching branches.",
+                              "默认采用本地优先携带切换（不阻断）：无重叠直接带过去，有重叠自动保护并三方合并到目标分支；也可切换为自动搁置或每次询问。",
+                              "Local-first carry by default (non-blocking): carries uncommitted edits to the target branch with automatic backup & 3-way merge on overlap, or choose auto-shelve / ask.",
                             )
                           }
                         </Text>
@@ -834,9 +834,9 @@ export function SettingsPage() {
                       >
                         {(
                           [
-                            { id: "ask", zh: "每次询问", en: "Ask" },
-                            { id: "keep", zh: "自动搁置", en: "Shelve" },
                             { id: "carry", zh: "携带切换", en: "Carry" },
+                            { id: "keep", zh: "自动搁置", en: "Shelve" },
+                            { id: "ask", zh: "每次询问", en: "Ask" },
                           ] as ReadonlyArray<{ id: BranchChangePolicy; zh: string; en: string }>
                         ).map((opt) => (
                           <SegmentedOption

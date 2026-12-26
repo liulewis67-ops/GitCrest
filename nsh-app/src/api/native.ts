@@ -810,7 +810,13 @@ export interface GitCrestNativeApi {
   pushRepo(repoId: string): Promise<TaskDto>;
   pullRepo(repoId: string): Promise<TaskDto>;
   listBranches(repoId: string): Promise<BranchDto[]>;
-  switchBranch(repoId: string, name: string, remote: boolean, commit: boolean): Promise<TaskDto>;
+  switchBranch(
+    repoId: string,
+    name: string,
+    remote: boolean,
+    commit: boolean,
+    carryChanges: boolean,
+  ): Promise<TaskDto>;
   createBranch(
     repoId: string,
     name: string,
@@ -1028,6 +1034,7 @@ export interface GitCrestNativeApi {
     strategy: "merge" | "rebase",
     expectedLocalOid: string,
     expectedTrackingOid: string,
+    preserveChanges: boolean,
   ): Promise<TaskDto>;
   preflightPush(
     repoId: string,

@@ -519,10 +519,15 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     }
   }
 
-  async function executeSwitchBranch(name: string, remote = false, commit = false) {
+  async function executeSwitchBranch(
+    name: string,
+    remote = false,
+    commit = false,
+    carryChanges = true,
+  ) {
     if (!repoId || !name) return;
     try {
-      const task = await GitCrest.switchBranch(repoId, name, remote, commit);
+      const task = await GitCrest.switchBranch(repoId, name, remote, commit, carryChanges);
       upsertTask(task);
       pushNotice("info", uiText(`正在切换到 ${name}…`, `Switching to ${name}...`));
     } catch (err) {
@@ -533,52 +538,57 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
   async function switchBranch(name: string, remote = false, commit = false) {
     if (!repoId || !name) return;
     const policy = branchChangePolicy();
-    if (policy !== "carry") {
-      try {
-        const preflight = await GitCrest.preflightBranchSwitch(repoId, name, remote, commit);
-        if (!preflight.isClean && preflight.potentiallyOverwrittenPaths.length > 0) {
-          if (policy === "keep") {
-            const shelfTask = await GitCrest.quickShelve(
-              repoId,
-              `Auto-shelve before switching to ${name}`,
-              preflight.potentiallyOverwrittenPaths,
-            );
-            upsertTask(shelfTask);
-            const done = await waitForTaskCompletion(shelfTask.taskId);
-            if (!done || done.status !== "succeeded") {
-              pushNotice(
-                "error",
-                uiText("自动搁置失败，已取消切换分支", "Auto-shelve failed; branch switch cancelled"),
-              );
-              return;
-            }
+    if (policy === "carry") {
+      await executeSwitchBranch(name, remote, commit, true);
+      return;
+    }
+    try {
+      const preflight = await GitCrest.preflightBranchSwitch(repoId, name, remote, commit);
+      if (!preflight.isClean && preflight.potentiallyOverwrittenPaths.length > 0) {
+        if (policy === "keep") {
+          const shelfTask = await GitCrest.quickShelve(
+            repoId,
+            `Auto-shelve before switching to ${name}`,
+            preflight.potentiallyOverwrittenPaths,
+          );
+          upsertTask(shelfTask);
+          const done = await waitForTaskCompletion(shelfTask.taskId);
+          if (!done || done.status !== "succeeded") {
             pushNotice(
-              "info",
-              uiText(`已自动搁置 ${preflight.potentiallyOverwrittenPaths.length} 个冲突改动`, `Auto-shelved ${preflight.potentiallyOverwrittenPaths.length} overlapping file(s)`),
-              name,
+              "error",
+              uiText("自动搁置失败，已取消切换分支", "Auto-shelve failed; branch switch cancelled"),
             );
-            await executeSwitchBranch(name, remote, commit);
             return;
           }
-          openDialog({
-            kind: "confirmAction",
-            title: uiText(`切换到 ${name} 前发现本地冲突改动`, `Local edits may conflict with switching to ${name}`),
-            subtitle: uiText(
-              "下列未提交文件与目标分支存在重叠。你可以先在“搁置 (Shelves)”保存改动，或直接尝试携带改动切换。",
-              "These uncommitted files overlap with the target branch. Consider shelving them first, or attempt switching anyway.",
+          pushNotice(
+            "info",
+            uiText(
+              `已自动搁置 ${preflight.potentiallyOverwrittenPaths.length} 个冲突改动`,
+              `Auto-shelved ${preflight.potentiallyOverwrittenPaths.length} overlapping file(s)`,
             ),
-            targets: preflight.potentiallyOverwrittenPaths.slice(0, 20),
-            confirmLabel: uiText("仍要切换", "Switch Anyway"),
-            danger: false,
-            onConfirm: () => executeSwitchBranch(name, remote, commit),
-          });
+            name,
+          );
+          await executeSwitchBranch(name, remote, commit, false);
           return;
         }
-      } catch {
-        // If preflight fails (e.g. unborn/edge case), let Git switch report exact error.
+        openDialog({
+          kind: "confirmAction",
+          title: uiText(`切换到 ${name} 前发现本地冲突改动`, `Local edits overlap with ${name}`),
+          subtitle: uiText(
+            "下列未提交文件与目标分支存在重叠。点击确认将自动保护本地改动、切换分支并三方合并带到目标分支（如有冲突将保留备份并进入冲突解决）。",
+            "These uncommitted files overlap with the target branch. Continuing will safely preserve your edits, switch, and 3-way restore them onto the target branch.",
+          ),
+          targets: preflight.potentiallyOverwrittenPaths.slice(0, 20),
+          confirmLabel: uiText("携带改动切换", "Carry & Switch"),
+          danger: false,
+          onConfirm: () => executeSwitchBranch(name, remote, commit, true),
+        });
+        return;
       }
+    } catch {
+      // If preflight fails (e.g. unborn/edge case), let Git switch report exact error.
     }
-    await executeSwitchBranch(name, remote, commit);
+    await executeSwitchBranch(name, remote, commit, true);
   }
 
   async function toggleBranchFavorite(fullName: string, favorite: boolean) {

@@ -1422,11 +1422,12 @@ pub(crate) async fn switch_repository_branch(
             "A target branch name is required.",
         )
     })?;
+    let carry_changes = request.carry_changes;
     if request.commit {
-        return switch_to_commit(state, repo_id, request.name).await;
+        return switch_to_commit(state, repo_id, request.name, carry_changes).await;
     }
     if request.remote {
-        return switch_to_remote_branch(state, repo_id, request.name).await;
+        return switch_to_remote_branch(state, repo_id, request.name, carry_changes).await;
     }
     let (target, metadata) = branch_for_mutation(&state, &repo_id, &request.name).await?;
     branches::ensure_branch_not_current(metadata.branch.as_deref(), &request.name)
@@ -1444,15 +1445,23 @@ pub(crate) async fn switch_repository_branch(
         .collect::<Vec<_>>();
     let expected_head = metadata.head.clone();
     let expected_branch = metadata.branch.clone();
-    branches::ensure_no_dirty_path_overlap_with_git(
-        &target.repository_path,
-        metadata.head.as_deref(),
-        &request.name,
-        &dirty_files,
-        state.branch_git.as_ref(),
-    )
-    .await
-    .map_err(ApiError::from_branch_error)?;
+    if carry_changes {
+        if metadata.state != "normal" || status.files.iter().any(|f| f.is_conflicted()) {
+            return Err(ApiError::state_conflict(
+                "Resolve existing conflicts or finish the running Git operation before switching branches.",
+            ));
+        }
+    } else {
+        branches::ensure_no_dirty_path_overlap_with_git(
+            &target.repository_path,
+            metadata.head.as_deref(),
+            &request.name,
+            &dirty_files,
+            state.branch_git.as_ref(),
+        )
+        .await
+        .map_err(ApiError::from_branch_error)?;
+    }
     let path = target.repository_path;
     let target_name = request.name;
     let repo_for_check = repo_id.clone();
@@ -1476,12 +1485,33 @@ pub(crate) async fn switch_repository_branch(
                 .filter(|file| file.has_unignored_changes())
                 .map(|file| file.path.clone())
                 .collect::<Vec<_>>();
-            match branches::ensure_no_dirty_path_overlap_with_git(&path, fresh_repository.head.as_deref(), &target_name, &fresh_dirty_paths, branch_git.as_ref()).await {
-                Ok(()) => {}
+            let needs_carry = match branches::ensure_no_dirty_path_overlap_with_git(&path, fresh_repository.head.as_deref(), &target_name, &fresh_dirty_paths, branch_git.as_ref()).await {
+                Ok(()) => false,
+                Err(branches::BranchError::WorktreeDirty) if carry_changes => {
+                    if fresh_repository.state != "normal" || fresh_status.files.iter().any(|f| f.is_conflicted()) {
+                        return Err(TaskFailure::diagnosed(GitFailureCode::PreconditionChanged, "Resolve existing conflicts or finish the running Git operation before switching branches."));
+                    }
+                    true
+                }
                 Err(branches::BranchError::WorktreeDirty) => return Err(TaskFailure::diagnosed(GitFailureCode::PreconditionChanged, "The working tree changed and now overlaps the target branch. Commit or shelve the listed changes before retrying.")),
                 Err(_) => return Err(TaskFailure::command_failed("Could not verify whether local edits overlap the target branch.".into())),
+            };
+            let carried_stash = if needs_carry {
+                command.save_local_changes_for_carry(&path, &target_name, &context).await?
+            } else {
+                None
+            };
+            if let Err(error) = command.execute_branch(&path, BranchCommand::Switch { name: target_name }, context.clone()).await {
+                if let Some(oid) = &carried_stash {
+                    command.rollback_carried_local_changes(&path, oid, &context).await;
+                }
+                return Err(error);
             }
-            command.execute_branch(&path, BranchCommand::Switch { name: target_name }, context).await?;
+            if let Some(oid) = &carried_stash {
+                let restore = command.restore_carried_local_changes(&path, oid, &context).await;
+                let _ = repositories.refresh_metadata(&repo_for_check).await;
+                restore?;
+            }
             repositories
                 .refresh_metadata(&repo_for_check)
                 .await
@@ -1533,6 +1563,7 @@ async fn switch_to_commit(
     state: AppState,
     repo_id: String,
     name: String,
+    carry_changes: bool,
 ) -> Result<(StatusCode, Json<TaskSnapshot>), ApiError> {
     let (target, metadata, oid) = commit_for_checkout(&state, &repo_id, &name).await?;
     branches::ensure_branch_not_current(metadata.head.as_deref(), &oid)
@@ -1548,15 +1579,23 @@ async fn switch_to_commit(
         .filter(|file| file.has_unignored_changes())
         .map(|file| file.path.clone())
         .collect::<Vec<_>>();
-    branches::ensure_no_dirty_path_overlap_between_oids_with_git(
-        &target.repository_path,
-        metadata.head.as_deref(),
-        &oid,
-        &dirty_files,
-        state.branch_git.as_ref(),
-    )
-    .await
-    .map_err(ApiError::from_branch_error)?;
+    if carry_changes {
+        if metadata.state != "normal" || status.files.iter().any(|f| f.is_conflicted()) {
+            return Err(ApiError::state_conflict(
+                "Resolve existing conflicts or finish the running Git operation before checking out.",
+            ));
+        }
+    } else {
+        branches::ensure_no_dirty_path_overlap_between_oids_with_git(
+            &target.repository_path,
+            metadata.head.as_deref(),
+            &oid,
+            &dirty_files,
+            state.branch_git.as_ref(),
+        )
+        .await
+        .map_err(ApiError::from_branch_error)?;
+    }
     let expected_head = metadata.head.clone();
     let expected_branch = metadata.branch.clone();
     let path = target.repository_path;
@@ -1581,12 +1620,34 @@ async fn switch_to_commit(
                 .filter(|file| file.has_unignored_changes())
                 .map(|file| file.path.clone())
                 .collect::<Vec<_>>();
-            match branches::ensure_no_dirty_path_overlap_between_oids_with_git(&path, fresh_repository.head.as_deref(), &oid, &fresh_dirty_paths, branch_git.as_ref()).await {
-                Ok(()) => {}
+            let needs_carry = match branches::ensure_no_dirty_path_overlap_between_oids_with_git(&path, fresh_repository.head.as_deref(), &oid, &fresh_dirty_paths, branch_git.as_ref()).await {
+                Ok(()) => false,
+                Err(branches::BranchError::WorktreeDirty) if carry_changes => {
+                    if fresh_repository.state != "normal" || fresh_status.files.iter().any(|f| f.is_conflicted()) {
+                        return Err(TaskFailure::diagnosed(GitFailureCode::PreconditionChanged, "Resolve existing conflicts or finish the running Git operation before checking out."));
+                    }
+                    true
+                }
                 Err(branches::BranchError::WorktreeDirty) => return Err(TaskFailure::diagnosed(GitFailureCode::PreconditionChanged, "The working tree changed and now overlaps the target commit. Commit or shelve the listed changes before retrying.")),
                 Err(_) => return Err(TaskFailure::command_failed("Could not verify whether local edits overlap the target commit.".into())),
+            };
+            let carried_stash = if needs_carry {
+                let short = oid.get(..8).unwrap_or(&oid);
+                command.save_local_changes_for_carry(&path, short, &context).await?
+            } else {
+                None
+            };
+            if let Err(error) = command.execute_branch(&path, BranchCommand::SwitchDetached { oid }, context.clone()).await {
+                if let Some(stash_oid) = &carried_stash {
+                    command.rollback_carried_local_changes(&path, stash_oid, &context).await;
+                }
+                return Err(error);
             }
-            command.execute_branch(&path, BranchCommand::SwitchDetached { oid }, context).await?;
+            if let Some(stash_oid) = &carried_stash {
+                let restore = command.restore_carried_local_changes(&path, stash_oid, &context).await;
+                let _ = repositories.refresh_metadata(&repo_for_check).await;
+                restore?;
+            }
             repositories
                 .refresh_metadata(&repo_for_check)
                 .await
@@ -1603,6 +1664,7 @@ async fn switch_to_remote_branch(
     state: AppState,
     repo_id: String,
     name: String,
+    carry_changes: bool,
 ) -> Result<(StatusCode, Json<TaskSnapshot>), ApiError> {
     let target = state
         .repository_targets
@@ -1614,6 +1676,18 @@ async fn switch_to_remote_branch(
         .refresh_metadata(&repo_id)
         .await
         .map_err(ApiError::from_repository_error)?;
+    if carry_changes {
+        let status = state
+            .status
+            .snapshot(&repo_id)
+            .await
+            .map_err(ApiError::from_repository_error)?;
+        if metadata.state != "normal" || status.files.iter().any(|f| f.is_conflicted()) {
+            return Err(ApiError::state_conflict(
+                "Resolve existing conflicts or finish the running Git operation before switching branches.",
+            ));
+        }
+    }
     plan_remote_switch(
         &state,
         &target.repository_path,
@@ -1681,25 +1755,52 @@ async fn switch_to_remote_branch(
                 .filter(|file| file.has_unignored_changes())
                 .map(|file| file.path.clone())
                 .collect::<Vec<_>>();
-            match branches::ensure_no_dirty_path_overlap_with_git(&path, fresh_repository.head.as_deref(), &checkout_ref, &fresh_dirty_paths, state.branch_git.as_ref()).await {
-                Ok(()) => {}
+            let needs_carry = match branches::ensure_no_dirty_path_overlap_with_git(&path, fresh_repository.head.as_deref(), &checkout_ref, &fresh_dirty_paths, state.branch_git.as_ref()).await {
+                Ok(()) => false,
+                Err(branches::BranchError::WorktreeDirty) if carry_changes => {
+                    if fresh_repository.state != "normal" || fresh_status.files.iter().any(|f| f.is_conflicted()) {
+                        return Err(TaskFailure::diagnosed(GitFailureCode::PreconditionChanged, "Resolve existing conflicts or finish the running Git operation before switching branches."));
+                    }
+                    true
+                }
                 Err(branches::BranchError::WorktreeDirty) => return Err(TaskFailure::diagnosed(GitFailureCode::PreconditionChanged, "Local edits overlap files that differ on the remote branch. Commit or shelve the listed changes before retrying.")),
                 Err(_) => return Err(TaskFailure::command_failed("Could not verify whether local edits overlap the remote branch.".into())),
-            }
-            if plan.creates_local_branch {
+            };
+            let carried_stash = if needs_carry {
+                state.git_commands.save_local_changes_for_carry(&path, &name, &context).await?
+            } else {
+                None
+            };
+            let switched = if plan.creates_local_branch {
                 state.git_commands.execute_branch(&path, BranchCommand::SwitchTracking {
                     local_branch: plan.local_branch.clone(),
                     remote_ref: name.clone(),
-                }, context).await?;
+                }, context.clone()).await
             } else {
-                if let Some((expected_oid, new_oid)) = fast_forward {
+                let ff_res = if let Some((expected_oid, new_oid)) = fast_forward {
                     state.git_commands.execute_branch(&path, BranchCommand::FastForward {
                         name: plan.local_branch.clone(),
                         new_oid,
                         expected_oid,
-                    }, context.clone()).await?;
+                    }, context.clone()).await
+                } else {
+                    Ok(())
+                };
+                match ff_res {
+                    Ok(()) => state.git_commands.execute_branch(&path, BranchCommand::Switch { name: plan.local_branch.clone() }, context.clone()).await,
+                    Err(err) => Err(err),
                 }
-                state.git_commands.execute_branch(&path, BranchCommand::Switch { name: plan.local_branch.clone() }, context).await?;
+            };
+            if let Err(error) = switched {
+                if let Some(stash_oid) = &carried_stash {
+                    state.git_commands.rollback_carried_local_changes(&path, stash_oid, &context).await;
+                }
+                return Err(error);
+            }
+            if let Some(stash_oid) = &carried_stash {
+                let restore = state.git_commands.restore_carried_local_changes(&path, stash_oid, &context).await;
+                let _ = state.repositories.refresh_metadata(&repo_for_check).await;
+                restore?;
             }
             state.repositories
                 .refresh_metadata(&repo_for_check)

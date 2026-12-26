@@ -3,7 +3,10 @@ use std::{
     path::Path,
 };
 
-use crate::{domain::workflow::WorkflowOperation, ports::conflicts::ConflictGitPort};
+use crate::{
+    domain::{git_result::GitFailureCode, workflow::WorkflowOperation},
+    ports::conflicts::ConflictGitPort,
+};
 
 use super::{
     capture_git_output, run_command, status, workflow_command_result, GitCommandService,
@@ -65,6 +68,199 @@ impl GitCommandService {
             }
         }
         result
+    }
+
+    /// Saves staged, unstaged, and untracked local changes into a uniquely tagged Git stash so a
+    /// branch switch or pull can proceed without blocking and restore them on the target state.
+    pub(crate) async fn save_local_changes_for_carry(
+        &self,
+        path: &Path,
+        label: &str,
+        task: &TaskContext,
+    ) -> Result<Option<String>, TaskFailure> {
+        let message = format!("GitCrest carry {label} ({})", task.task_id());
+        run_command(
+            &self.git_program,
+            vec![
+                "stash".into(),
+                "push".into(),
+                "--include-untracked".into(),
+                "-m".into(),
+                message.clone().into(),
+            ],
+            None,
+            None,
+            Vec::new(),
+            vec![("GIT_EDITOR".into(), "true".into())],
+            Some(path),
+            "Preserve local changes",
+            task.clone(),
+        )
+        .await?;
+        let entries = capture_git_output(
+            &self.git_program,
+            path,
+            ["stash", "list", "--format=%H %gs"],
+            MAX_PATH_OUTPUT,
+        )
+        .await?;
+        let suffix = format!(": {message}");
+        let stash = String::from_utf8_lossy(&entries).lines().find_map(|entry| {
+            let (oid, subject) = entry.split_once(' ')?;
+            subject.ends_with(&suffix).then(|| oid.to_owned())
+        });
+        if let Some(oid) = &stash {
+            task.log(format!(
+                "Preserved local changes in Git Stash ({oid}) before {label}."
+            ))
+            .await;
+        }
+        Ok(stash)
+    }
+
+    /// Reapplies a carried stash onto the new HEAD using a 3-way merge. Preserves staged state when
+    /// it applies cleanly, keeps the backup stash on conflict, and drops it only after clean apply.
+    pub(crate) async fn restore_carried_local_changes(
+        &self,
+        path: &Path,
+        stash: &str,
+        task: &TaskContext,
+    ) -> Result<(), TaskFailure> {
+        let base_tree = capture_git_output(
+            &self.git_program,
+            path,
+            ["rev-parse", &format!("{stash}^1^{{tree}}")],
+            1024,
+        )
+        .await
+        .ok();
+        let index_tree = capture_git_output(
+            &self.git_program,
+            path,
+            ["rev-parse", &format!("{stash}^2^{{tree}}")],
+            1024,
+        )
+        .await
+        .ok();
+        let has_staged = matches!((base_tree, index_tree), (Some(a), Some(b)) if a != b);
+
+        let mut applied_cleanly = false;
+        if has_staged {
+            let indexed = run_command(
+                &self.git_program,
+                vec![
+                    "stash".into(),
+                    "apply".into(),
+                    "--index".into(),
+                    "--quiet".into(),
+                    stash.into(),
+                ],
+                None,
+                None,
+                Vec::new(),
+                Vec::new(),
+                Some(path),
+                "Restore local changes (with index)",
+                task.clone(),
+            )
+            .await;
+            match indexed {
+                Ok(()) => applied_cleanly = true,
+                Err(error) => {
+                    let conflicted = status::read_worktree_state(&self.git_program, path)
+                        .await
+                        .is_ok_and(|state| !state.conflicted_paths.is_empty());
+                    if conflicted {
+                        return Err(error.with_code(
+                            GitFailureCode::RestoreConflict,
+                            format!(
+                                "Local changes were carried over with conflicts. Resolve the conflicted files to continue. Backup kept in Git Stash ({stash})."
+                            ),
+                        ));
+                    }
+                    // Index-only conflict without touching worktree: retry without `--index`.
+                }
+            }
+        }
+
+        if !applied_cleanly {
+            if let Err(error) = run_command(
+                &self.git_program,
+                vec!["stash".into(), "apply".into(), "--quiet".into(), stash.into()],
+                None,
+                None,
+                Vec::new(),
+                Vec::new(),
+                Some(path),
+                "Restore local changes",
+                task.clone(),
+            )
+            .await
+            {
+                let conflicted = status::read_worktree_state(&self.git_program, path)
+                    .await
+                    .is_ok_and(|state| !state.conflicted_paths.is_empty());
+                if conflicted {
+                    return Err(error.with_code(
+                        GitFailureCode::RestoreConflict,
+                        format!(
+                            "Local changes were carried over with conflicts. Resolve the conflicted files to continue. Backup kept in Git Stash ({stash})."
+                        ),
+                    ));
+                }
+                return Err(error.with_message(format!(
+                    "The operation finished, but local changes could not be restored automatically. Your backup is preserved in Git Stash ({stash})."
+                )));
+            }
+        }
+
+        if crate::features::stash::ops::drop_entry(path, stash)
+            .await
+            .is_err()
+        {
+            task.log(format!(
+                "Local changes were restored. The backup was left in Git Stash ({stash})."
+            ))
+            .await;
+        }
+        Ok(())
+    }
+
+    /// Restores preserved changes back onto the original commit if an operation failed before
+    /// modifying HEAD or leaving conflicts; otherwise keeps the backup stash intact.
+    pub(crate) async fn rollback_carried_local_changes(
+        &self,
+        path: &Path,
+        stash: &str,
+        task: &TaskContext,
+    ) {
+        let can_restore = status::read_worktree_state(&self.git_program, path)
+            .await
+            .is_ok_and(|state| state.operation.is_none() && state.dirty_paths.is_empty())
+            && matches!(
+                (
+                    capture_git_output(&self.git_program, path, ["rev-parse", "HEAD"], 1024).await,
+                    capture_git_output(
+                        &self.git_program,
+                        path,
+                        ["rev-parse", &format!("{stash}^1")],
+                        1024,
+                    )
+                    .await,
+                ),
+                (Ok(head), Ok(base)) if head == base
+            );
+        if !can_restore
+            || self
+                .restore_carried_local_changes(path, stash, task)
+                .await
+                .is_err()
+        {
+            task.log(format!(
+                "Local changes are safely backed up in Git Stash ({stash})."
+            ))
+            .await;
+        }
     }
 }
 

@@ -9561,6 +9561,291 @@ async fn stash_partial_apply_restores_only_selected_files_and_preserves_rest() {
 }
 
 #[tokio::test]
+async fn branch_switch_carry_changes_preserves_and_restores_overlapping_edits_without_blocking() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("branch-carry-repo");
+    std::fs::create_dir(&root).unwrap();
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).trim().to_owned()
+    };
+    git(&["init", "--quiet"]);
+    git(&["config", "user.name", "GitCrest Test"]);
+    git(&["config", "user.email", "gitcrest-test@example.invalid"]);
+    std::fs::write(root.join("shared.txt"), "line1\nline2\nline3\nline4\nline5\n").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "--quiet", "-m", "base"]);
+    let base_branch = git(&["branch", "--show-current"]);
+
+    // Branch `feature-clean` changes line5 (non-conflicting overlap with line1 local edit).
+    git(&["checkout", "-b", "feature-clean"]);
+    std::fs::write(
+        root.join("shared.txt"),
+        "line1\nline2\nline3\nline4\nline5-branch-b\n",
+    )
+    .unwrap();
+    git(&["commit", "-am", "branch b edits line5"]);
+
+    // Branch `feature-conflict` changes line1 (conflicts with line1 local edit).
+    git(&["checkout", &base_branch]);
+    git(&["checkout", "-b", "feature-conflict"]);
+    std::fs::write(
+        root.join("shared.txt"),
+        "line1-branch-c\nline2\nline3\nline4\nline5\n",
+    )
+    .unwrap();
+    git(&["commit", "-am", "branch c edits line1"]);
+
+    git(&["checkout", &base_branch]);
+    // Local uncommitted work on base_branch: overlapping edit + staged file + untracked file.
+    std::fs::write(
+        root.join("shared.txt"),
+        "line1-local\nline2\nline3\nline4\nline5\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("staged.txt"), "staged-content\n").unwrap();
+    git(&["add", "staged.txt"]);
+    std::fs::write(root.join("note.txt"), "untracked-note\n").unwrap();
+
+    let app = test_app(None);
+    let opened = app
+        .clone()
+        .oneshot(json_request(
+            Method::POST,
+            "/api/v1/repositories",
+            &serde_json::json!({ "path": root }).to_string(),
+        ))
+        .await
+        .unwrap();
+    let body = to_bytes(opened.into_body(), usize::MAX).await.unwrap();
+    let repo_id = serde_json::from_slice::<serde_json::Value>(&body).unwrap()["repoId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let switch_uri = format!("/api/v1/repositories/{repo_id}/branches/switch");
+
+    // Without carryChanges, overlapping dirty paths are still refused (409).
+    let blocked = app
+        .clone()
+        .oneshot(json_request(
+            Method::POST,
+            &switch_uri,
+            &serde_json::json!({ "name": "feature-clean" }).to_string(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(blocked.status(), StatusCode::CONFLICT);
+
+    // With carryChanges: true, switching succeeds non-blocking and merges local edits onto branch b!
+    let carried = app
+        .clone()
+        .oneshot(json_request(
+            Method::POST,
+            &switch_uri,
+            &serde_json::json!({ "name": "feature-clean", "carryChanges": true }).to_string(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(carried.status(), StatusCode::ACCEPTED);
+    let body = to_bytes(carried.into_body(), usize::MAX).await.unwrap();
+    let task: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(
+        wait_for_task(&app, task["taskId"].as_str().unwrap()).await["status"],
+        "succeeded"
+    );
+    assert_eq!(git(&["branch", "--show-current"]), "feature-clean");
+    assert_eq!(
+        std::fs::read_to_string(root.join("shared.txt"))
+            .unwrap()
+            .replace("\r\n", "\n"),
+        "line1-local\nline2\nline3\nline4\nline5-branch-b\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("staged.txt"))
+            .unwrap()
+            .trim_end(),
+        "staged-content"
+    );
+    assert!(git(&["diff", "--cached", "--name-only"])
+        .lines()
+        .any(|p| p == "staged.txt"));
+    assert_eq!(
+        std::fs::read_to_string(root.join("note.txt"))
+            .unwrap()
+            .trim_end(),
+        "untracked-note"
+    );
+    assert!(git(&["stash", "list"]).is_empty());
+
+    // Switching to `feature-conflict` enters waitingForInput (RESTORE_CONFLICT) with backup retained,
+    // and workflow recovery Continue finishes cleanly after resolution.
+    let conflicted = app
+        .clone()
+        .oneshot(json_request(
+            Method::POST,
+            &switch_uri,
+            &serde_json::json!({ "name": "feature-conflict", "carryChanges": true }).to_string(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(conflicted.status(), StatusCode::ACCEPTED);
+    let body = to_bytes(conflicted.into_body(), usize::MAX).await.unwrap();
+    let task: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let waiting =
+        wait_for_task_status(&app, task["taskId"].as_str().unwrap(), "waitingForInput").await;
+    assert_eq!(waiting["failureCode"], "RESTORE_CONFLICT");
+    assert_eq!(git(&["branch", "--show-current"]), "feature-conflict");
+    assert!(!git(&["stash", "list"]).is_empty());
+
+    std::fs::write(
+        root.join("shared.txt"),
+        "line1-resolved\nline2\nline3\nline4\nline5\n",
+    )
+    .unwrap();
+    git(&["add", "--", "shared.txt"]);
+    let recovery = app
+        .clone()
+        .oneshot(json_request_with_token(
+            Method::POST,
+            &format!("/api/v1/repositories/{repo_id}/workflows/recovery"),
+            &serde_json::json!({
+                "taskId": waiting["taskId"],
+                "action": "continue",
+                "expectedOperation": "resolveConflicts",
+                "expectedHeadOid": git(&["rev-parse", "HEAD"]),
+                "expectedConflictedPaths": []
+            })
+            .to_string(),
+            CONFLICT_TOKEN,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(recovery.status(), StatusCode::ACCEPTED);
+    let body = to_bytes(recovery.into_body(), usize::MAX).await.unwrap();
+    let recovery: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(
+        wait_for_task(&app, recovery["taskId"].as_str().unwrap()).await["status"],
+        "succeeded"
+    );
+}
+
+#[tokio::test]
+async fn pull_with_preserve_changes_carries_local_edits_across_rebase() {
+    let directory = tempfile::tempdir().unwrap();
+    let bare = directory.path().join("origin.git");
+    let local = directory.path().join("local");
+    let peer = directory.path().join("peer");
+    let run = |dir: &std::path::Path, args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).trim().to_owned()
+    };
+    std::fs::create_dir(&bare).unwrap();
+    run(&bare, &["init", "--bare", "--quiet"]);
+    std::fs::create_dir(&local).unwrap();
+    run(&local, &["init", "--quiet"]);
+    run(&local, &["config", "user.name", "GitCrest Test"]);
+    run(&local, &["config", "user.email", "gitcrest-test@example.invalid"]);
+    std::fs::write(local.join("app.txt"), "line1\nline2\nline3\nline4\nline5\n").unwrap();
+    run(&local, &["add", "."]);
+    run(&local, &["commit", "--quiet", "-m", "initial"]);
+    let branch = run(&local, &["branch", "--show-current"]);
+    run(&local, &["remote", "add", "origin", bare.to_str().unwrap()]);
+    run(&local, &["push", "-u", "origin", &branch]);
+
+    // Peer pushes an upstream commit touching line5.
+    let clone_out = std::process::Command::new("git")
+        .args(["clone", "--quiet", bare.to_str().unwrap(), peer.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(clone_out.status.success());
+    run(&peer, &["config", "user.name", "Peer"]);
+    run(&peer, &["config", "user.email", "peer@example.invalid"]);
+    std::fs::write(peer.join("app.txt"), "line1\nline2\nline3\nline4\nline5-remote\n").unwrap();
+    run(&peer, &["commit", "-am", "remote edit"]);
+    run(&peer, &["push", "origin", &branch]);
+
+    // Fetch in local, then make uncommitted overlapping edit + untracked file.
+    run(&local, &["fetch", "origin"]);
+    let local_oid = run(&local, &["rev-parse", "HEAD"]);
+    let tracking_oid = run(&local, &["rev-parse", &format!("origin/{branch}")]);
+    std::fs::write(local.join("app.txt"), "line1-local\nline2\nline3\nline4\nline5\n").unwrap();
+    std::fs::write(local.join("draft.txt"), "draft\n").unwrap();
+
+    let app = test_app(None);
+    let opened = app
+        .clone()
+        .oneshot(json_request(
+            Method::POST,
+            "/api/v1/repositories",
+            &serde_json::json!({ "path": local }).to_string(),
+        ))
+        .await
+        .unwrap();
+    let body = to_bytes(opened.into_body(), usize::MAX).await.unwrap();
+    let repo_id = serde_json::from_slice::<serde_json::Value>(&body).unwrap()["repoId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let pulled = app
+        .clone()
+        .oneshot(json_request(
+            Method::POST,
+            &format!("/api/v1/repositories/{repo_id}/pull"),
+            &serde_json::json!({
+                "expectedLocalOid": local_oid,
+                "expectedTrackingOid": tracking_oid,
+                "strategy": "rebase",
+                "preserveChanges": true
+            })
+            .to_string(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(pulled.status(), StatusCode::ACCEPTED);
+    let body = to_bytes(pulled.into_body(), usize::MAX).await.unwrap();
+    let task: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(
+        wait_for_task(&app, task["taskId"].as_str().unwrap()).await["status"],
+        "succeeded"
+    );
+    assert_eq!(run(&local, &["rev-parse", "HEAD"]), tracking_oid);
+    assert_eq!(
+        std::fs::read_to_string(local.join("app.txt"))
+            .unwrap()
+            .replace("\r\n", "\n"),
+        "line1-local\nline2\nline3\nline4\nline5-remote\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(local.join("draft.txt"))
+            .unwrap()
+            .trim_end(),
+        "draft"
+    );
+    assert!(run(&local, &["stash", "list"]).is_empty());
+}
+
+#[tokio::test]
 async fn background_fetch_runs_as_its_own_operation_and_is_skipped_while_a_task_runs() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().join("bg-repo");

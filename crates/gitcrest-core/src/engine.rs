@@ -1507,6 +1507,7 @@ impl ScopedCoreHandle {
             expected_local_oid: preview.local_oid,
             expected_tracking_oid: preview.tracking_oid,
             strategy: PullStrategy::Merge,
+            preserve_changes: true,
         };
         let (_, axum::Json(task)) = remotes::handlers::pull_repository(
             axum::extract::State(self.engine.state.clone()),
@@ -1527,6 +1528,7 @@ impl ScopedCoreHandle {
         name: &str,
         remote: bool,
         commit: bool,
+        carry_changes: bool,
     ) -> Result<TaskSnapshot, EngineError> {
         self.require_main_write()?;
         let (_, axum::Json(task)) = branches::handlers::switch_repository_branch(
@@ -1536,6 +1538,7 @@ impl ScopedCoreHandle {
                 name: name.to_owned(),
                 remote,
                 commit,
+                carry_changes,
             })),
         )
         .await?;

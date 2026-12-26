@@ -108,6 +108,10 @@ pub(crate) struct PullRequest {
     pub(crate) expected_local_oid: String,
     pub(crate) expected_tracking_oid: String,
     pub(crate) strategy: crate::features::remotes::pull::PullStrategy,
+    /// Local-first non-blocking pull: preserve uncommitted changes before pulling and restore them
+    /// afterward when the working tree would otherwise block merge or rebase.
+    #[serde(default)]
+    pub(crate) preserve_changes: bool,
 }
 
 #[derive(Deserialize)]

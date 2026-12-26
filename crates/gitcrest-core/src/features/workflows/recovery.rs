@@ -10,11 +10,16 @@ use crate::{
 
 pub(crate) fn workflow_operation_for_task(operation: &str) -> Option<WorkflowOperation> {
     match operation {
-        "resolveConflicts" | "stashApply" | "stashPop" => Some(WorkflowOperation::ResolveConflicts),
-        "merge" | "pullMerge" => Some(WorkflowOperation::Merge),
+        "resolveConflicts"
+        | "stashApply"
+        | "stashPop"
+        | "branchSwitch"
+        | "branchSwitchCommit"
+        | "branchSwitchRemote" => Some(WorkflowOperation::ResolveConflicts),
+        "merge" | "pullMerge" | "pullMergeCarry" => Some(WorkflowOperation::Merge),
         "cherryPick" => Some(WorkflowOperation::CherryPick),
         "revert" => Some(WorkflowOperation::Revert),
-        "rebase" | "pullRebase" => Some(WorkflowOperation::Rebase),
+        "rebase" | "pullRebase" | "pullRebaseCarry" => Some(WorkflowOperation::Rebase),
         value if shelf_apply_shelf_id(value).is_some() => Some(WorkflowOperation::ShelfApply),
         value if stash_apply_recovery(value).is_some() => Some(WorkflowOperation::ResolveConflicts),
         _ => None,
@@ -57,6 +62,7 @@ pub(crate) async fn read_task_recovery_preflight<G: GitReadPort>(
     repository_path: &Path,
 ) -> Result<workflows::WorkflowRecoveryPreflight, ApiError> {
     let operation = workflow_operation_for_task(task_operation);
+    let is_carry_pull = matches!(task_operation, "pullMergeCarry" | "pullRebaseCarry");
     let preflight = if matches!(
         operation,
         Some(WorkflowOperation::ShelfApply | WorkflowOperation::ResolveConflicts)
@@ -69,13 +75,29 @@ pub(crate) async fn read_task_recovery_preflight<G: GitReadPort>(
         )
         .await
     } else {
-        workflows::read_recovery_preflight(
+        match workflows::read_recovery_preflight(
             git,
             repo_id.to_owned(),
             task_id.to_owned(),
             repository_path,
         )
         .await
+        {
+            Err(crate::domain::error::WorkflowError::NoActiveOperation) if is_carry_pull => {
+                workflows::read_shelf_apply_preflight(
+                    git,
+                    repo_id.to_owned(),
+                    task_id.to_owned(),
+                    repository_path,
+                )
+                .await
+                .map(|mut preview| {
+                    preview.operation = WorkflowOperation::ResolveConflicts;
+                    preview
+                })
+            }
+            other => other,
+        }
     };
     preflight
         .map(|mut preview| {

@@ -213,7 +213,7 @@ pub(crate) async fn import_patch(
 }
 
 /// Looks up the current stash index for the reviewed commit immediately before dropping it.
-pub(super) async fn drop_entry(repository_path: &Path, oid: &str) -> Result<(), StashError> {
+pub(crate) async fn drop_entry(repository_path: &Path, oid: &str) -> Result<(), StashError> {
     let index = index_of(repository_path, oid).await?;
     let reference = format!("stash@{{{index}}}");
     let (success, _) = git_output(

@@ -1449,6 +1449,7 @@ impl ScopedCoreHandle {
         strategy: &str,
         expected_local_oid: &str,
         expected_tracking_oid: &str,
+        preserve_changes: bool,
     ) -> Result<TaskSnapshot, EngineError> {
         self.require_main_write()?;
         let strat = match strategy {
@@ -1468,6 +1469,7 @@ impl ScopedCoreHandle {
                 expected_local_oid: expected_local_oid.to_owned(),
                 expected_tracking_oid: expected_tracking_oid.to_owned(),
                 strategy: strat,
+                preserve_changes,
             })),
         )
         .await?;

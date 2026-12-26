@@ -762,7 +762,7 @@ export function Phase4Dialogs() {
               disabled={() => {
                 const p = pullPreview();
                 if (pullLoading() || !p) return true;
-                return pullStrategy() === "merge" ? !p.canPullMerge : !p.canPullRebase;
+                return p.hasConflicts || p.operationInProgress;
               }}
               onPress={async () => {
                 const d = activeDialog();
@@ -774,6 +774,7 @@ export function Phase4Dialogs() {
                     pullStrategy(),
                     p.localOid,
                     p.trackingOid,
+                    true,
                   );
                   closeDialog();
                   pushNotice("success", `Pull (${pullStrategy()}) started`);
@@ -818,9 +819,23 @@ export function Phase4Dialogs() {
                   onPress={() => pullStrategy.set("rebase")}
                 />
               </View>
-              {!p.isClean ? (
-                <Text class={`text-[12px] ${palette().warningText}`}>
-                  Local changes detected ({p.dirtyPaths.length} file(s)). Rebase requires a clean worktree.
+              {p.hasConflicts || p.operationInProgress ? (
+                <Text class={`text-[12px] ${palette().dangerText}`}>
+                  {() =>
+                    uiText(
+                      "当前仓库存在未解决的冲突或进行中的 Git 操作，请先完成后再拉取。",
+                      "Resolve existing conflicts or finish the running Git operation before pulling.",
+                    )
+                  }
+                </Text>
+              ) : !p.isClean ? (
+                <Text class={`text-[12px] ${palette().textSecondary}`}>
+                  {() =>
+                    uiText(
+                      `检测到 ${p.dirtyPaths.length} 个未提交文件：拉取时将自动保护本地改动并在拉取完成后恢复（若产生冲突将保留备份并进入冲突解决）。`,
+                      `${p.dirtyPaths.length} uncommitted file(s) detected: local changes will be preserved automatically before pulling and restored afterward.`,
+                    )
+                  }
                 </Text>
               ) : null}
             </View>

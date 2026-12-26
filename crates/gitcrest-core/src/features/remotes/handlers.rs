@@ -139,7 +139,12 @@ pub(crate) async fn pull_repository(
             "The local branch or tracked upstream changed after preflight. Refresh the preview before pulling.",
         ));
     }
-    if !preflight.can_pull(request.strategy.into()) {
+    let strategy = RemotePullStrategy::from(request.strategy);
+    let preserve_changes = request.preserve_changes;
+    if preflight.has_conflicts
+        || preflight.operation_in_progress
+        || (!preserve_changes && !preflight.can_pull(strategy))
+    {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
             ApiErrorCode::PullRequiresClean,
@@ -147,16 +152,19 @@ pub(crate) async fn pull_repository(
         ));
     }
     let command = state.remote_commands.clone();
+    let git_commands = state.git_commands.clone();
     let path = target.repository_path;
     let operation_command = RemotePullCommand::from(&preflight);
     let git_reader = state.remote_preflight_read.clone();
     let recovery = state.remote_pull_recovery.clone();
     let pull_state = state.clone();
     let task_repo_id = repo_id.clone();
-    let strategy = RemotePullStrategy::from(request.strategy);
-    let operation = match strategy {
-        RemotePullStrategy::Merge => "pullMerge",
-        RemotePullStrategy::Rebase => "pullRebase",
+    let needs_preserve_hint = preserve_changes && !preflight.can_pull(strategy);
+    let operation = match (strategy, needs_preserve_hint) {
+        (RemotePullStrategy::Merge, true) => "pullMergeCarry",
+        (RemotePullStrategy::Merge, false) => "pullMerge",
+        (RemotePullStrategy::Rebase, true) => "pullRebaseCarry",
+        (RemotePullStrategy::Rebase, false) => "pullRebase",
     };
     let task = state
         .tasks
@@ -169,19 +177,46 @@ pub(crate) async fn pull_repository(
                 let current = read_pull_preview(&pull_state, task_repo_id).await.map_err(|_| {
                     TaskFailure::command_failed("Pull preflight could not be revalidated. Review repository state.".into())
                 })?;
+                let can_proceed = !current.has_conflicts
+                    && !current.operation_in_progress
+                    && (preserve_changes || current.can_pull(strategy));
                 if current.local_oid != operation_command.local_oid
                     || current.tracking_oid != operation_command.tracking_oid
                     || current.remote_name != operation_command.remote_name
                     || current.remote_branch != operation_command.remote_branch
                     || current.local_branch != operation_command.local_branch
-                    || !current.can_pull(strategy)
+                    || !can_proceed
                 {
                     return Err(TaskFailure::diagnosed(GitFailureCode::PreconditionChanged, "Pull preflight became stale or the worktree is no longer clean. Review repository state before pulling."));
                 }
+                let needs_preserve = preserve_changes && !current.can_pull(strategy);
+                let carried_stash = if needs_preserve {
+                    git_commands
+                        .save_local_changes_for_carry(&path, "pull", &context)
+                        .await?
+                } else {
+                    None
+                };
                 match command
-                    .pull(&path, operation_command.clone(), strategy, context)
+                    .pull(&path, operation_command.clone(), strategy, context.clone())
                     .await
                 {
+                    Ok(()) => {
+                        if let Some(stash_oid) = &carried_stash {
+                            git_commands
+                                .restore_carried_local_changes(&path, stash_oid, &context)
+                                .await?;
+                        }
+                        Ok(None)
+                    }
+                    Err(TaskFailure::Cancelled) if carried_stash.is_some() => {
+                        if let Some(stash_oid) = &carried_stash {
+                            git_commands
+                                .rollback_carried_local_changes(&path, stash_oid, &context)
+                                .await;
+                        }
+                        Err(TaskFailure::Cancelled)
+                    }
                     Err(TaskFailure::Cancelled) if !current.is_clean => {
                         // Never reset a dirty starting worktree to reconcile cancellation.
                         Err(TaskFailure::command_failed("Pull was cancelled with pre-existing local changes. Its outcome could not be verified; local changes were left in place. Refresh repository state before retrying.".into()))
@@ -195,10 +230,17 @@ pub(crate) async fn pull_repository(
                             recovery.as_ref(),
                         )
                         .await
+                        .map(|()| None)
                     }
-                    result => result,
+                    Err(error) => {
+                        if let Some(stash_oid) = &carried_stash {
+                            git_commands
+                                .rollback_carried_local_changes(&path, stash_oid, &context)
+                                .await;
+                        }
+                        Err(error)
+                    }
                 }
-                .map(|()| None)
             },
         )
         .await

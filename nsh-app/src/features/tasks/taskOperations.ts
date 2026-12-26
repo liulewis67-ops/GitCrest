@@ -9,9 +9,20 @@ export function isStashRestoreOperation(operation: string): boolean {
 
 export function supportsWorkflowRecovery(operation: string): boolean {
   return (
-    ["resolveConflicts", "merge", "cherryPick", "revert", "rebase", "pullMerge", "pullRebase"].includes(
-      operation,
-    ) ||
+    [
+      "resolveConflicts",
+      "merge",
+      "cherryPick",
+      "revert",
+      "rebase",
+      "pullMerge",
+      "pullRebase",
+      "pullMergeCarry",
+      "pullRebaseCarry",
+      "branchSwitch",
+      "branchSwitchCommit",
+      "branchSwitchRemote",
+    ].includes(operation) ||
     operation.startsWith("shelfApply:") ||
     isStashRestoreOperation(operation)
   );

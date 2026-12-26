@@ -47,6 +47,10 @@ pub(crate) struct SwitchBranchRequest {
     /// `name` is a commit id: it is checked out with a detached HEAD.
     #[serde(default)]
     pub(crate) commit: bool,
+    /// Local-first non-blocking switch: preserve overlapping uncommitted changes before switching
+    /// and 3-way restore them onto the target branch/commit instead of rejecting with 409.
+    #[serde(default)]
+    pub(crate) carry_changes: bool,
 }
 
 #[derive(Deserialize)]
