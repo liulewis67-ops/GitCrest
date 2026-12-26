@@ -109,10 +109,31 @@ mod tests {
 
         assert_eq!(dto_a.repo_id, "repo-a");
         assert_eq!(dto_a.changed_paths_count, 2);
+        assert!(dto_a.payload_json.is_empty());
         assert_eq!(dto_b.repo_id, "repo-b");
         assert!(dto_b.full_refresh);
         assert_eq!(bridge.repo_revision("repo-a"), 1);
         assert_eq!(bridge.repo_revision("repo-b"), 1);
+
+        let ev_pipe = EventEnvelope {
+            event_id: "3".to_owned(),
+            protocol_version: 1,
+            repo_id: Some("repo-a".to_owned()),
+            event_type: "pipeline.trigger.pending".to_owned(),
+            occurred_at_ms: 1002,
+            payload: serde_json::json!({
+                "runId": "run-42",
+                "ruleId": "rule-1",
+                "ruleName": "Auto merge",
+                "sourceBranch": "feature/demo",
+                "targets": ["develop"],
+                "protectedTarget": false,
+            }),
+        };
+        let dto_pipe = bridge.publish_envelope(&ev_pipe);
+        assert_eq!(dto_pipe.event_type, "pipeline.trigger.pending");
+        assert!(dto_pipe.payload_json.contains("\"runId\":\"run-42\""));
+        assert!(dto_pipe.payload_json.contains("\"targets\":[\"develop\"]"));
         assert_eq!(bridge.repo_revision("repo-c"), 0);
 
         let recv_a = rx.try_recv().unwrap();

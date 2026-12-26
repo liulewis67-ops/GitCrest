@@ -25,6 +25,7 @@ import { DiffWindowApp, type DiffWindowParams } from "./features/diff/DiffWindow
 import { HistoryWorkbench } from "./features/history/HistoryWorkbench";
 import { buildCommitActionItems } from "./features/history/commitMenuItems";
 import { OperationRecoveryBanner } from "./features/operations/OperationRecoveryBanner";
+import { PipelineTriggerDialog } from "./features/pipelines/PipelineTriggerDialog";
 import { SettingsPage } from "./features/settings/SettingsPage";
 import { TaskCenterDialog } from "./features/tasks";
 import { AppTitlebar } from "./features/titlebar/AppTitlebar";
@@ -62,6 +63,7 @@ import {
   openRepoIds,
   openRepository,
   openTaskCenterForTask,
+  pendingPipelineTriggers,
   pushNotice,
   quickSettingsOpen,
   refreshAiConfigured,
@@ -102,6 +104,7 @@ function MainWindowApp() {
       newRepoMenuOpen() ||
       commandPaletteOpen() ||
       activeDialog() !== null ||
+      pendingPipelineTriggers().length > 0 ||
       taskDrawerOpen() ||
       floatingCommitMenu() !== null ||
       floatingContextMenu() !== null ||
@@ -410,6 +413,9 @@ function MainWindowApp() {
           </View>
         </Scroll>
       </Dialog>
+
+      {/* Automatic afterPush / afterCommit Automation Trigger Dialog */}
+      <PipelineTriggerDialog />
 
       {/* Task Center Dialog (v0.1.13 `.taskCenter` + `.taskLedger` + recovery & collapsible logs) */}
       <TaskCenterDialog />

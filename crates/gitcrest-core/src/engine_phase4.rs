@@ -1969,6 +1969,62 @@ impl ScopedCoreHandle {
         Ok(pipeline_run_to_summary(run))
     }
 
+    /// Confirm a pending `afterPush`/`afterCommit` pipeline run, optionally restricted to a
+    /// user-selected subset of target branches.
+    pub async fn confirm_pipeline_run(
+        &self,
+        repo_id: &str,
+        run_id: &str,
+        targets: Option<Vec<String>>,
+    ) -> Result<PipelineRunSummary, EngineError> {
+        self.require_main_write()?;
+        let filtered_targets = targets.filter(|list| !list.is_empty());
+        let run = self
+            .engine
+            .state
+            .pipelines
+            .start_run(
+                repo_id,
+                StartRun::Confirm {
+                    run_id: run_id.to_owned(),
+                    targets: filtered_targets,
+                },
+            )
+            .await
+            .map_err(map_pipeline_err)?;
+        Ok(pipeline_run_to_summary(run))
+    }
+
+    /// Return the effective pipeline execution mode (`"temporaryWorktree"` | `"switchInPlace"`)
+    /// for a repository.
+    pub async fn get_pipeline_execution_mode(
+        &self,
+        repo_id: &str,
+    ) -> Result<String, EngineError> {
+        self.require_repo_read(repo_id)?;
+        let store = self.engine.state.pipeline_store.clone();
+        let rid = repo_id.to_owned();
+        let mode = tokio::task::spawn_blocking(move || {
+            let app = store.pipeline_app_settings()?;
+            let repo = store.pipeline_repository_settings(&rid)?;
+            Ok::<_, crate::domain::error::RepositoryError>(app.resolve(repo).execution_mode)
+        })
+        .await
+        .map_err(|e| EngineError::Api {
+            status: 500,
+            message: format!("Could not read pipeline settings: {e}"),
+        })?
+        .map_err(|_| EngineError::Api {
+            status: 503,
+            message: "Pipeline settings storage is unavailable.".to_owned(),
+        })?;
+        Ok(match mode {
+            ExecutionMode::TemporaryWorktree => "temporaryWorktree",
+            ExecutionMode::SwitchInPlace => "switchInPlace",
+        }
+        .to_owned())
+    }
+
     pub async fn act_pipeline_run(
         &self,
         repo_id: &str,

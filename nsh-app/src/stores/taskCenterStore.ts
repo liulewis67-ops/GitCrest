@@ -5,10 +5,28 @@ import { GitCrest, type TaskDto } from "../api/native";
 import { uiText } from "../domain/i18n";
 import { pushNotice } from "./dialogStore";
 
+export interface PipelineTriggerPrompt {
+  runId: string;
+  repoId: string;
+  ruleId: string;
+  ruleName: string;
+  sourceBranch: string;
+  targets: string[];
+  protectedTarget: boolean;
+  commandDescriptions: string[];
+}
+
 export const tasks = signal<TaskDto[]>([]);
 export const taskDrawerOpen = signal(false);
 export const highlightedTaskId = signal<string | null>(null);
 export const tasksLoading = signal(false);
+export const pendingPipelineTriggers = signal<PipelineTriggerPrompt[]>([]);
+
+export function dismissPipelineTrigger(runId: string) {
+  pendingPipelineTriggers.set(
+    pendingPipelineTriggers().filter((item) => item.runId !== runId),
+  );
+}
 
 const lastTaskStatuses = new Map<string, string>();
 const autoOpenedConflictTasks = new Set<string>();
@@ -185,8 +203,68 @@ export function upsertTask(task: TaskDto) {
   notifyTaskTransitions([task], false);
 }
 
-// Fine-grained EventBus subscription: coalesces rapid task/pipeline bursts into clean refreshes.
+// Fine-grained EventBus subscription: coalesces rapid task/pipeline bursts into clean refreshes
+// and surfaces automatic `afterPush`/`afterCommit` pipeline trigger confirmation prompts.
 GitCrest.onGlobalEvent((ev) => {
+  if (ev.eventType === "pipeline.trigger.pending" && ev.payloadJson) {
+    try {
+      const payload = JSON.parse(ev.payloadJson) as Record<string, unknown>;
+      const runId = typeof payload.runId === "string" ? payload.runId : "";
+      const repoId = ev.repoId || (typeof payload.repoId === "string" ? payload.repoId : "");
+      const targets = Array.isArray(payload.targets)
+        ? payload.targets.filter((item): item is string => typeof item === "string")
+        : [];
+      const commandDescriptions = Array.isArray(payload.commandDescriptions)
+        ? payload.commandDescriptions.filter((item): item is string => typeof item === "string")
+        : [];
+      if (runId && repoId && (targets.length > 0 || commandDescriptions.length > 0)) {
+        const prompt: PipelineTriggerPrompt = {
+          runId,
+          repoId,
+          ruleId: typeof payload.ruleId === "string" ? payload.ruleId : "",
+          ruleName: typeof payload.ruleName === "string" ? payload.ruleName : "",
+          sourceBranch: typeof payload.sourceBranch === "string" ? payload.sourceBranch : "",
+          targets,
+          protectedTarget: payload.protectedTarget === true,
+          commandDescriptions,
+        };
+        pendingPipelineTriggers.set([
+          ...pendingPipelineTriggers().filter((existing) => existing.runId !== runId),
+          prompt,
+        ]);
+      }
+    } catch {
+      // Ignore malformed event payload
+    }
+  } else if (ev.eventType === "pipeline.run.updated" && ev.payloadJson) {
+    try {
+      const payload = JSON.parse(ev.payloadJson) as Record<string, unknown>;
+      const runId = typeof payload.runId === "string" ? payload.runId : "";
+      const status = typeof payload.status === "string" ? payload.status : "";
+      if (runId && status && status !== "pendingConfirmation") {
+        dismissPipelineTrigger(runId);
+      }
+    } catch {
+      // Ignore malformed event payload
+    }
+  } else if (ev.eventType === "pipeline.conflict.aborted" && ev.payloadJson) {
+    try {
+      const payload = JSON.parse(ev.payloadJson) as Record<string, unknown>;
+      const targetBranch = typeof payload.targetBranch === "string" ? payload.targetBranch : "";
+      pushNotice(
+        "warning",
+        uiText("自动化合并冲突已中止", "Automation merge aborted"),
+        targetBranch
+          ? uiText(
+              `目标分支 ${targetBranch} 的冲突合并已中止，可在任务中心继续或跳过。`,
+              `Conflict resolution for ${targetBranch} was aborted; resume or skip from Task Center.`,
+            )
+          : undefined,
+      );
+    } catch {
+      // Ignore malformed event payload
+    }
+  }
   if (ev.eventType.startsWith("task.") || ev.eventType.startsWith("pipeline.")) {
     scheduleTaskRefresh(120);
   }

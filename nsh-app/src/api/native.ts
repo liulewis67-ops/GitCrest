@@ -506,6 +506,7 @@ export interface RepoEventDto {
   fullRefresh: boolean;
   changedPathsCount: number;
   occurredAtMs: number;
+  payloadJson: string;
 }
 
 export interface DiffOpenResultDto {
@@ -736,6 +737,13 @@ export interface GitCrestNativeApi {
     repoId: string,
     sessionId: string,
     scope: "workingTree" | "index",
+    unstage: boolean,
+  ): Promise<TaskDto>;
+  stageDiffHunk(
+    repoId: string,
+    sessionId: string,
+    scope: "workingTree" | "index",
+    hunkIndex: number,
     unstage: boolean,
   ): Promise<TaskDto>;
   discardFileChanges(repoId: string, path: string): Promise<TaskDto>;
@@ -1028,6 +1036,12 @@ export interface GitCrestNativeApi {
     sourceOid: string,
     executionMode: string,
   ): Promise<PipelineRunDto>;
+  confirmPipelineRun(
+    repoId: string,
+    runId: string,
+    targets: string[],
+  ): Promise<PipelineRunDto>;
+  getPipelineExecutionMode(repoId: string): Promise<"temporaryWorktree" | "switchInPlace" | string>;
   actPipelineRun(repoId: string, runId: string, action: string): Promise<PipelineRunDto>;
   cancelTask(taskId: string): Promise<boolean>;
   getIdentity(repoId: string): Promise<IdentityDto>;
@@ -1094,11 +1108,22 @@ export const NativeDiffView = nativeComponent<
     interactiveStaging: boolean;
     scrollToLine?: number;
     windowRole?: "main" | "diff";
+    hunkActionLabel?: string;
   },
-  { selectLine: { rowIndex: number; selected: boolean; selectedCount: number } }
+  {
+    selectLine: { rowIndex: number; selected: boolean; selectedCount: number };
+    stageHunk: { hunkIndex: number };
+  }
 >("gitcrest.diffView", {
-  props: ["sessionId", "layout", "interactiveStaging", "scrollToLine", "windowRole"],
-  events: ["selectLine"],
+  props: [
+    "sessionId",
+    "layout",
+    "interactiveStaging",
+    "scrollToLine",
+    "windowRole",
+    "hunkActionLabel",
+  ],
+  events: ["selectLine", "stageHunk"],
 });
 
 export const NativeCommitGraph = nativeComponent<

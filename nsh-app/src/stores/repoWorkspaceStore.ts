@@ -108,6 +108,7 @@ export interface RepoWorkspaceScope {
   jumpToDiffLine(line: number): void;
   toggleBlame(): Promise<void>;
   stageSelectedLines(unstage?: boolean): Promise<void>;
+  stageHunk(hunkIndex: number, unstage?: boolean): Promise<void>;
   stagePaths(paths: string[]): Promise<void>;
   unstagePaths(paths: string[]): Promise<void>;
   discardFile(path: string): Promise<void>;
@@ -340,8 +341,37 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     try {
       const task = await GitCrest.stageSelectedDiffLines(repoId, sid, diffScope(), unstage);
       upsertTask(task);
+      await waitForTaskCompletion(task.taskId);
       selectedDiffLineCount.set(0);
-      pushNotice("success", unstage ? "Unstaged selected lines" : "Staged selected lines");
+      pushNotice(
+        "success",
+        unstage
+          ? uiText("已取消暂存选中行", "Unstaged selected lines")
+          : uiText("已暂存选中行", "Staged selected lines"),
+      );
+      await refreshStatus(true);
+      if (selectedFilePath()) {
+        await openFileDiff(selectedFilePath(), diffScope());
+      }
+    } catch (err) {
+      pushNotice("error", formatCoreError(err));
+    }
+  }
+
+  async function stageHunk(hunkIndex: number, unstage = false) {
+    const sid = diffSessionId();
+    if (!repoId || !sid) return;
+    try {
+      const task = await GitCrest.stageDiffHunk(repoId, sid, diffScope(), hunkIndex, unstage);
+      upsertTask(task);
+      await waitForTaskCompletion(task.taskId);
+      selectedDiffLineCount.set(0);
+      pushNotice(
+        "success",
+        unstage
+          ? uiText(`已取消暂存第 #${hunkIndex + 1} 块改动`, `Unstaged hunk #${hunkIndex + 1}`)
+          : uiText(`已暂存第 #${hunkIndex + 1} 块改动`, `Staged hunk #${hunkIndex + 1}`),
+      );
       await refreshStatus(true);
       if (selectedFilePath()) {
         await openFileDiff(selectedFilePath(), diffScope());
@@ -781,6 +811,7 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     jumpToDiffLine,
     toggleBlame,
     stageSelectedLines,
+    stageHunk,
     stagePaths,
     unstagePaths,
     discardFile,

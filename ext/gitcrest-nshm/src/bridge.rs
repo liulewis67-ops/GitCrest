@@ -1439,7 +1439,65 @@ impl GitCrest {
             .map_err(|e| format!("Partial staging worker failed: {e}"))?
             .map_err(|e| e.to_string())?;
         if let Some(arc) = SESSIONS.get_diff(&session_id) {
-            arc.write().unwrap().selected_rows.clear();
+            arc.write().unwrap_or_else(|e| e.into_inner()).selected_rows.clear();
+        }
+        Ok(task_to_dto(task))
+    }
+
+    /// Stage or unstage an entire hunk (`hunk_index`) directly from a `<NativeDiffView />` hunk header.
+    pub async fn stage_diff_hunk(
+        repo_id: String,
+        session_id: String,
+        scope: String,
+        hunk_index: u32,
+        unstage: bool,
+    ) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let target_hunk = hunk_index as usize;
+        let (path, hunk_rows) = {
+            let Some(arc) = SESSIONS.get_diff(&session_id) else {
+                return Err("Diff session not found".to_owned());
+            };
+            let guard = arc.read().unwrap_or_else(|e| e.into_inner());
+            let mut pairs: Vec<(usize, Option<usize>)> = guard
+                .rows
+                .iter()
+                .filter(|r| r.hunk_index == target_hunk && !r.is_hunk_header && r.is_change)
+                .map(|r| (r.hunk_index, r.hunk_row_index))
+                .collect();
+            pairs.sort();
+            pairs.dedup();
+            (guard.path.clone(), pairs)
+        };
+        if hunk_rows.is_empty() {
+            return Err("No stageable changes found in this hunk.".to_owned());
+        }
+        let diff_scope = if scope == "index" {
+            DiffScope::Index
+        } else {
+            DiffScope::WorkingTree
+        };
+        let handle = runtime.main_handle.clone();
+        let task = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .stage_diff_patch(&repo_id, &path, diff_scope, hunk_rows, unstage)
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Hunk staging worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        if let Some(arc) = SESSIONS.get_diff(&session_id) {
+            let mut guard = arc.write().unwrap_or_else(|e| e.into_inner());
+            let target_indices: std::collections::HashSet<usize> = guard
+                .rows
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| r.hunk_index == target_hunk)
+                .map(|(i, _)| i)
+                .collect();
+            guard.selected_rows.retain(|idx| !target_indices.contains(idx));
         }
         Ok(task_to_dto(task))
     }
@@ -3039,6 +3097,38 @@ impl GitCrest {
             .map_err(|e| format!("Start pipeline run worker failed: {e}"))?
             .map_err(|e| e.to_string())?;
         Ok(pipeline_run_to_dto(run))
+    }
+
+    pub async fn confirm_pipeline_run(
+        repo_id: String,
+        run_id: String,
+        targets: Vec<String>,
+    ) -> Result<PipelineRunDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let target_opt = (!targets.is_empty()).then_some(targets);
+        let run = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .confirm_pipeline_run(&repo_id, &run_id, target_opt)
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Confirm pipeline worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(pipeline_run_to_dto(run))
+    }
+
+    pub async fn get_pipeline_execution_mode(repo_id: String) -> Result<String, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        runtime
+            .tokio_handle
+            .spawn(async move { handle.get_pipeline_execution_mode(&repo_id).await })
+            .await
+            .map_err(|e| format!("Pipeline mode worker failed: {e}"))?
+            .map_err(|e| e.to_string())
     }
 
     pub async fn act_pipeline_run(

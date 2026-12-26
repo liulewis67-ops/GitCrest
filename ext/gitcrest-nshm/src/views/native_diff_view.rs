@@ -41,6 +41,7 @@ pub struct NativeDiffView {
     focus: Option<FocusHandle>,
     state_entity: Option<Entity<u64>>,
     window_role: String,
+    hunk_action_label: String,
 }
 
 impl NativeDiffView {
@@ -55,6 +56,7 @@ impl NativeDiffView {
             focus: None,
             state_entity: None,
             window_role: "main".to_owned(),
+            hunk_action_label: "Stage hunk".to_owned(),
         })
     }
 
@@ -82,6 +84,17 @@ impl NativeComponent for NativeDiffView {
         match name {
             "windowRole" => {
                 self.window_role = value.and_then(Value::as_str).unwrap_or("main").to_owned();
+            }
+            "hunkActionLabel" => {
+                let next = value
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("Stage hunk");
+                if self.hunk_action_label != next {
+                    self.hunk_action_label = next.to_owned();
+                    self.bump_state(cx);
+                }
             }
             "sessionId" => {
                 self.session_id = value.and_then(Value::as_str).unwrap_or("").to_owned();
@@ -181,6 +194,10 @@ impl NativeComponent for NativeDiffView {
         let context = self.context.clone();
         let session_for_list = Arc::clone(&session_arc);
         let role_for_list = self.window_role.clone();
+        let hunk_label_for_list = SharedString::from(self.hunk_action_label.clone());
+        let hunk_btn_bg = rgb(pal.surface_raised);
+        let hunk_btn_border = rgb(pal.line_strong);
+        let hunk_btn_fg = rgb(pal.accent_strong);
 
         let mut list = uniform_list("gitcrest-native-diff-list", row_count, move |range, _, cx| {
             let _rev = *state_entity.read(cx);
@@ -204,7 +221,8 @@ impl NativeComponent for NativeDiffView {
                     let row = &guard.rows[source_row_idx];
                     let is_selected = guard.selected_rows.contains(&source_row_idx);
                     if unified_kind == UnifiedDiffRowKind::HunkHeader || row.is_hunk_header {
-                        return div()
+                        let hunk_idx = row.hunk_index;
+                        let mut hdr = div()
                             .id(("diff-hdr", display_idx))
                             .h(px(row_height))
                             .w_full()
@@ -213,11 +231,52 @@ impl NativeComponent for NativeDiffView {
                             .border_b_1()
                             .border_color(border_col)
                             .flex()
+                            .flex_row()
                             .items_center()
+                            .justify_between()
+                            .gap(px(8.0))
                             .text_size(px(12.0))
                             .text_color(header_fg)
-                            .child(SharedString::from(row.old_text.clone()))
-                            .into_any_element();
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .child(SharedString::from(row.old_text.clone())),
+                            );
+                        if interactive {
+                            let ctx_hunk = context.clone();
+                            let role_hunk = role_for_list.clone();
+                            let btn_label = hunk_label_for_list.clone();
+                            hdr = hdr.child(
+                                div()
+                                    .id(("diff-hunk-stage", display_idx))
+                                    .px(px(8.0))
+                                    .h(px((row_height - 4.0).max(18.0)))
+                                    .rounded(px(4.0))
+                                    .bg(hunk_btn_bg)
+                                    .border_1()
+                                    .border_color(hunk_btn_border)
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor_pointer()
+                                    .text_size(px(12.0))
+                                    .text_color(hunk_btn_fg)
+                                    .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                                        if crate::is_overlay_active_for(&role_hunk) {
+                                            return;
+                                        }
+                                        cx.stop_propagation();
+                                        ctx_hunk.emit(
+                                            "stageHunk",
+                                            json!({ "hunkIndex": hunk_idx }),
+                                        );
+                                    })
+                                    .child(btn_label),
+                            );
+                        }
+                        return hdr.into_any_element();
                     }
 
                     let session_click = Arc::clone(&session_for_list);

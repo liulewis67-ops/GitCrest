@@ -1060,8 +1060,19 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                         layout={diffLayout()}
                         interactiveStaging={true}
                         scrollToLine={props.scope.diffScrollLine()}
+                        hunkActionLabel={
+                          props.scope.diffScope() === "index"
+                            ? uiText("取消暂存此块", "Unstage hunk")
+                            : uiText("暂存此块", "Stage hunk")
+                        }
                         onSelectLine={(e: { selectedCount: number }) => {
                           props.scope.selectedDiffLineCount.set(e.selectedCount);
+                        }}
+                        onStageHunk={(e: { hunkIndex: number }) => {
+                          void props.scope.stageHunk(
+                            e.hunkIndex,
+                            props.scope.diffScope() === "index",
+                          );
                         }}
                       />
                     )

@@ -18,6 +18,7 @@ pub struct RepoEventDto {
     pub full_refresh: bool,
     pub changed_paths_count: u32,
     pub occurred_at_ms: f64,
+    pub payload_json: String,
 }
 
 pub struct EventBusBridge {
@@ -63,6 +64,12 @@ impl EventBusBridge {
             .map(|a| a.len() as u32)
             .unwrap_or(0);
 
+        let payload_json = if envelope.event_type.starts_with("pipeline.") {
+            serde_json::to_string(&envelope.payload).unwrap_or_default()
+        } else {
+            String::new()
+        };
+
         let dto = RepoEventDto {
             seq,
             repo_id,
@@ -70,6 +77,7 @@ impl EventBusBridge {
             full_refresh,
             changed_paths_count,
             occurred_at_ms: envelope.occurred_at_ms as f64,
+            payload_json,
         };
         let _ = self.sender.send(dto.clone());
         dto
@@ -105,6 +113,7 @@ pub fn spawn_event_bus_bridge(engine: Arc<CoreEngine>, tokio_handle: &tokio::run
                         full_refresh: true,
                         changed_paths_count: 0,
                         occurred_at_ms: 0.0,
+                        payload_json: String::new(),
                     });
                 }
                 Err(broadcast::error::RecvError::Closed) => break,

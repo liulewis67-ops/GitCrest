@@ -15,6 +15,7 @@ import {
   closeTitlebarMenus,
   closeToolbarPicker,
   commandPaletteOpen,
+  dismissPipelineTrigger,
   dismissPopovers,
   floatingCommitMenu,
   floatingContextMenu,
@@ -24,6 +25,7 @@ import {
   openDialog,
   openPopoverCount,
   openRepository,
+  pendingPipelineTriggers,
   quickSettingsOpen,
   resetZoom,
   setActivePage,
@@ -251,6 +253,8 @@ export function registerGlobalShortcuts(handlers: GlobalShortcutHandlers) {
         toggleCommandPalette(false);
       } else if (activeDialog()) {
         closeDialog();
+      } else if (pendingPipelineTriggers().length > 0) {
+        dismissPipelineTrigger(pendingPipelineTriggers()[0].runId);
       } else if (taskDrawerOpen()) {
         toggleTaskDrawer(false);
       } else if (activePage() === "settings") {
