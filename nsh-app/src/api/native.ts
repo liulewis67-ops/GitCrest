@@ -56,6 +56,14 @@ export interface VirtualStatusRow {
   selectedForCommit: boolean;
 }
 
+export interface StatusRowDto {
+  path: string;
+  statusCode: string;
+  staged: boolean;
+  unstaged: boolean;
+  untracked: boolean;
+}
+
 export interface StatusSummaryDto {
   repoId: string;
   totalFiles: number;
@@ -704,6 +712,8 @@ export interface GitCrestNativeApi {
   refreshStatus(repoId: string, force: boolean): Promise<StatusSummaryDto>;
   statusSummary(repoId: string): StatusSummaryDto;
   readVisibleStatusRows(repoId: string, start: number, count: number): VirtualStatusRow[];
+  selectedCommitPaths(repoId: string): string[];
+  listStashableFiles(repoId: string): StatusRowDto[];
   toggleCommitSelection(repoId: string, path: string): StatusSummaryDto;
   toggleGroupSelection(
     repoId: string,
@@ -1062,7 +1072,7 @@ export interface GitCrestNativeApi {
     includeUntracked: boolean,
     paths: string[],
   ): Promise<TaskDto>;
-  applyStash(repoId: string, oid: string, pop: boolean): Promise<TaskDto>;
+  applyStash(repoId: string, oid: string, pop: boolean, paths: string[]): Promise<TaskDto>;
   dropStash(repoId: string, oid: string): Promise<boolean>;
   importStashToShelf(
     repoId: string,

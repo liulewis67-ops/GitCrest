@@ -125,6 +125,15 @@ pub(crate) async fn apply_stash(
     request: Result<Json<StashApplyRequest>, JsonRejection>,
 ) -> Result<(StatusCode, Json<TaskSnapshot>), ApiError> {
     let Json(request) = request.map_err(|_| invalid_body())?;
+    let requested_paths = validate_stash_paths(request.paths)?;
+    let is_partial = !requested_paths.is_empty();
+    if is_partial && request.pop {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            ApiErrorCode::RequestInvalid,
+            "Pop is only available when applying an entire stash entry.",
+        ));
+    }
     let target = state
         .repository_targets
         .task_target(&repo_id)
@@ -133,6 +142,23 @@ pub(crate) async fn apply_stash(
     let entry = ops::entry_for(&target.repository_path, &request.oid)
         .await
         .map_err(api_error)?;
+    if is_partial {
+        let saved_paths = ops::restore_paths(&target.repository_path, &entry)
+            .await
+            .map_err(api_error)?;
+        let saved_set: std::collections::HashSet<&str> =
+            saved_paths.iter().map(String::as_str).collect();
+        if !requested_paths
+            .iter()
+            .all(|path| saved_set.contains(path.as_str()))
+        {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                ApiErrorCode::RequestInvalid,
+                "One or more selected paths are not part of this stash entry.",
+            ));
+        }
+    }
     let metadata = state
         .repositories
         .refresh_metadata(&repo_id)
@@ -186,16 +212,38 @@ pub(crate) async fn apply_stash(
                     .map_err(|_| TaskFailure::command_failed("Could not inspect local changes before applying the stash.".into()))?;
                 let saved_paths = ops::restore_paths(&path, &entry).await
                     .map_err(|_| TaskFailure::command_failed("Could not read the saved stash paths.".into()))?;
-                let local_paths = overlapping_worktree_paths(&changes.files, &saved_paths);
-                let indexed_overlap = if let Some(untracked) = entry.untracked_oid.as_deref().filter(|_| local_paths.is_empty()) {
-                    ops::untracked_overlaps_index(&path, untracked, &before_index).await
-                        .map_err(|_| TaskFailure::command_failed("Could not check the stash's untracked paths against the index.".into()))?
-                } else { false };
-                let merge_saved = !local_paths.is_empty() || indexed_overlap;
+                let target_paths = if is_partial {
+                    let saved_set: std::collections::HashSet<&str> =
+                        saved_paths.iter().map(String::as_str).collect();
+                    if !requested_paths.iter().all(|p| saved_set.contains(p.as_str())) {
+                        return Err(TaskFailure::diagnosed(
+                            GitFailureCode::PreconditionChanged,
+                            "The stash entry changed before selected paths could be restored. Review it again.",
+                        ));
+                    }
+                    requested_paths
+                } else {
+                    saved_paths
+                };
+                let local_paths = overlapping_worktree_paths(&changes.files, &target_paths);
+                let indexed_overlap = if !is_partial {
+                    if let Some(untracked) = entry.untracked_oid.as_deref().filter(|_| local_paths.is_empty()) {
+                        ops::untracked_overlaps_index(&path, untracked, &before_index).await
+                            .map_err(|_| TaskFailure::command_failed("Could not check the stash's untracked paths against the index.".into()))?
+                    } else { false }
+                } else {
+                    false
+                };
+                let merge_saved = is_partial || !local_paths.is_empty() || indexed_overlap;
                 let applied = if merge_saved {
                     let base = entry.base_oid.as_deref().ok_or_else(|| TaskFailure::command_failed("The stash base is unavailable.".into()))?;
                     commands.merge_stash_with_local_changes(
-                        &path, (base, &before_index, &oid), entry.untracked_oid.as_deref(), &local_paths, context.clone(),
+                        &path,
+                        (base, &before_index, &oid),
+                        entry.untracked_oid.as_deref(),
+                        &local_paths,
+                        is_partial.then_some(target_paths.as_slice()),
+                        context.clone(),
                     ).await
                 } else {
                     commands.execute_stash_apply(&path, &oid, context.clone()).await
@@ -210,7 +258,7 @@ pub(crate) async fn apply_stash(
                     return Err(error);
                 }
                 if merge_saved {
-                    commands.restore_saved_change_index(&path, saved_paths, before_index, &context).await?;
+                    commands.restore_saved_change_index(&path, target_paths, before_index, &context).await?;
                 }
                 if pop {
                     ops::drop_entry(&path, &oid).await.map_err(|_| {

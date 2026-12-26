@@ -12,9 +12,11 @@ import {
   type RebasePreviewDto,
   type RemoteListDto,
   type ResetPreviewDto,
+  type StashPreviewDto,
+  type StatusRowDto,
   type WorkflowPreflightDto,
 } from "../../api/native";
-import { Badge, Button, Dialog } from "../../components";
+import { Badge, Button, Dialog, Icon } from "../../components";
 import { formatCoreError, uiText } from "../../domain/i18n";
 import {
   activeDialog,
@@ -24,7 +26,7 @@ import {
   pushNotice,
   refreshTasks,
 } from "../../stores";
-import { palette } from "../../theme/tokens";
+import { gitStatusChipClasses, gitStatusTextColor, palette } from "../../theme/tokens";
 
 type RebaseActionKind = "pick" | "reword" | "edit" | "squash" | "fixup" | "drop";
 const REBASE_ACTIONS: RebaseActionKind[] = ["pick", "reword", "edit", "squash", "fixup", "drop"];
@@ -41,6 +43,43 @@ function deriveDirFromUrl(url: string): string {
   if (!trimmed) return "";
   const seg = trimmed.split(/[/:]/).pop() || "";
   return seg.replace(/\.git$/i, "");
+}
+
+function splitPatchByPath(patch: string, knownPaths: string[]): Map<string, string> {
+  const sections = new Map<string, string>();
+  if (!patch) return sections;
+  const knownSet = new Set(knownPaths);
+  const rawSections = patch.split(/(?=^diff --git )/m).filter((chunk) => chunk.trim().length > 0);
+  for (const chunk of rawSections) {
+    const firstLine = chunk.split(/\r?\n/, 1)[0] ?? "";
+    let matchedPath = "";
+    for (const candidate of knownPaths) {
+      if (
+        firstLine.endsWith(` b/${candidate}`) ||
+        firstLine.endsWith(` "b/${candidate}"`) ||
+        firstLine.includes(` a/${candidate} `) ||
+        firstLine.includes(` "a/${candidate}" `)
+      ) {
+        matchedPath = candidate;
+        break;
+      }
+    }
+    if (!matchedPath) {
+      const m = firstLine.match(/^diff --git (?:"?a\/(.+?)"?) (?:"?b\/(.+?)"?)$/);
+      if (m) {
+        const bPath = m[2];
+        const aPath = m[1];
+        if (knownSet.has(bPath)) matchedPath = bPath;
+        else if (knownSet.has(aPath)) matchedPath = aPath;
+        else matchedPath = bPath;
+      }
+    }
+    if (matchedPath) {
+      const existing = sections.get(matchedPath);
+      sections.set(matchedPath, existing ? `${existing}\n${chunk}` : chunk);
+    }
+  }
+  return sections;
 }
 
 export function Phase4Dialogs() {
@@ -98,8 +137,18 @@ export function Phase4Dialogs() {
 
   // 8. CreateStashDialog state
   const stashMsg = signal("");
-  const stashUntracked = signal(true);
+  const stashFiles = signal<StatusRowDto[]>([]);
+  const stashSelected = signal<string[]>([]);
+  const stashLoading = signal(false);
   const stashBusy = signal(false);
+
+  // 9. StashRestoreDialog state (preview + partial file restore)
+  const srLoading = signal(false);
+  const srPreview = signal<StashPreviewDto | null>(null);
+  const srError = signal("");
+  const srSelected = signal<string[]>([]);
+  const srFocusPath = signal("");
+  const srBusy = signal(false);
 
   async function loadResetPreview(repoId: string, targetOid: string, mode: "soft" | "mixed" | "hard") {
     rstLoading.set(true);
@@ -221,8 +270,47 @@ export function Phase4Dialogs() {
         cloneBusy.set(false);
       } else if (dlg.kind === "createStash") {
         stashMsg.set("");
-        stashUntracked.set(true);
         stashBusy.set(false);
+        const applyInitialSelection = (files: StatusRowDto[]) => {
+          stashFiles.set(files);
+          const available = new Set(files.map((f) => f.path));
+          if (dlg.paths && dlg.paths.length > 0) {
+            const matched = dlg.paths.filter((p) => available.has(p));
+            if (matched.length > 0) {
+              stashSelected.set(matched);
+              return;
+            }
+          }
+          const tracked = files.filter((f) => !f.untracked).map((f) => f.path);
+          stashSelected.set(tracked.length > 0 ? tracked : files.map((f) => f.path));
+        };
+        const cached = GitCrest.listStashableFiles(dlg.repoId);
+        if (cached.length > 0) {
+          stashLoading.set(false);
+          applyInitialSelection(cached);
+        } else {
+          stashLoading.set(true);
+          stashFiles.set([]);
+          stashSelected.set([]);
+          void GitCrest.refreshStatus(dlg.repoId, false)
+            .then(() => applyInitialSelection(GitCrest.listStashableFiles(dlg.repoId)))
+            .catch(() => applyInitialSelection(GitCrest.listStashableFiles(dlg.repoId)))
+            .finally(() => stashLoading.set(false));
+        }
+      } else if (dlg.kind === "stashRestore") {
+        srLoading.set(true);
+        srPreview.set(null);
+        srError.set("");
+        srSelected.set([]);
+        srFocusPath.set("");
+        srBusy.set(false);
+        void GitCrest.previewStash(dlg.repoId, dlg.oid)
+          .then((p) => {
+            srPreview.set(p);
+            srSelected.set([...p.paths]);
+          })
+          .catch((err) => srError.set(formatCoreError(err)))
+          .finally(() => srLoading.set(false));
       }
     });
   });
@@ -1149,36 +1237,69 @@ export function Phase4Dialogs() {
         </View>
       </Dialog>
 
-      {/* 8. CreateStashDialog */}
+      {/* 8. CreateStashDialog (supports selecting specific files to stash) */}
       <Dialog
         open={() => activeDialog()?.kind === "createStash"}
-        title="Create Git Stash"
-        subtitle="Temporarily tuck away local modifications into Git's stash stack"
-        widthClass="w-[460px]"
+        title={() => uiText("创建 Git 储藏", "Create Git Stash")}
+        subtitle={() =>
+          uiText(
+            "选择要临时保存的变更文件，未勾选的文件将留在当前工作区。",
+            "Select files to tuck away into Git's stash stack; unchecked files stay in your working tree.",
+          )
+        }
+        widthClass="w-[520px]"
+        preventClose={() => stashBusy()}
         onClose={closeDialog}
         footer={
           <View class="flex-row items-center gap-2">
-            <Button label="Cancel" variant="ghost" onPress={closeDialog} />
             <Button
-              label={() => (stashBusy() ? "Stashing..." : "Create Stash")}
-              variant="primary"
+              label={() => uiText("取消", "Cancel")}
+              variant="ghost"
               disabled={() => stashBusy()}
+              onPress={closeDialog}
+            />
+            <Button
+              label={() => {
+                if (stashBusy()) return uiText("正在储藏…", "Stashing…");
+                const count = stashSelected().length;
+                return count > 0
+                  ? uiText(`创建储藏 (${count})`, `Create Stash (${count})`)
+                  : uiText("创建储藏", "Create Stash");
+              }}
+              variant="primary"
+              disabled={() => stashBusy() || stashLoading() || stashSelected().length === 0}
               onPress={async () => {
                 const d = activeDialog();
                 if (d?.kind !== "createStash") return;
+                const selectedSet = new Set(stashSelected());
+                const chosenFiles = stashFiles().filter((f) => selectedSet.has(f.path));
+                if (chosenFiles.length === 0) return;
+                const includeUntracked = chosenFiles.some((f) => f.untracked);
                 stashBusy.set(true);
                 try {
                   await GitCrest.createStash(
                     d.repoId,
                     stashMsg().trim(),
-                    stashUntracked(),
-                    d.paths ?? [],
+                    includeUntracked,
+                    chosenFiles.map((f) => f.path),
                   );
                   closeDialog();
-                  pushNotice("success", "Stash created");
+                  pushNotice(
+                    "success",
+                    uiText("已创建储藏", "Stash created"),
+                    uiText(
+                      `已储藏 ${chosenFiles.length} 个文件`,
+                      `Stashed ${chosenFiles.length} file(s)`,
+                    ),
+                  );
                   void refreshTasks();
+                  d.onCreated?.();
                 } catch (err) {
-                  pushNotice("error", "Create stash failed", formatCoreError(err));
+                  pushNotice(
+                    "error",
+                    uiText("创建储藏失败", "Create stash failed"),
+                    formatCoreError(err),
+                  );
                 } finally {
                   stashBusy.set(false);
                 }
@@ -1190,32 +1311,453 @@ export function Phase4Dialogs() {
         {() => {
           const d = activeDialog();
           if (d?.kind !== "createStash") return null;
+          const files = stashFiles();
+          const selectedSet = new Set(stashSelected());
+          const selectedCount = files.filter((f) => selectedSet.has(f.path)).length;
+          const hasSelectedUntracked = files.some((f) => f.untracked && selectedSet.has(f.path));
+          const togglePath = (path: string) => {
+            const next = new Set(stashSelected());
+            if (next.has(path)) next.delete(path);
+            else next.add(path);
+            stashSelected.set(Array.from(next));
+          };
           return (
             <View class="flex-col gap-3">
               <View class="flex-col gap-1">
-                <Text class={`text-xs ${palette().textSecondary}`}>Message (optional)</Text>
+                <Text class={`text-xs ${palette().textSecondary}`}>
+                  {() => uiText("储藏说明（可选）", "Message (optional)")}
+                </Text>
                 <Input
-                  class={`px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
-                  }
-                  placeholder="WIP: description..."
+                  class={`px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`}
+                  placeholder={uiText("WIP: 说明本次储藏内容…", "WIP: description...")}
                   value={stashMsg()}
                   onChange={({ value }: { value: string }) => stashMsg.set(value)}
                 />
               </View>
-              <View class="flex-row items-center justify-between">
-                <Text class={`text-xs ${palette().textSecondary}`}>
-                  Include untracked files (-u)
+
+              <View class="flex-row items-center justify-between gap-2">
+                <Text class={`text-xs font-semibold ${palette().textSecondary}`}>
+                  {() =>
+                    uiText(
+                      `选择文件（已选 ${selectedCount} / ${files.length}）`,
+                      `Select files (${selectedCount} / ${files.length} selected)`,
+                    )
+                  }
                 </Text>
-                <Button
-                  label={() => (stashUntracked() ? "Included" : "Tracked Only")}
-                  size="xs"
-                  active={() => stashUntracked()}
-                  onPress={() => stashUntracked.set(!stashUntracked())}
-                />
+                <View class="flex-row items-center gap-1">
+                  <Button
+                    label={() => uiText("全选", "Select All")}
+                    size="xs"
+                    variant="ghost"
+                    disabled={() =>
+                      stashBusy() || files.length === 0 || selectedCount === files.length
+                    }
+                    onPress={() => stashSelected.set(files.map((f) => f.path))}
+                  />
+                  <Button
+                    label={() => uiText("清空", "Clear")}
+                    size="xs"
+                    variant="ghost"
+                    disabled={() => stashBusy() || selectedCount === 0}
+                    onPress={() => stashSelected.set([])}
+                  />
+                </View>
               </View>
-              {d.paths && d.paths.length > 0 ? (
-                <Badge label={`Selective stash (${d.paths.length} paths)`} tone="accent" />
+
+              {stashLoading() ? (
+                <Text class={`text-xs ${palette().textMuted}`}>
+                  {() => uiText("正在加载可储藏文件…", "Loading stashable files…")}
+                </Text>
+              ) : files.length === 0 ? (
+                <View
+                  class={`p-3 rounded-[6px] border ${palette().border} ${palette().surfaceSoft}`}
+                >
+                  <Text class={`text-xs ${palette().textMuted}`}>
+                    {() =>
+                      uiText(
+                        "当前没有可加入储藏的本地变更文件。",
+                        "There are no local changes available to stash.",
+                      )
+                    }
+                  </Text>
+                </View>
+              ) : (
+                <Scroll
+                  class={`max-h-[240px] rounded-[6px] border ${palette().border} ${palette().canvas} p-1.5`}
+                >
+                  <View class="flex-col gap-0.5">
+                    {files.map((file) => {
+                      const checked = selectedSet.has(file.path);
+                      const code = file.untracked ? "?" : file.statusCode || "M";
+                      return (
+                        <View
+                          onPress={() => {
+                            if (!stashBusy()) togglePath(file.path);
+                          }}
+                          class={`flex-row items-center gap-2 px-2 py-1.5 rounded-[5px] cursor-pointer ${
+                            checked ? palette().accentSoftBg : palette().hoverSoft
+                          }`}
+                        >
+                          <View
+                            class={`w-[14px] h-[14px] rounded-[3px] border items-center justify-center shrink-0 ${
+                              checked
+                                ? `${palette().accentBg} ${palette().accentBorder}`
+                                : `${palette().borderStrong} ${palette().canvas}`
+                            }`}
+                          >
+                            {checked ? <Icon name="check" size={10} tone="onAccent" /> : null}
+                          </View>
+                          <View
+                            class={`w-[18px] h-[18px] rounded-[4px] items-center justify-center shrink-0 ${gitStatusChipClasses(code)}`}
+                          >
+                            <Text
+                              class={`text-[11px] leading-none font-bold ${gitStatusTextColor(code)}`}
+                            >
+                              {code}
+                            </Text>
+                          </View>
+                          <Text class={`text-[12px] font-mono truncate flex-1 ${palette().text}`}>
+                            {file.path}
+                          </Text>
+                          {file.untracked ? (
+                            <Badge label={uiText("未跟踪", "untracked")} tone="neutral" />
+                          ) : file.staged && !file.unstaged ? (
+                            <Badge label={uiText("已暂存", "staged")} tone="accent" />
+                          ) : null}
+                        </View>
+                      );
+                    })}
+                  </View>
+                </Scroll>
+              )}
+
+              {hasSelectedUntracked ? (
+                <Text class={`text-[11px] ${palette().textMuted}`}>
+                  {() =>
+                    uiText(
+                      "已包含未跟踪文件，将自动启用 --include-untracked (-u) 保存它们。",
+                      "Selected untracked files will automatically be saved with --include-untracked (-u).",
+                    )
+                  }
+                </Text>
               ) : null}
+            </View>
+          );
+        }}
+      </Dialog>
+
+      {/* 9. StashRestoreDialog (preview diff + restore selected partial files to working tree) */}
+      <Dialog
+        open={() => activeDialog()?.kind === "stashRestore"}
+        title={() => {
+          const d = activeDialog();
+          if (d?.kind !== "stashRestore") return uiText("储藏预览与恢复", "Stash Preview & Restore");
+          return uiText(
+            `stash@{${d.index}} — 预览与部分恢复`,
+            `stash@{${d.index}} — Preview & Selective Restore`,
+          );
+        }}
+        subtitle={() => {
+          const d = activeDialog();
+          return d?.kind === "stashRestore" ? d.message : "";
+        }}
+        widthClass="w-[680px]"
+        preventClose={() => srBusy()}
+        onClose={closeDialog}
+        footer={
+          <View class="flex-row items-center gap-2">
+            <Button
+              label={() => uiText("关闭", "Close")}
+              variant="ghost"
+              disabled={() => srBusy()}
+              onPress={closeDialog}
+            />
+            <Button
+              label={() => {
+                if (srBusy()) return uiText("正在恢复…", "Restoring…");
+                const p = srPreview();
+                const sel = srSelected();
+                const overlapSet = new Set(p?.overlappingDirtyPaths ?? []);
+                const hasOverlap = sel.some((path) => overlapSet.has(path));
+                if (sel.length === 0) {
+                  return uiText("恢复选中文件", "Restore Selected");
+                }
+                return hasOverlap
+                  ? uiText(
+                      `合并恢复选中的 ${sel.length} 个文件`,
+                      `Merge & Restore ${sel.length} File(s)`,
+                    )
+                  : uiText(
+                      `恢复选中的 ${sel.length} 个文件到工作区`,
+                      `Restore ${sel.length} File(s) to Working Tree`,
+                    );
+              }}
+              variant="primary"
+              disabled={() =>
+                srBusy() || srLoading() || !srPreview()?.canApply || srSelected().length === 0
+              }
+              onPress={async () => {
+                const d = activeDialog();
+                const p = srPreview();
+                if (d?.kind !== "stashRestore" || !p) return;
+                const selSet = new Set(srSelected());
+                const paths = p.paths.filter((path) => selSet.has(path));
+                if (paths.length === 0) return;
+                srBusy.set(true);
+                try {
+                  await GitCrest.applyStash(d.repoId, d.oid, false, paths);
+                  closeDialog();
+                  pushNotice(
+                    "success",
+                    uiText("已开始恢复选中文件", "Selective stash restore started"),
+                    uiText(
+                      `正在将 ${paths.length} 个文件恢复到工作区（原储藏记录已保留）`,
+                      `Restoring ${paths.length} file(s) to working tree (stash entry kept)`,
+                    ),
+                  );
+                  void refreshTasks();
+                  d.onRestored?.();
+                } catch (err) {
+                  pushNotice(
+                    "error",
+                    uiText("恢复选中文件失败", "Selective stash restore failed"),
+                    formatCoreError(err),
+                  );
+                } finally {
+                  srBusy.set(false);
+                }
+              }}
+            />
+          </View>
+        }
+      >
+        {() => {
+          const d = activeDialog();
+          if (d?.kind !== "stashRestore") return null;
+          if (srLoading()) {
+            return (
+              <Text class={`text-xs ${palette().textMuted}`}>
+                {() => uiText("正在加载储藏内容与差异…", "Loading stash files and diff…")}
+              </Text>
+            );
+          }
+          if (srError()) {
+            return <Text class={`text-[12px] ${palette().dangerText}`}>{srError()}</Text>;
+          }
+          const p = srPreview();
+          if (!p) return null;
+
+          const selectedSet = new Set(srSelected());
+          const overlapSet = new Set(p.overlappingDirtyPaths);
+          const selectedOverlaps = p.paths.filter(
+            (path) => selectedSet.has(path) && overlapSet.has(path),
+          );
+          const patchMap = splitPatchByPath(p.patch, p.paths);
+          const focused = srFocusPath();
+          const displayedPatch = focused ? (patchMap.get(focused) ?? "") : p.patch;
+          const allLines = displayedPatch ? displayedPatch.split(/\r?\n/) : [];
+          const maxLines = 450;
+          const visibleLines = allLines.slice(0, maxLines);
+          const truncated = allLines.length > maxLines;
+
+          const toggleRestorePath = (path: string) => {
+            const next = new Set(srSelected());
+            if (next.has(path)) next.delete(path);
+            else next.add(path);
+            srSelected.set(Array.from(next));
+          };
+
+          return (
+            <View class="flex-col gap-3">
+              {p.operationInProgress ? (
+                <View
+                  class={`p-2.5 rounded-[6px] border ${palette().warningBorder} ${palette().warningBg}`}
+                >
+                  <Text class={`text-[12px] ${palette().warningText}`}>
+                    {() =>
+                      uiText(
+                        "当前仓库存在进行中的操作或未解决冲突，暂时无法恢复此储藏。",
+                        "An operation or conflict is currently in progress; this stash cannot be restored yet.",
+                      )
+                    }
+                  </Text>
+                </View>
+              ) : selectedOverlaps.length > 0 ? (
+                <View
+                  class={`p-2.5 rounded-[6px] border ${palette().warningBorder} ${palette().warningBg}`}
+                >
+                  <Text class={`text-[12px] ${palette().warningText}`}>
+                    {() =>
+                      uiText(
+                        `已选中的 ${selectedOverlaps.length} 个文件在当前工作区已有本地改动，恢复时将执行三方合并（冲突时保留储藏）：${selectedOverlaps.slice(0, 6).join(", ")}`,
+                        `${selectedOverlaps.length} selected file(s) already have local edits and will be 3-way merged (stash entry kept on conflict): ${selectedOverlaps.slice(0, 6).join(", ")}`,
+                      )
+                    }
+                  </Text>
+                </View>
+              ) : null}
+
+              <View class="flex-col gap-1.5">
+                <View class="flex-row items-center justify-between gap-2">
+                  <Text class={`text-[12px] font-semibold ${palette().textSecondary}`}>
+                    {() =>
+                      uiText(
+                        `选择要恢复的文件（已选 ${selectedSet.size} / ${p.paths.length}，点击文件名可查看单文件差异）`,
+                        `Select files to restore (${selectedSet.size} / ${p.paths.length} selected; click a file name to filter diff)`,
+                      )
+                    }
+                  </Text>
+                  <View class="flex-row items-center gap-1">
+                    {focused ? (
+                      <Button
+                        label={() => uiText("查看全部差异", "All Diff")}
+                        size="xs"
+                        variant="ghost"
+                        onPress={() => srFocusPath.set("")}
+                      />
+                    ) : null}
+                    <Button
+                      label={() => uiText("全选", "Select All")}
+                      size="xs"
+                      variant="ghost"
+                      disabled={() => srBusy() || selectedSet.size === p.paths.length}
+                      onPress={() => srSelected.set([...p.paths])}
+                    />
+                    <Button
+                      label={() => uiText("清空", "Clear")}
+                      size="xs"
+                      variant="ghost"
+                      disabled={() => srBusy() || selectedSet.size === 0}
+                      onPress={() => srSelected.set([])}
+                    />
+                  </View>
+                </View>
+
+                <Scroll
+                  class={`max-h-[190px] rounded-[6px] border ${palette().border} ${palette().canvas} p-1.5`}
+                >
+                  <View class="flex-col gap-0.5">
+                    {p.paths.map((path) => {
+                      const checked = selectedSet.has(path);
+                      const isDirty = overlapSet.has(path);
+                      const isFocused = focused === path;
+                      return (
+                        <View
+                          class={`flex-row items-center gap-2 px-2 py-1 rounded-[5px] ${
+                            isFocused ? palette().accentSoftBg : palette().hoverSoft
+                          }`}
+                        >
+                          <View
+                            onPress={() => {
+                              if (!srBusy()) toggleRestorePath(path);
+                            }}
+                            class="w-[20px] h-[20px] items-center justify-center cursor-pointer shrink-0"
+                          >
+                            <View
+                              class={`w-[14px] h-[14px] rounded-[3px] border items-center justify-center ${
+                                checked
+                                  ? `${palette().accentBg} ${palette().accentBorder}`
+                                  : `${palette().borderStrong} ${palette().canvas}`
+                              }`}
+                            >
+                              {checked ? <Icon name="check" size={10} tone="onAccent" /> : null}
+                            </View>
+                          </View>
+                          <View
+                            onPress={() => srFocusPath.set(isFocused ? "" : path)}
+                            class="flex-1 min-w-0 flex-row items-center gap-1.5 cursor-pointer py-0.5"
+                          >
+                            <Text
+                              class={`text-[12px] font-mono truncate flex-1 ${
+                                isFocused ? `font-semibold ${palette().accentStrongText}` : palette().text
+                              }`}
+                            >
+                              {path}
+                            </Text>
+                            {isDirty ? (
+                              <Badge label={uiText("有本地改动", "dirty")} tone="warning" />
+                            ) : null}
+                          </View>
+                        </View>
+                      );
+                    })}
+                  </View>
+                </Scroll>
+
+                {p.omittedPathCount > 0 ? (
+                  <Text class={`text-[11px] ${palette().textMuted}`}>
+                    {() =>
+                      uiText(
+                        `另有 ${p.omittedPathCount} 个文件未在此列出；若需恢复全部文件，请直接使用储藏卡片上的「应用」或「弹出」。`,
+                        `${p.omittedPathCount} additional file(s) omitted; use Apply or Pop on the stash card to restore everything.`,
+                      )
+                    }
+                  </Text>
+                ) : null}
+              </View>
+
+              <View class="flex-col gap-1">
+                <Text class={`text-[12px] font-semibold ${palette().textSecondary}`}>
+                  {() =>
+                    focused
+                      ? uiText(`差异预览：${focused}`, `Diff preview: ${focused}`)
+                      : uiText("完整差异预览", "Full diff preview")
+                  }
+                </Text>
+                <View
+                  class={`rounded-[6px] border ${palette().border} ${palette().canvas} p-2.5 flex-col gap-0.5`}
+                >
+                  {visibleLines.length === 0 ? (
+                    <Text class={`text-[12px] ${palette().textMuted}`}>
+                      {() =>
+                        uiText(
+                          "该条目没有可展示的文本差异内容。",
+                          "No textual diff content available.",
+                        )
+                      }
+                    </Text>
+                  ) : (
+                    visibleLines.map((line) => {
+                      const colorClass =
+                        line.startsWith("+++") ||
+                        line.startsWith("---") ||
+                        line.startsWith("diff --git")
+                          ? `font-semibold ${palette().text}`
+                          : line.startsWith("@@")
+                            ? palette().accentStrongText
+                            : line.startsWith("+")
+                              ? palette().successText
+                              : line.startsWith("-")
+                                ? palette().dangerText
+                                : palette().textSecondary;
+                      return (
+                        <Text class={`text-[12px] font-mono leading-[18px] ${colorClass}`}>
+                          {line || " "}
+                        </Text>
+                      );
+                    })
+                  )}
+                  {truncated ? (
+                    <Text class={`text-[12px] pt-2 ${palette().textMuted}`}>
+                      {() =>
+                        uiText(
+                          `已截断显示前 ${maxLines} 行（共 ${allLines.length} 行）。`,
+                          `Showing first ${maxLines} of ${allLines.length} patch lines.`,
+                        )
+                      }
+                    </Text>
+                  ) : null}
+                </View>
+              </View>
+
+              <Text class={`text-[11px] ${palette().textMuted}`}>
+                {() =>
+                  uiText(
+                    "部分文件恢复只会将所选文件应用到工作区，原储藏记录仍会保留在列表中。",
+                    "Selective restore applies only the checked files to your working tree and keeps the stash entry intact.",
+                  )
+                }
+              </Text>
             </View>
           );
         }}

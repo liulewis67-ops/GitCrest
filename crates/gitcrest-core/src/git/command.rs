@@ -2466,16 +2466,135 @@ impl GitCommandService {
         .await
     }
 
+    async fn ls_tree_selected_entries(
+        &self,
+        repository_path: &Path,
+        tree: &str,
+        selected_paths: &[String],
+    ) -> Result<(Vec<u8>, std::collections::HashSet<String>), TaskFailure> {
+        let selected_set: std::collections::HashSet<&str> =
+            selected_paths.iter().map(String::as_str).collect();
+        let mut matched = std::collections::HashSet::new();
+        let mut entries = Vec::new();
+        for chunk in selected_paths.chunks(200) {
+            let mut args: Vec<OsString> = vec![
+                "--literal-pathspecs".into(),
+                "ls-tree".into(),
+                "-r".into(),
+                "-z".into(),
+                tree.into(),
+                "--".into(),
+            ];
+            for path in chunk {
+                args.push(path.into());
+            }
+            let output = capture_git_output_args_with_env(
+                &self.git_program,
+                repository_path,
+                args,
+                &[],
+                16 * 1024 * 1024,
+            )
+            .await?;
+            for record in output.split(|byte| *byte == 0) {
+                if record.is_empty() {
+                    continue;
+                }
+                let Some(tab) = record.iter().position(|byte| *byte == b'\t') else {
+                    continue;
+                };
+                let path = String::from_utf8_lossy(&record[tab + 1..]);
+                if selected_set.contains(path.as_ref()) && matched.insert(path.into_owned()) {
+                    entries.extend_from_slice(record);
+                    entries.push(0);
+                }
+            }
+        }
+        Ok((entries, matched))
+    }
+
     pub(crate) async fn merge_stash_with_local_changes(
         &self,
         repository_path: &Path,
         trees: (&str, &str, &str),
         untracked_oid: Option<&str>,
         local_paths: &[String],
+        selected_paths: Option<&[String]>,
         task: TaskContext,
     ) -> Result<(), TaskFailure> {
         let (base, current, stash) = trees;
-        let saved = if let Some(untracked) = untracked_oid {
+        let saved = if let Some(selected) = selected_paths.filter(|paths| !paths.is_empty()) {
+            let temporary = TemporaryIndex::create()?;
+            let env = [(
+                OsString::from("GIT_INDEX_FILE"),
+                temporary.index.as_os_str().to_owned(),
+            )];
+            capture_git_output_args_with_env(
+                &self.git_program,
+                repository_path,
+                vec!["read-tree".into(), base.into()],
+                &env,
+                1024,
+            )
+            .await?;
+            let (stash_entries, mut matched) = self
+                .ls_tree_selected_entries(repository_path, stash, selected)
+                .await?;
+            let mut untracked_entries = Vec::new();
+            if let Some(untracked) = untracked_oid {
+                let remaining: Vec<String> = selected
+                    .iter()
+                    .filter(|path| !matched.contains(path.as_str()))
+                    .cloned()
+                    .collect();
+                if !remaining.is_empty() {
+                    let (entries, extra) = self
+                        .ls_tree_selected_entries(repository_path, untracked, &remaining)
+                        .await?;
+                    untracked_entries = entries;
+                    matched.extend(extra);
+                }
+            }
+            let zero_oid = "0".repeat(base.len());
+            let mut index_info = Vec::new();
+            for path in selected {
+                if !matched.contains(path.as_str()) {
+                    index_info.extend_from_slice(b"0 ");
+                    index_info.extend_from_slice(zero_oid.as_bytes());
+                    index_info.push(b'\t');
+                    index_info.extend_from_slice(path.as_bytes());
+                    index_info.push(0);
+                }
+            }
+            index_info.extend_from_slice(&stash_entries);
+            index_info.extend_from_slice(&untracked_entries);
+            if !index_info.is_empty() {
+                run_command(
+                    &self.git_program,
+                    vec!["update-index".into(), "-z".into(), "--index-info".into()],
+                    Some("git update-index -z --index-info <selected stash paths>".into()),
+                    Some(index_info),
+                    Vec::new(),
+                    env.to_vec(),
+                    Some(repository_path),
+                    "Read selected stash files",
+                    task.clone(),
+                )
+                .await?;
+            }
+            String::from_utf8_lossy(
+                &capture_git_output_args_with_env(
+                    &self.git_program,
+                    repository_path,
+                    vec!["write-tree".into()],
+                    &env,
+                    128,
+                )
+                .await?,
+            )
+            .trim()
+            .to_owned()
+        } else if let Some(untracked) = untracked_oid {
             let temporary = TemporaryIndex::create()?;
             let env = [(
                 OsString::from("GIT_INDEX_FILE"),

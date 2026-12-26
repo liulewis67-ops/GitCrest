@@ -517,6 +517,24 @@ impl StatusTableHandle {
         paths
     }
 
+    pub fn stashable_files(&self, repo_id: &str) -> Vec<StatusFile> {
+        let guard = self.repos.read().unwrap();
+        let Some(table) = guard.get(repo_id) else {
+            return Vec::new();
+        };
+        let mut files: Vec<StatusFile> = table
+            .files
+            .iter()
+            .filter(|file| {
+                !file.categories.contains(&ChangeCategory::Ignored)
+                    && !file.categories.contains(&ChangeCategory::Conflicted)
+            })
+            .cloned()
+            .collect();
+        files.sort_by(|a, b| a.path.cmp(&b.path));
+        files
+    }
+
     pub fn remove_repo(&self, repo_id: &str) {
         self.repos.write().unwrap().remove(repo_id);
     }

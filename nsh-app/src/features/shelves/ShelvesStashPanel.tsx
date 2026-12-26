@@ -257,7 +257,18 @@ export function StashList(props: { scope: RepoWorkspaceScope }) {
             icon="plus"
             size="xs"
             variant="secondary"
-            onPress={() => openDialog({ kind: "createStash", repoId: props.scope.repoId })}
+            onPress={() => {
+              const selected = GitCrest.selectedCommitPaths(props.scope.repoId);
+              openDialog({
+                kind: "createStash",
+                repoId: props.scope.repoId,
+                paths: selected.length > 0 ? selected : undefined,
+                onCreated: () => {
+                  void refresh();
+                  void props.scope.refreshStatus(true);
+                },
+              });
+            }}
           />
           <IconButton
             svgIcon="refresh"
@@ -313,39 +324,19 @@ export function StashList(props: { scope: RepoWorkspaceScope }) {
                   <Text class={`text-[13px] ${palette().text}`}>{entry.message}</Text>
                   <View class="flex-row items-center gap-1.5 flex-wrap pt-1">
                     <Button
-                      label={() => uiText("预览", "Preview")}
+                      label={() => uiText("预览 / 部分恢复", "Preview / Restore Files")}
                       size="xs"
                       variant="secondary"
-                      onPress={async () => {
-                        try {
-                          const preview = await GitCrest.previewStash(props.scope.repoId, entry.oid);
-                          const warning = preview.operationInProgress
-                            ? uiText(
-                                "当前仓库存在进行中的操作或未解决冲突，暂时无法应用此储藏。",
-                                "An operation or conflict is currently in progress; this stash cannot be applied yet.",
-                              )
-                            : preview.overlappingDirtyPaths.length > 0
-                              ? uiText(
-                                  `以下 ${preview.overlappingDirtyPaths.length} 个文件在当前工作区已有未提交更改，应用时可能冲突：${preview.overlappingDirtyPaths.slice(0, 6).join(", ")}`,
-                                  `${preview.overlappingDirtyPaths.length} file(s) already have local changes and may conflict: ${preview.overlappingDirtyPaths.slice(0, 6).join(", ")}`,
-                                )
-                              : undefined;
-                          openDialog({
-                            kind: "patchPreview",
-                            title: `stash@{${entry.index}}`,
-                            subtitle: entry.message,
-                            paths: preview.paths,
-                            warning,
-                            patch: preview.patch,
-                          });
-                        } catch (err) {
-                          pushNotice(
-                            "error",
-                            uiText("无法预览储藏内容", "Could not preview stash"),
-                            formatCoreError(err),
-                          );
-                        }
-                      }}
+                      onPress={() =>
+                        openDialog({
+                          kind: "stashRestore",
+                          repoId: props.scope.repoId,
+                          oid: entry.oid,
+                          index: entry.index,
+                          message: entry.message,
+                          onRestored: () => void props.scope.refreshStatus(true),
+                        })
+                      }
                     />
                     <Button
                       label={() => uiText("应用", "Apply")}
@@ -365,7 +356,7 @@ export function StashList(props: { scope: RepoWorkspaceScope }) {
                             return;
                           }
                           const runApply = async () => {
-                            await GitCrest.applyStash(props.scope.repoId, entry.oid, false);
+                            await GitCrest.applyStash(props.scope.repoId, entry.oid, false, []);
                             pushNotice("success", uiText("已开始应用储藏", "Stash apply started"));
                             void refreshTasks();
                             void props.scope.refreshStatus(true);
@@ -412,10 +403,11 @@ export function StashList(props: { scope: RepoWorkspaceScope }) {
                             return;
                           }
                           const runPop = async () => {
-                            await GitCrest.applyStash(props.scope.repoId, entry.oid, true);
+                            await GitCrest.applyStash(props.scope.repoId, entry.oid, true, []);
                             pushNotice("success", uiText("已开始弹出储藏", "Stash pop started"));
                             void refreshTasks();
                             await refresh();
+                            void props.scope.refreshStatus(true);
                           };
                           if (preview.overlappingDirtyPaths.length > 0) {
                             openDialog({

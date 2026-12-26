@@ -170,6 +170,33 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
           openDialog({ kind: "quickShelve", repoId: props.scope.repoId, paths: [row.path] }),
       },
       {
+        id: "stash",
+        label: (() => {
+          const selected = GitCrest.selectedCommitPaths(props.scope.repoId);
+          const targets =
+            selected.includes(row.path) && selected.length > 1 ? selected : [row.path];
+          return targets.length > 1
+            ? uiText(
+                `将选中的 ${targets.length} 个文件加入储藏…`,
+                `Stash ${targets.length} selected files…`,
+              )
+            : uiText("加入储藏 (Stash)…", "Stash file…");
+        })(),
+        icon: "shelve",
+        disabled: row.conflicted,
+        onSelect: () => {
+          const selected = GitCrest.selectedCommitPaths(props.scope.repoId);
+          const targets =
+            selected.includes(row.path) && selected.length > 1 ? selected : [row.path];
+          openDialog({
+            kind: "createStash",
+            repoId: props.scope.repoId,
+            paths: targets,
+            onCreated: () => void props.scope.refreshStatus(true),
+          });
+        },
+      },
+      {
         id: "ignore",
         label: t("ctx.ignoreFile"),
         icon: "minus",
@@ -402,11 +429,26 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                           },
                           {
                             id: "create-stash",
-                            label: t("stash.create"),
+                            label: (() => {
+                              const count = props.scope.statusSummary().selectedCount;
+                              return count > 0
+                                ? uiText(
+                                    `创建储藏（已选 ${count} 个文件）…`,
+                                    `Create stash (${count} selected)…`,
+                                  )
+                                : t("stash.create");
+                            })(),
                             icon: "shelve",
                             separatorBefore: true,
-                            onSelect: () =>
-                              openDialog({ kind: "createStash", repoId: props.scope.repoId }),
+                            onSelect: () => {
+                              const selected = GitCrest.selectedCommitPaths(props.scope.repoId);
+                              openDialog({
+                                kind: "createStash",
+                                repoId: props.scope.repoId,
+                                paths: selected.length > 0 ? selected : undefined,
+                                onCreated: () => void props.scope.refreshStatus(true),
+                              });
+                            },
                           },
                         ]}
                       />

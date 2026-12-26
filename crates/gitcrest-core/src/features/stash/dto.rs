@@ -65,6 +65,10 @@ pub(crate) struct StashApplyRequest {
     /// Apply and then drop the entry, but only when it applied cleanly.
     pub pop: bool,
     pub expected_head_oid: Option<String>,
+    /// Optional subset of repository-relative paths to restore from the stash.
+    /// When empty, the entire stash entry is applied.
+    #[serde(default)]
+    pub paths: Vec<String>,
 }
 
 #[derive(Debug, serde::Deserialize)]

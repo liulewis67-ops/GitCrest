@@ -1925,6 +1925,7 @@ impl ScopedCoreHandle {
         repo_id: &str,
         oid: &str,
         pop: bool,
+        paths: Vec<String>,
     ) -> Result<TaskSnapshot, EngineError> {
         self.require_main_write()?;
         let metadata = self
@@ -1940,6 +1941,7 @@ impl ScopedCoreHandle {
                 oid: oid.to_owned(),
                 pop,
                 expected_head_oid: metadata.head,
+                paths,
             })),
         )
         .await?;

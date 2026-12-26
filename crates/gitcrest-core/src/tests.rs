@@ -9430,6 +9430,137 @@ async fn stash_operations_preview_apply_drop_and_import_without_losing_changes()
 }
 
 #[tokio::test]
+async fn stash_partial_apply_restores_only_selected_files_and_preserves_rest() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("stash-partial-repo");
+    std::fs::create_dir(&root).unwrap();
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).trim().to_owned()
+    };
+    git(&["init", "--quiet"]);
+    git(&["config", "user.name", "GitCrest Test"]);
+    git(&["config", "user.email", "gitcrest-test@example.invalid"]);
+    std::fs::write(root.join("a.txt"), "line1\nline2\nline3\n").unwrap();
+    std::fs::write(root.join("b.txt"), "b-base\n").unwrap();
+    std::fs::write(root.join("gone.txt"), "delete-me\n").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "--quiet", "-m", "base"]);
+
+    // Create a stash with modified tracked files, a deleted tracked file, and an untracked file.
+    std::fs::write(root.join("a.txt"), "line1-stashed\nline2\nline3\n").unwrap();
+    std::fs::write(root.join("b.txt"), "b-stashed\n").unwrap();
+    std::fs::remove_file(root.join("gone.txt")).unwrap();
+    std::fs::write(root.join("new.txt"), "untracked-stashed\n").unwrap();
+    git(&["stash", "push", "--include-untracked", "-m", "mixed stash"]);
+    let stash_oid = git(&["rev-parse", "stash@{0}"]);
+
+    let app = test_app(None);
+    let opened = app
+        .clone()
+        .oneshot(json_request(
+            Method::POST,
+            "/api/v1/repositories",
+            &serde_json::json!({ "path": root }).to_string(),
+        ))
+        .await
+        .unwrap();
+    let body = to_bytes(opened.into_body(), usize::MAX).await.unwrap();
+    let repo_id = serde_json::from_slice::<serde_json::Value>(&body).unwrap()["repoId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let base = format!("/api/v1/repositories/{repo_id}/stashes");
+    let post = |path: &str, payload: serde_json::Value| {
+        let app = app.clone();
+        let uri = format!("{base}{path}");
+        async move {
+            let response = app
+                .oneshot(json_request(Method::POST, &uri, &payload.to_string()))
+                .await
+                .unwrap();
+            let status = response.status();
+            let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            (
+                status,
+                serde_json::from_slice::<serde_json::Value>(&body).unwrap_or_default(),
+            )
+        }
+    };
+
+    // Pop with partial paths is refused to prevent losing un-restored files.
+    let (status, _) = post(
+        "/apply",
+        serde_json::json!({ "oid": stash_oid, "pop": true, "paths": ["a.txt"] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // Unknown path not in the stash is refused.
+    let (status, _) = post(
+        "/apply",
+        serde_json::json!({ "oid": stash_oid, "pop": false, "paths": ["missing.txt"] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // Make a local unstaged edit to an UNSELECTED file (`b.txt`) and a non-conflicting edit on `a.txt`.
+    std::fs::write(root.join("b.txt"), "b-local-edit\n").unwrap();
+    std::fs::write(root.join("a.txt"), "line1\nline2\nline3-local\n").unwrap();
+
+    // Restore only `a.txt`, `gone.txt` (deleted in stash), and `new.txt` (untracked in stash).
+    let (status, task) = post(
+        "/apply",
+        serde_json::json!({
+            "oid": stash_oid,
+            "pop": false,
+            "paths": ["a.txt", "gone.txt", "new.txt"]
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{task}");
+    assert_eq!(
+        wait_for_task(&app, task["taskId"].as_str().unwrap()).await["status"],
+        "succeeded"
+    );
+
+    // `a.txt` merged cleanly with local edit; `gone.txt` is deleted; `new.txt` is restored;
+    // unselected `b.txt` keeps its local edit untouched; stash entry is retained.
+    assert_eq!(
+        std::fs::read_to_string(root.join("a.txt"))
+            .unwrap()
+            .replace("\r\n", "\n"),
+        "line1-stashed\nline2\nline3-local\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("b.txt"))
+            .unwrap()
+            .replace("\r\n", "\n"),
+        "b-local-edit\n"
+    );
+    assert!(!root.join("gone.txt").exists());
+    assert_eq!(
+        std::fs::read_to_string(root.join("new.txt"))
+            .unwrap()
+            .trim_end(),
+        "untracked-stashed"
+    );
+    // All restored changes land in the working tree (index remains at HEAD).
+    assert!(git(&["diff", "--cached", "--name-only"]).is_empty());
+    assert_eq!(git(&["stash", "list", "--format=%H"]), stash_oid);
+}
+
+#[tokio::test]
 async fn background_fetch_runs_as_its_own_operation_and_is_skipped_while_a_task_runs() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().join("bg-repo");

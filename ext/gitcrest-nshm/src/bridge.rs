@@ -655,6 +655,36 @@ impl GitCrest {
         STATUS_HANDLE.read_visible_rows(&repo_id, start as usize, count as usize)
     }
 
+    /// Current pure-memory commit selection paths for `repo_id`.
+    pub fn selected_commit_paths(repo_id: String) -> Vec<String> {
+        if !can_read_repo_soft(&repo_id) {
+            return Vec::new();
+        }
+        STATUS_HANDLE.selected_paths(&repo_id)
+    }
+
+    /// Non-ignored, non-conflicted status files eligible to be stashed.
+    pub fn list_stashable_files(repo_id: String) -> Vec<StatusRowDto> {
+        if !can_read_repo_soft(&repo_id) {
+            return Vec::new();
+        }
+        STATUS_HANDLE
+            .stashable_files(&repo_id)
+            .into_iter()
+            .map(|f| StatusRowDto {
+                path: f.path,
+                status_code: if f.worktree_status != "." {
+                    f.worktree_status
+                } else {
+                    f.index_status
+                },
+                staged: f.categories.contains(&ChangeCategory::Staged),
+                unstaged: f.categories.contains(&ChangeCategory::Unstaged),
+                untracked: f.categories.contains(&ChangeCategory::Untracked),
+            })
+            .collect()
+    }
+
     /// Legacy Phase 1 flat status slice helper (kept for compatibility).
     pub fn read_status_slice(start: u32, count: u32) -> Vec<StatusRowDto> {
         if !is_main_capability_soft() {
@@ -3158,12 +3188,13 @@ impl GitCrest {
         repo_id: String,
         oid: String,
         pop: bool,
+        paths: Vec<String>,
     ) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
         let handle = caller_handle(runtime)?;
         let task = runtime
             .tokio_handle
-            .spawn(async move { handle.apply_stash(&repo_id, &oid, pop).await })
+            .spawn(async move { handle.apply_stash(&repo_id, &oid, pop, paths).await })
             .await
             .map_err(|e| format!("Apply stash worker failed: {e}"))?
             .map_err(|e| e.to_string())?;

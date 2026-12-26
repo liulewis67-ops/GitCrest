@@ -42,7 +42,15 @@ export type ActiveDialog =
   | { kind: "push"; repoId: string; initialForceWithLease?: boolean }
   | { kind: "remotes"; repoId: string }
   | { kind: "clone"; initialUrl?: string; targetPath?: string }
-  | { kind: "createStash"; repoId: string; paths?: string[] }
+  | { kind: "createStash"; repoId: string; paths?: string[]; onCreated?: () => void }
+  | {
+      kind: "stashRestore";
+      repoId: string;
+      oid: string;
+      index: number;
+      message: string;
+      onRestored?: () => void;
+    }
   | { kind: "branchSwitcher"; repoId: string }
   | {
       kind: "confirmAction";
