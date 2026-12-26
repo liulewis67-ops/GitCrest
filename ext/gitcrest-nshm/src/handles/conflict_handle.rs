@@ -44,6 +44,8 @@ pub fn open_conflict_file_session(file: &ConflictFile) -> ConflictSessionMetaDto
 
     SESSIONS.put_conflict(ConflictSessionData {
         session_id: session_id.clone(),
+        repo_id: file.repo_id.clone(),
+        task_id: file.task_id.clone(),
         path: file.path.clone(),
         buffer,
     });

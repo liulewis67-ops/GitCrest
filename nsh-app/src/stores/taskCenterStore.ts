@@ -4,6 +4,7 @@ import { computed, signal } from "nsh";
 import { GitCrest, type TaskDto } from "../api/native";
 import { uiText } from "../domain/i18n";
 import { pushNotice } from "./dialogStore";
+import { notificationsEnabled } from "./settingsStore";
 
 export interface PipelineTriggerPrompt {
   runId: string;
@@ -76,6 +77,16 @@ function notifyTaskTransitions(nextList: TaskDto[], isInitialSeed: boolean) {
       pushNotice(
         "error",
         uiText(`任务失败：${task.operation}`, `Task failed: ${task.operation}`),
+        task.message || undefined,
+      );
+    } else if (
+      task.status === "succeeded" &&
+      notificationsEnabled() &&
+      ["push", "pull", "rebase", "merge", "clone", "cherryPick", "revert"].includes(task.operation)
+    ) {
+      pushNotice(
+        "success",
+        uiText(`后台任务已完成：${task.operation}`, `Task completed: ${task.operation}`),
         task.message || undefined,
       );
     }

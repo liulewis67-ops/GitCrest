@@ -6,9 +6,9 @@ use std::{
 };
 
 use gitcrest_core::{
-    BranchKind, ChangeCategory, CommitRequest, CoreEngine, DiffContext, DiffScope, GitFailureCode,
-    HistoryFilters, IgnoreMode, IgnoreTarget, Repository, ScopedCoreHandle, StagingAction,
-    StagingRequest, TaskErrorCategory, TaskSnapshot, TaskStatus, WindowCapability,
+    BranchKind, ChangeCategory, CommitRequest, CoreEngine, DiffContext, DiffScope, EngineError,
+    GitFailureCode, HistoryFilters, IgnoreMode, IgnoreTarget, Repository, ScopedCoreHandle,
+    StagingAction, StagingRequest, TaskErrorCategory, TaskSnapshot, TaskStatus, WindowCapability,
 };
 use nsh_core::prelude::*;
 use tokio::sync::{oneshot, watch};
@@ -60,7 +60,6 @@ use crate::{
 struct CoreHostRuntime {
     engine: Arc<CoreEngine>,
     tokio_handle: tokio::runtime::Handle,
-    main_handle: ScopedCoreHandle,
 }
 
 static HOST_RUNTIME: OnceLock<CoreHostRuntime> = OnceLock::new();
@@ -271,11 +270,9 @@ pub fn init_host_runtime(
     started_at: Instant,
 ) {
     spawn_event_bus_bridge(Arc::clone(&engine), &tokio_handle);
-    let main_handle = engine.scoped(WindowCapability::MainReadWrite);
     let _ = HOST_RUNTIME.set(CoreHostRuntime {
         engine,
         tokio_handle,
-        main_handle,
     });
 
     // Seed lightweight initial sessions so cold startup stays instantaneous (<10ms);
@@ -350,6 +347,158 @@ fn require_runtime() -> Result<&'static CoreHostRuntime, String> {
         .ok_or_else(|| "CoreEngine host runtime is not initialized".to_owned())
 }
 
+/// Read the calling NSH window's authoritative `WindowCapability` injected by the native host
+/// via `AppOptions::context` (`nsh_core::element::EngineContext`).
+/// Denies by default whenever no native capability is bound on the calling thread.
+fn caller_capability() -> Result<WindowCapability, String> {
+    nsh_core::element::engine_context::<WindowCapability>()
+        .map(|cap| (*cap).clone())
+        .ok_or_else(|| {
+            "Permission denied: calling context has no bound native WindowCapability".to_owned()
+        })
+}
+
+fn caller_handle(runtime: &CoreHostRuntime) -> Result<ScopedCoreHandle, String> {
+    let cap = caller_capability()?;
+    Ok(runtime.engine.scoped(cap))
+}
+
+fn require_main_capability() -> Result<(), String> {
+    match caller_capability()? {
+        WindowCapability::MainReadWrite => Ok(()),
+        WindowCapability::DiffReadOnly { .. } => Err(
+            "Permission denied: DiffReadOnly window cannot perform main-window operations"
+                .to_owned(),
+        ),
+        WindowCapability::ConflictSession { .. } => Err(
+            "Permission denied: ConflictSession window cannot perform main-window operations"
+                .to_owned(),
+        ),
+    }
+}
+
+fn require_repo_read_capability(repo_id: &str) -> Result<WindowCapability, String> {
+    let cap = caller_capability()?;
+    match &cap {
+        WindowCapability::MainReadWrite => Ok(cap),
+        WindowCapability::DiffReadOnly { repo_id: allowed }
+        | WindowCapability::ConflictSession {
+            repo_id: allowed, ..
+        } if allowed == repo_id => Ok(cap),
+        WindowCapability::DiffReadOnly { .. } | WindowCapability::ConflictSession { .. } => {
+            Err("Permission denied: WindowCapability does not grant access to this repository"
+                .to_owned())
+        }
+    }
+}
+
+fn require_conflict_capability(
+    repo_id: &str,
+    task_id: &str,
+) -> Result<WindowCapability, String> {
+    let cap = caller_capability()?;
+    match &cap {
+        WindowCapability::MainReadWrite => Ok(cap),
+        WindowCapability::ConflictSession {
+            repo_id: allowed_repo,
+            task_id: allowed_task,
+        } if allowed_repo == repo_id && allowed_task == task_id => Ok(cap),
+        WindowCapability::ConflictSession { .. } => Err(
+            "Permission denied: ConflictSession capability does not match this repository/task"
+                .to_owned(),
+        ),
+        WindowCapability::DiffReadOnly { .. } => Err(
+            "Permission denied: DiffReadOnly window cannot access conflict resolution sessions"
+                .to_owned(),
+        ),
+    }
+}
+
+fn verify_conflict_session_access(
+    session_id: &str,
+    expected_repo_task: Option<(&str, &str)>,
+) -> Result<(), String> {
+    let arc = SESSIONS
+        .get_conflict(session_id)
+        .ok_or_else(|| "Conflict session not found".to_owned())?;
+    let (session_repo, session_task) = {
+        let guard = arc.read().unwrap_or_else(|e| e.into_inner());
+        (guard.repo_id.clone(), guard.task_id.clone())
+    };
+    if let Some((exp_repo, exp_task)) = expected_repo_task
+        && (session_repo != exp_repo || session_task != exp_task)
+    {
+        return Err(
+            "Permission denied: conflict session does not belong to this repository/task"
+                .to_owned(),
+        );
+    }
+    require_conflict_capability(&session_repo, &session_task).map(|_| ())
+}
+
+fn is_main_capability_soft() -> bool {
+    matches!(
+        nsh_core::element::engine_context::<WindowCapability>().as_deref(),
+        Some(WindowCapability::MainReadWrite)
+    )
+}
+
+fn can_read_repo_soft(repo_id: &str) -> bool {
+    match nsh_core::element::engine_context::<WindowCapability>().as_deref() {
+        Some(WindowCapability::MainReadWrite) => true,
+        Some(WindowCapability::DiffReadOnly { repo_id: allowed })
+        | Some(WindowCapability::ConflictSession {
+            repo_id: allowed, ..
+        }) => allowed == repo_id,
+        None => false,
+    }
+}
+
+/// Host-only entry point for opening a CLI-supplied repository during desktop startup
+/// outside any QuickJS `AppView` thread.
+pub async fn open_repo_from_host(path: String) -> Result<DesktopState, String> {
+    let runtime = require_runtime()?;
+    let handle = runtime.engine.scoped(WindowCapability::MainReadWrite);
+    open_repo_with_handle(runtime, handle, path).await
+}
+
+async fn open_repo_with_handle(
+    runtime: &'static CoreHostRuntime,
+    handle: ScopedCoreHandle,
+    path: String,
+) -> Result<DesktopState, String> {
+    let started = Instant::now();
+    let first = runtime
+        .tokio_handle
+        .spawn(async move { handle.open_and_first_snapshot(&path).await })
+        .await
+        .map_err(|e| format!("Core worker failed: {e}"))?
+        .map_err(|e| e.to_string())?;
+    let open_ms = started.elapsed().as_secs_f64() * 1000.0;
+
+    let repo_id = first.repository.repo_id.clone();
+    let total_files = first.status.files.len() as u32;
+    let total_branches = first.branches.branches.len() as u32;
+
+    SESSIONS.set_status_files(first.status.files.clone());
+    STATUS_HANDLE.set_files(&repo_id, first.status.files);
+
+    let branch = first
+        .repository
+        .branch
+        .unwrap_or_else(|| "HEAD (detached)".to_owned());
+    STATE.send_modify(|s| {
+        s.revision += 1;
+        s.repo_id = repo_id;
+        s.repo_path = first.repository.path.clone();
+        s.branch = branch;
+        s.total_files = total_files;
+        s.total_branches = total_branches;
+        s.open_ms = open_ms;
+    });
+    Ok(STATE.borrow().clone())
+}
+
 /// Native module exposed to NSH TSX via `nativeModule("gitcrest/core")`.
 #[module]
 pub struct GitCrest;
@@ -357,14 +506,39 @@ pub struct GitCrest;
 #[module]
 impl GitCrest {
     /// Current lightweight desktop snapshot (metadata + session IDs only; bulk buffers stay in Rust).
+    /// Non-main windows receive a sanitized shell snapshot with zero cross-repo metadata leakage.
     pub fn snapshot() -> DesktopState {
-        STATE.borrow().clone()
+        let full = STATE.borrow().clone();
+        if is_main_capability_soft() {
+            return full;
+        }
+        DesktopState {
+            revision: full.revision,
+            repo_id: String::new(),
+            repo_path: String::new(),
+            branch: String::new(),
+            total_files: 0,
+            total_branches: 0,
+            open_ms: 0.0,
+            active_diff_session: String::new(),
+            active_diff_path: String::new(),
+            active_diff_rows: 0,
+            active_diff_build_ms: 0.0,
+            active_graph_id: String::new(),
+            active_graph_commits: 0,
+            active_graph_layout_ms: 0.0,
+            active_conflict_session: String::new(),
+            active_conflict_blocks: 0,
+            active_conflict_dirty: false,
+            active_conflict_eol: String::new(),
+            cold_start_ms: full.cold_start_ms,
+        }
     }
 
     /// List all persisted repositories in the catalog.
     pub async fn list_repositories() -> Result<Vec<RepositoryDto>, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let repos = runtime
             .tokio_handle
             .spawn(async move { handle.list_repositories().await })
@@ -377,7 +551,7 @@ impl GitCrest {
     /// Initialize a new local Git repository and add it to the catalog.
     pub async fn initialize_repo(path: String) -> Result<RepositoryDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let repo = runtime
             .tokio_handle
             .spawn(async move { handle.initialize_repository(&path).await })
@@ -390,7 +564,7 @@ impl GitCrest {
     /// Remove a repository from the catalog (does not delete files on disk).
     pub async fn remove_repo(repo_id: String) -> Result<bool, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let id_clone = repo_id.clone();
         let removed = runtime
             .tokio_handle
@@ -407,7 +581,7 @@ impl GitCrest {
     /// Toggle favorite status on a catalog repository.
     pub async fn set_repo_favorite(repo_id: String, favorite: bool) -> Result<bool, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let updated = runtime
             .tokio_handle
             .spawn(async move { handle.set_repository_favorite(&repo_id, favorite).await })
@@ -420,40 +594,8 @@ impl GitCrest {
     /// Open a local Git repository directly via in-process `CoreEngine::open_and_first_snapshot`.
     pub async fn open_repo(path: String) -> Result<DesktopState, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
-        let started = Instant::now();
-        let first = runtime
-            .tokio_handle
-            .spawn(async move { handle.open_and_first_snapshot(&path).await })
-            .await
-            .map_err(|e| format!("Core worker failed: {e}"))?
-            .map_err(|e| e.to_string())?;
-        let open_ms = started.elapsed().as_secs_f64() * 1000.0;
-
-        let repo_id = first.repository.repo_id.clone();
-        let total_files = first.status.files.len() as u32;
-        let total_branches = first.branches.branches.len() as u32;
-
-        // Store full file table in Rust memory (zero JS array allocation for large repos).
-        // Do NOT block repository open on eager file diff / Tree-sitter parsing; the workspace
-        // loads the first file diff asynchronously on the background Tokio pool after first paint.
-        SESSIONS.set_status_files(first.status.files.clone());
-        STATUS_HANDLE.set_files(&repo_id, first.status.files);
-
-        let branch = first
-            .repository
-            .branch
-            .unwrap_or_else(|| "HEAD (detached)".to_owned());
-        STATE.send_modify(|s| {
-            s.revision += 1;
-            s.repo_id = repo_id;
-            s.repo_path = first.repository.path.clone();
-            s.branch = branch;
-            s.total_files = total_files;
-            s.total_branches = total_branches;
-            s.open_ms = open_ms;
-        });
-        Ok(STATE.borrow().clone())
+        let handle = caller_handle(runtime)?;
+        open_repo_with_handle(runtime, handle, path).await
     }
 
     /// Refresh fast status snapshot for a repository into `StatusTableHandle`.
@@ -462,7 +604,7 @@ impl GitCrest {
         force: bool,
     ) -> Result<StatusSummaryDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let id_clone = repo_id.clone();
         let snapshot = runtime
             .tokio_handle
@@ -483,6 +625,21 @@ impl GitCrest {
 
     /// Read current pure-memory status summary for `repo_id`.
     pub fn status_summary(repo_id: String) -> StatusSummaryDto {
+        if !can_read_repo_soft(&repo_id) {
+            return StatusSummaryDto {
+                repo_id,
+                total_files: 0,
+                visible_rows: 0,
+                staged_count: 0,
+                unstaged_count: 0,
+                untracked_count: 0,
+                conflicted_count: 0,
+                selected_count: 0,
+                has_sensitive_selected: false,
+                tree_mode: true,
+                filter_query: String::new(),
+            };
+        }
         STATUS_HANDLE.summary(&repo_id)
     }
 
@@ -492,11 +649,17 @@ impl GitCrest {
         start: u32,
         count: u32,
     ) -> Vec<VirtualStatusRow> {
+        if !can_read_repo_soft(&repo_id) {
+            return Vec::new();
+        }
         STATUS_HANDLE.read_visible_rows(&repo_id, start as usize, count as usize)
     }
 
     /// Legacy Phase 1 flat status slice helper (kept for compatibility).
     pub fn read_status_slice(start: u32, count: u32) -> Vec<StatusRowDto> {
+        if !is_main_capability_soft() {
+            return Vec::new();
+        }
         SESSIONS
             .read_status_slice(start as usize, count as usize)
             .into_iter()
@@ -516,6 +679,9 @@ impl GitCrest {
 
     /// Pure-memory O(1) commit selection toggle (zero Git/disk/SQLite I/O).
     pub fn toggle_commit_selection(repo_id: String, path: String) -> StatusSummaryDto {
+        if !is_main_capability_soft() {
+            return Self::status_summary(repo_id);
+        }
         STATUS_HANDLE.toggle_commit_selection(&repo_id, &path)
     }
 
@@ -526,16 +692,25 @@ impl GitCrest {
         dir_prefix: String,
         selected: bool,
     ) -> StatusSummaryDto {
+        if !is_main_capability_soft() {
+            return Self::status_summary(repo_id);
+        }
         STATUS_HANDLE.toggle_group_or_dir_selection(&repo_id, &group, &dir_prefix, selected)
     }
 
     /// Pure-memory select/deselect all non-conflicted files for commit.
     pub fn select_all_for_commit(repo_id: String, selected: bool) -> StatusSummaryDto {
+        if !is_main_capability_soft() {
+            return Self::status_summary(repo_id);
+        }
         STATUS_HANDLE.select_all_for_commit(&repo_id, selected)
     }
 
     /// Toggle expand/collapse on a group or directory row in the virtual file tree.
     pub fn toggle_status_row_expanded(repo_id: String, row_id: String) -> StatusSummaryDto {
+        if !is_main_capability_soft() {
+            return Self::status_summary(repo_id);
+        }
         STATUS_HANDLE.toggle_row_expanded(&repo_id, &row_id)
     }
 
@@ -545,6 +720,9 @@ impl GitCrest {
         query: String,
         tree_mode: bool,
     ) -> StatusSummaryDto {
+        if !is_main_capability_soft() {
+            return Self::status_summary(repo_id);
+        }
         STATUS_HANDLE.set_filter(&repo_id, query, tree_mode)
     }
 
@@ -559,7 +737,7 @@ impl GitCrest {
         request_id: String,
     ) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let expected = if expected_head.is_empty() {
             None
         } else {
@@ -594,7 +772,7 @@ impl GitCrest {
         paths: Vec<String>,
     ) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let staging_action = match action.as_str() {
             "stageAll" => StagingAction::StageAll,
             "unstageAll" => StagingAction::UnstageAll,
@@ -638,7 +816,7 @@ impl GitCrest {
         if repo_id.is_empty() {
             return Err("No repository is currently open".to_owned());
         }
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let repo_id_clone = repo_id.clone();
         let path_clone = path.clone();
         let context = if full_file {
@@ -658,10 +836,11 @@ impl GitCrest {
             .map_err(|e| e.to_string())?;
         let session_id = format!("diff:{repo_id}:{path}");
         let session_id_bg = session_id.clone();
+        let repo_id_bg = repo_id.clone();
         let session = runtime
             .tokio_handle
             .spawn_blocking(move || {
-                build_diff_session_from_document(session_id_bg, &doc, &SESSIONS.syntax)
+                build_diff_session_from_document(session_id_bg, repo_id_bg, &doc, &SESSIONS.syntax)
             })
             .await
             .map_err(|e| format!("Diff syntax worker failed: {e}"))?;
@@ -680,13 +859,20 @@ impl GitCrest {
 
     /// Read Tree-sitter AST structure outline for an active Rust diff session.
     pub fn read_diff_outline(session_id: String) -> Vec<StructureOutlineItemDto> {
+        let Some(arc) = SESSIONS.get_diff(&session_id) else {
+            return Vec::new();
+        };
+        let repo_id = arc.read().unwrap_or_else(|e| e.into_inner()).repo_id.clone();
+        if !can_read_repo_soft(&repo_id) {
+            return Vec::new();
+        }
         read_diff_structure_outline(&session_id)
     }
 
     /// List branches for a repository using fast zero-subprocess libgit2 listing (B-03).
     pub async fn list_branches(repo_id: String) -> Result<Vec<BranchDto>, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let snapshot = runtime
             .tokio_handle
             .spawn(async move { handle.list_branches_fast(&repo_id).await })
@@ -723,7 +909,7 @@ impl GitCrest {
         search_query: String,
     ) -> Result<HistoryPageMetaDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let id_clone = repo_id.clone();
         let filters = HistoryFilters {
             branch: if branch_filter.is_empty() {
@@ -768,6 +954,9 @@ impl GitCrest {
 
     /// Read a viewport slice of loaded commits from a `CommitGraphData` handle.
     pub fn read_commit_slice(graph_id: String, start: u32, count: u32) -> Vec<CommitRowDto> {
+        if !is_main_capability_soft() {
+            return Vec::new();
+        }
         read_commit_slice(&graph_id, start as usize, count as usize)
     }
 
@@ -778,7 +967,7 @@ impl GitCrest {
         path: String,
     ) -> Result<ConflictSessionMetaDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let file = runtime
             .tokio_handle
             .spawn(async move { handle.read_conflict_file(&repo_id, &task_id, &path).await })
@@ -803,7 +992,7 @@ impl GitCrest {
     /// List active & recent background tasks directly in-process.
     pub async fn list_tasks() -> Result<Vec<TaskDto>, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let tasks = runtime
             .tokio_handle
             .spawn(async move { handle.list_tasks().await })
@@ -815,6 +1004,9 @@ impl GitCrest {
 
     /// Generate a fresh N-line Rust diff benchmark session (`10_000` or `50_000` lines).
     pub fn load_benchmark_diff(lines: u32) -> DesktopState {
+        if !is_main_capability_soft() {
+            return Self::snapshot();
+        }
         let count = (lines as usize).clamp(100, 100_000);
         let session_id = format!("bench-diff-{count}");
         let session = build_benchmark_diff(session_id.clone(), count, &SESSIONS.syntax);
@@ -834,6 +1026,9 @@ impl GitCrest {
 
     /// Generate an N-commit synthetic DAG benchmark session (`100_000` commits).
     pub fn load_benchmark_graph(commits: u32) -> DesktopState {
+        if !is_main_capability_soft() {
+            return Self::snapshot();
+        }
         let count = (commits as usize).clamp(100, 200_000);
         let graph_id = format!("bench-graph-{count}");
         let graph = build_benchmark_graph(graph_id.clone(), count);
@@ -851,6 +1046,9 @@ impl GitCrest {
 
     /// Apply a conflict resolution action (`ours`, `theirs`, `both`, `smartMerge`, `undo`, `redo`).
     pub fn conflict_action(action: String, block_index: u32) -> DesktopState {
+        if !is_main_capability_soft() {
+            return Self::snapshot();
+        }
         let session_id = STATE.borrow().active_conflict_session.clone();
         if let Some((blocks, dirty, _undo, _redo, eol)) =
             apply_conflict_action(&session_id, &action, block_index as usize)
@@ -870,16 +1068,44 @@ impl GitCrest {
         if event != "change" {
             return Err(format!("Unknown GitCrest event: `{event}`"));
         }
+        let is_main = matches!(caller_capability()?, WindowCapability::MainReadWrite);
         let listener = Rc::new(RefCell::new(Some(listener)));
         let held = listener.clone();
+        let sanitize = move |full: DesktopState| {
+            if is_main {
+                full
+            } else {
+                DesktopState {
+                    revision: full.revision,
+                    repo_id: String::new(),
+                    repo_path: String::new(),
+                    branch: String::new(),
+                    total_files: 0,
+                    total_branches: 0,
+                    open_ms: 0.0,
+                    active_diff_session: String::new(),
+                    active_diff_path: String::new(),
+                    active_diff_rows: 0,
+                    active_diff_build_ms: 0.0,
+                    active_graph_id: String::new(),
+                    active_graph_commits: 0,
+                    active_graph_layout_ms: 0.0,
+                    active_conflict_session: String::new(),
+                    active_conflict_blocks: 0,
+                    active_conflict_dirty: false,
+                    active_conflict_eol: String::new(),
+                    cold_start_ms: full.cold_start_ms,
+                }
+            }
+        };
         cx.start(async move {
             let mut rx = STATE.subscribe();
-            let initial = rx.borrow_and_update().clone();
+            let initial = sanitize(rx.borrow_and_update().clone());
             if let Some(cb) = held.borrow().as_ref() {
                 cb.post(initial);
             }
             while rx.changed().await.is_ok() {
-                let next = rx.borrow_and_update().clone();
+                let next = sanitize(rx.borrow_and_update().clone());
                 if let Some(cb) = held.borrow().as_ref() {
                     cb.post(next);
                 } else {
@@ -899,6 +1125,7 @@ impl GitCrest {
         listener: Callback<RepoEventDto>,
         cx: CallCx<'_>,
     ) -> Result<Stop, String> {
+        let _ = require_repo_read_capability(&repo_id)?;
         let listener = Rc::new(RefCell::new(Some(listener)));
         let held = listener.clone();
         cx.start(async move {
@@ -923,6 +1150,7 @@ impl GitCrest {
         listener: Callback<RepoEventDto>,
         cx: CallCx<'_>,
     ) -> Result<Stop, String> {
+        require_main_capability()?;
         let listener = Rc::new(RefCell::new(Some(listener)));
         let held = listener.clone();
         cx.start(async move {
@@ -953,6 +1181,7 @@ impl GitCrest {
         from_oid: String,
         to_oid: String,
     ) -> Result<bool, String> {
+        require_main_capability()?;
         send_host_command(HostCommand::OpenDiffWindow(DiffWindowOpenRequest {
             repo_id,
             path,
@@ -966,6 +1195,7 @@ impl GitCrest {
 
     /// Synchronize native GPUI theme (`ThemeMode::Dark` / `Light`) across all open windows.
     pub fn set_native_theme(dark: bool) -> Result<bool, String> {
+        let _ = caller_capability()?;
         crate::theme::set_default_for_mode(dark);
         send_host_command(HostCommand::SetThemeDark(dark))?;
         Ok(true)
@@ -973,16 +1203,19 @@ impl GitCrest {
 
     /// Read persisted `appearance.json` preferences (empty string when unset).
     pub fn read_appearance_json() -> Result<String, String> {
+        let _ = caller_capability()?;
         Ok(crate::theme::read_appearance_json())
     }
 
     /// Persist `appearance.json` preferences atomically beside `gitcrest.sqlite`.
     pub fn write_appearance_json(json: String) -> Result<bool, String> {
+        let _ = caller_capability()?;
         crate::theme::write_appearance_json(&json)
     }
 
     /// Apply a full resolved theme palette to all 120Hz GPUI views and broadcast to secondary windows.
     pub fn sync_native_appearance(payload_json: String) -> Result<bool, String> {
+        let _ = caller_capability()?;
         let dark = crate::theme::apply_native_palette_json(&payload_json)?;
         send_host_command(HostCommand::SyncAppearance { dark, payload_json })?;
         Ok(true)
@@ -990,6 +1223,7 @@ impl GitCrest {
 
     /// Broadcast active UI locale (`"en"` | `"zh"`) to all secondary windows (`DiffWindow`, `ConflictWindow`).
     pub fn sync_locale(locale: String) -> Result<bool, String> {
+        require_main_capability()?;
         send_host_command(HostCommand::SyncLocale(locale))?;
         Ok(true)
     }
@@ -997,6 +1231,7 @@ impl GitCrest {
     /// Notify native GPUI views whether an NSH overlay/popover/dialog is currently open so
     /// hosted native views do not intercept clicks meant for overlays drawn above them.
     pub fn set_overlay_active(active: bool) -> Result<bool, String> {
+        require_main_capability()?;
         crate::set_overlay_active(active);
         Ok(active)
     }
@@ -1004,23 +1239,36 @@ impl GitCrest {
     /// Window-scoped overlay state (`"main"` | `"diff"` | `"conflict"`) so a modal in one OS window
     /// never freezes pointer/scroll input in another.
     pub fn set_overlay_active_for(role: String, active: bool) -> Result<bool, String> {
+        match (caller_capability()?, role.as_str()) {
+            (WindowCapability::MainReadWrite, _) => {}
+            (WindowCapability::DiffReadOnly { .. }, "diff") => {}
+            (WindowCapability::ConflictSession { .. }, "conflict") => {}
+            _ => {
+                return Err(
+                    "Permission denied: window cannot mutate another window role's overlay state"
+                        .to_owned(),
+                );
+            }
+        }
         crate::set_overlay_active_for(&role, active);
         Ok(active)
     }
 
     /// Read versioned `preferences.json` (runs one-time read-only Electron v0.1.13 migration).
     pub fn read_preferences_json() -> Result<String, String> {
+        let _ = caller_capability()?;
         Ok(crate::preferences::read_preferences_json())
     }
 
     /// Atomically persist versioned `preferences.json` beside `gitcrest.sqlite`.
     pub fn write_preferences_json(json: String) -> Result<bool, String> {
+        require_main_capability()?;
         crate::preferences::write_preferences_json(&json)
     }
 
     pub async fn get_task_retention_days() -> Result<u32, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         runtime
             .tokio_handle
             .spawn(async move { handle.get_task_retention_days().await })
@@ -1031,7 +1279,7 @@ impl GitCrest {
 
     pub async fn set_task_retention_days(days: u32) -> Result<u32, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         runtime
             .tokio_handle
             .spawn(async move { handle.set_task_retention_days(days).await })
@@ -1042,6 +1290,7 @@ impl GitCrest {
 
     /// Open a native OS directory picker dialog (returns chosen path or empty string if cancelled).
     pub async fn choose_folder(title: String) -> Result<String, String> {
+        require_main_capability()?;
         let (tx, rx) = oneshot::channel();
         send_host_command(HostCommand::ChooseFolder { title, reply: tx })?;
         Ok(rx.await.ok().flatten().unwrap_or_default())
@@ -1052,6 +1301,7 @@ impl GitCrest {
         suggested_name: String,
         content: String,
     ) -> Result<String, String> {
+        require_main_capability()?;
         let (tx, rx) = oneshot::channel();
         send_host_command(HostCommand::SaveTextFile {
             suggested_name,
@@ -1067,17 +1317,33 @@ impl GitCrest {
     }
 
     pub fn copy_to_clipboard(text: String) -> Result<bool, String> {
+        let _ = caller_capability()?;
         send_host_command(HostCommand::CopyToClipboard(text))?;
         Ok(true)
     }
 
     pub fn reveal_in_folder(path: String) -> Result<bool, String> {
+        require_main_capability()?;
         send_host_command(HostCommand::RevealInFolder(path))?;
         Ok(true)
     }
 
     pub fn open_external_url(url: String) -> Result<bool, String> {
+        require_main_capability()?;
         send_host_command(HostCommand::OpenExternalUrl(url))?;
+        Ok(true)
+    }
+
+    /// Launch a user-configured external editor or terminal for `target_path` (main window only).
+    pub fn open_in_external_tool(command: String, target_path: String) -> Result<bool, String> {
+        require_main_capability()?;
+        if command.trim().is_empty() || target_path.trim().is_empty() {
+            return Err("External tool command and target path are required".to_owned());
+        }
+        send_host_command(HostCommand::LaunchExternalTool {
+            command,
+            target_path,
+        })?;
         Ok(true)
     }
 
@@ -1085,7 +1351,7 @@ impl GitCrest {
     // Phase 3: Scoped Diff (WorkingTree / Index / Commit / Range), ImageDiff & Blame
     // -------------------------------------------------------------------------
 
-    /// Open a working-tree or index file diff with optional `DiffReadOnly` capability isolation.
+    /// Open a working-tree or index file diff strictly validated against the caller window's native `WindowCapability`.
     pub async fn open_scoped_file_diff(
         repo_id: String,
         path: String,
@@ -1094,13 +1360,9 @@ impl GitCrest {
         read_only: bool,
     ) -> Result<DiffOpenResultDto, String> {
         let runtime = require_runtime()?;
-        let handle = if read_only {
-            runtime.engine.scoped(WindowCapability::DiffReadOnly {
-                repo_id: repo_id.clone(),
-            })
-        } else {
-            runtime.main_handle.clone()
-        };
+        let cap = require_repo_read_capability(&repo_id)?;
+        let is_main = matches!(cap, WindowCapability::MainReadWrite);
+        let handle = runtime.engine.scoped(cap);
         let diff_scope = match scope.as_str() {
             "index" => DiffScope::Index,
             "commit" => DiffScope::Commit,
@@ -1131,10 +1393,11 @@ impl GitCrest {
             path
         );
         let session_id_bg = session_id.clone();
+        let repo_id_bg = repo_id.clone();
         let session = runtime
             .tokio_handle
             .spawn_blocking(move || {
-                build_diff_session_from_document(session_id_bg, &doc, &SESSIONS.syntax)
+                build_diff_session_from_document(session_id_bg, repo_id_bg, &doc, &SESSIONS.syntax)
             })
             .await
             .map_err(|e| format!("Diff syntax worker failed: {e}"))?;
@@ -1143,7 +1406,7 @@ impl GitCrest {
         let removed_count = session.removed_count as u32;
         let build_ms = session.build_ms;
         SESSIONS.put_diff(session);
-        if !read_only {
+        if is_main && !read_only {
             STATE.send_modify(|s| {
                 s.revision += 1;
                 s.active_diff_session = session_id.clone();
@@ -1169,16 +1432,11 @@ impl GitCrest {
         oid: String,
         path: String,
         full_file: bool,
-        read_only: bool,
+        _read_only: bool,
     ) -> Result<DiffOpenResultDto, String> {
         let runtime = require_runtime()?;
-        let handle = if read_only {
-            runtime.engine.scoped(WindowCapability::DiffReadOnly {
-                repo_id: repo_id.clone(),
-            })
-        } else {
-            runtime.main_handle.clone()
-        };
+        let cap = require_repo_read_capability(&repo_id)?;
+        let handle = runtime.engine.scoped(cap);
         let context = if full_file {
             DiffContext::FullFile
         } else {
@@ -1205,10 +1463,11 @@ impl GitCrest {
             path
         );
         let session_id_bg = session_id.clone();
+        let repo_id_bg = repo_id.clone();
         let session = runtime
             .tokio_handle
             .spawn_blocking(move || {
-                build_diff_session_from_document(session_id_bg, &doc, &SESSIONS.syntax)
+                build_diff_session_from_document(session_id_bg, repo_id_bg, &doc, &SESSIONS.syntax)
             })
             .await
             .map_err(|e| format!("Commit diff syntax worker failed: {e}"))?;
@@ -1235,16 +1494,11 @@ impl GitCrest {
         to_oid: String,
         path: String,
         full_file: bool,
-        read_only: bool,
+        _read_only: bool,
     ) -> Result<DiffOpenResultDto, String> {
         let runtime = require_runtime()?;
-        let handle = if read_only {
-            runtime.engine.scoped(WindowCapability::DiffReadOnly {
-                repo_id: repo_id.clone(),
-            })
-        } else {
-            runtime.main_handle.clone()
-        };
+        let cap = require_repo_read_capability(&repo_id)?;
+        let handle = runtime.engine.scoped(cap);
         let context = if full_file {
             DiffContext::FullFile
         } else {
@@ -1283,10 +1537,11 @@ impl GitCrest {
             path
         );
         let session_id_bg = session_id.clone();
+        let repo_id_bg = repo_id.clone();
         let session = runtime
             .tokio_handle
             .spawn_blocking(move || {
-                build_diff_session_from_document(session_id_bg, &doc, &SESSIONS.syntax)
+                build_diff_session_from_document(session_id_bg, repo_id_bg, &doc, &SESSIONS.syntax)
             })
             .await
             .map_err(|e| format!("Range diff syntax worker failed: {e}"))?;
@@ -1312,16 +1567,11 @@ impl GitCrest {
         path: String,
         scope: String,
         commit_oid: String,
-        read_only: bool,
+        _read_only: bool,
     ) -> Result<ImageDiffDto, String> {
         let runtime = require_runtime()?;
-        let handle = if read_only {
-            runtime.engine.scoped(WindowCapability::DiffReadOnly {
-                repo_id: repo_id.clone(),
-            })
-        } else {
-            runtime.main_handle.clone()
-        };
+        let cap = require_repo_read_capability(&repo_id)?;
+        let handle = runtime.engine.scoped(cap);
         let diff_scope = match scope.as_str() {
             "index" => DiffScope::Index,
             "commit" => DiffScope::Commit,
@@ -1350,16 +1600,11 @@ impl GitCrest {
         repo_id: String,
         path: String,
         revision: String,
-        read_only: bool,
+        _read_only: bool,
     ) -> Result<Vec<BlameLineDto>, String> {
         let runtime = require_runtime()?;
-        let handle = if read_only {
-            runtime.engine.scoped(WindowCapability::DiffReadOnly {
-                repo_id: repo_id.clone(),
-            })
-        } else {
-            runtime.main_handle.clone()
-        };
+        let cap = require_repo_read_capability(&repo_id)?;
+        let handle = runtime.engine.scoped(cap);
         let rev_opt = if revision.is_empty() {
             None
         } else {
@@ -1378,12 +1623,11 @@ impl GitCrest {
         Ok(blame_to_dtos(doc))
     }
 
-    /// Read sibling status file paths for a repository (safe for `DiffReadOnly` DiffWindow tab loading).
+    /// Read sibling status file paths for a repository (validated against caller `WindowCapability`).
     pub async fn list_diff_window_status_paths(repo_id: String) -> Result<Vec<String>, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.engine.scoped(WindowCapability::DiffReadOnly {
-            repo_id: repo_id.clone(),
-        });
+        let cap = require_repo_read_capability(&repo_id)?;
+        let handle = runtime.engine.scoped(cap);
         let snapshot = runtime
             .tokio_handle
             .spawn(async move { handle.status_snapshot_fast(&repo_id, false).await })
@@ -1404,7 +1648,9 @@ impl GitCrest {
         scope: String,
         unstage: bool,
     ) -> Result<TaskDto, String> {
+        require_main_capability()?;
         let runtime = require_runtime()?;
+        let handle = caller_handle(runtime)?;
         let (path, hunk_rows) = {
             let Some(arc) = SESSIONS.get_diff(&session_id) else {
                 return Err("Diff session not found".to_owned());
@@ -1429,7 +1675,6 @@ impl GitCrest {
         } else {
             DiffScope::WorkingTree
         };
-        let handle = runtime.main_handle.clone();
         let task = runtime
             .tokio_handle
             .spawn(async move {
@@ -1454,7 +1699,9 @@ impl GitCrest {
         hunk_index: u32,
         unstage: bool,
     ) -> Result<TaskDto, String> {
+        require_main_capability()?;
         let runtime = require_runtime()?;
+        let handle = caller_handle(runtime)?;
         let target_hunk = hunk_index as usize;
         let (path, hunk_rows) = {
             let Some(arc) = SESSIONS.get_diff(&session_id) else {
@@ -1479,7 +1726,6 @@ impl GitCrest {
         } else {
             DiffScope::WorkingTree
         };
-        let handle = runtime.main_handle.clone();
         let task = runtime
             .tokio_handle
             .spawn(async move {
@@ -1506,7 +1752,7 @@ impl GitCrest {
 
     pub async fn discard_file_changes(repo_id: String, path: String) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let task = runtime
             .tokio_handle
             .spawn(async move { handle.discard_file_changes(&repo_id, &path).await })
@@ -1518,7 +1764,7 @@ impl GitCrest {
 
     pub async fn undo_recent_operation(repo_id: String) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let task = runtime
             .tokio_handle
             .spawn(async move { handle.undo_recent_operation(&repo_id).await })
@@ -1535,7 +1781,7 @@ impl GitCrest {
         target: String,
     ) -> Result<IgnoreRuleDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let ignore_mode = match mode.as_str() {
             "extension" => IgnoreMode::Extension,
             "folder" => IgnoreMode::Folder,
@@ -1566,7 +1812,7 @@ impl GitCrest {
         target: String,
     ) -> Result<IgnoreRuleDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let ignore_mode = match mode.as_str() {
             "extension" => IgnoreMode::Extension,
             "folder" => IgnoreMode::Folder,
@@ -1596,7 +1842,7 @@ impl GitCrest {
         paths: Vec<String>,
     ) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let effective_paths = if paths.is_empty() {
             STATUS_HANDLE.selected_paths(&repo_id)
         } else {
@@ -1616,7 +1862,7 @@ impl GitCrest {
         summary_mode: bool,
     ) -> Result<CommitSuggestionDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let selected = STATUS_HANDLE.selected_paths(&repo_id);
         let suggestion = runtime
             .tokio_handle
@@ -1637,7 +1883,7 @@ impl GitCrest {
 
     pub async fn fetch_repo(repo_id: String, prune: bool, all: bool) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let task = runtime
             .tokio_handle
             .spawn(async move { handle.fetch_repository(&repo_id, prune, all).await })
@@ -1649,7 +1895,7 @@ impl GitCrest {
 
     pub async fn push_repo(repo_id: String) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let task = runtime
             .tokio_handle
             .spawn(async move { handle.push_current_branch(&repo_id).await })
@@ -1661,7 +1907,7 @@ impl GitCrest {
 
     pub async fn pull_repo(repo_id: String) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let task = runtime
             .tokio_handle
             .spawn(async move { handle.pull_current_branch(&repo_id).await })
@@ -1686,7 +1932,7 @@ impl GitCrest {
         path_query: String,
     ) -> Result<HistoryPageMetaDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let id_clone = repo_id.clone();
         let filters = HistoryFilters {
             branch: (!branch_filter.trim().is_empty()).then(|| branch_filter.trim().to_owned()),
@@ -1726,16 +1972,11 @@ impl GitCrest {
     pub async fn read_commit_detail(
         repo_id: String,
         oid: String,
-        read_only: bool,
+        _read_only: bool,
     ) -> Result<CommitDetailDto, String> {
         let runtime = require_runtime()?;
-        let handle = if read_only {
-            runtime.engine.scoped(WindowCapability::DiffReadOnly {
-                repo_id: repo_id.clone(),
-            })
-        } else {
-            runtime.main_handle.clone()
-        };
+        let cap = require_repo_read_capability(&repo_id)?;
+        let handle = runtime.engine.scoped(cap);
         let detail = runtime
             .tokio_handle
             .spawn(async move { handle.read_commit_detail(&repo_id, &oid).await })
@@ -1747,7 +1988,7 @@ impl GitCrest {
 
     pub async fn read_commit_patch(repo_id: String, oid: String) -> Result<CommitPatchDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let patch = runtime
             .tokio_handle
             .spawn(async move { handle.read_commit_patch(&repo_id, &oid, None).await })
@@ -1764,7 +2005,7 @@ impl GitCrest {
         commit: bool,
     ) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let task = runtime
             .tokio_handle
             .spawn(async move { handle.switch_branch(&repo_id, &name, remote, commit).await })
@@ -1781,7 +2022,7 @@ impl GitCrest {
         start_point: String,
     ) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let sp = (!start_point.trim().is_empty()).then(|| start_point.trim().to_owned());
         let task = runtime
             .tokio_handle
@@ -1798,7 +2039,7 @@ impl GitCrest {
         allow_unmerged: bool,
     ) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let task = runtime
             .tokio_handle
             .spawn(async move { handle.delete_branch(&repo_id, &name, allow_unmerged).await })
@@ -1814,7 +2055,7 @@ impl GitCrest {
         favorite: bool,
     ) -> Result<bool, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         runtime
             .tokio_handle
             .spawn(async move {
@@ -1830,7 +2071,7 @@ impl GitCrest {
 
     pub async fn list_worktrees(repo_id: String) -> Result<Vec<WorktreeDto>, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let list = runtime
             .tokio_handle
             .spawn(async move { handle.list_worktrees(&repo_id).await })
@@ -1847,7 +2088,7 @@ impl GitCrest {
         from_remote: bool,
     ) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let task = runtime
             .tokio_handle
             .spawn(async move {
@@ -1867,7 +2108,7 @@ impl GitCrest {
         force: bool,
     ) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let task = runtime
             .tokio_handle
             .spawn(async move { handle.remove_worktree(&repo_id, &path, force).await })
@@ -1879,7 +2120,7 @@ impl GitCrest {
 
     pub async fn list_tags(repo_id: String, filter: String) -> Result<Vec<TagDto>, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let page = runtime
             .tokio_handle
             .spawn(async move {
@@ -1899,7 +2140,7 @@ impl GitCrest {
         message: String,
     ) -> Result<TagDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let created = runtime
             .tokio_handle
             .spawn(async move { handle.create_tag(&repo_id, &oid, &name, &message).await })
@@ -1915,7 +2156,7 @@ impl GitCrest {
         expected_target_oid: String,
     ) -> Result<bool, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         runtime
             .tokio_handle
             .spawn(async move { handle.delete_tag(&repo_id, &name, &expected_target_oid).await })
@@ -1932,7 +2173,7 @@ impl GitCrest {
         limit: u32,
     ) -> Result<ReflogPageDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let page = runtime
             .tokio_handle
             .spawn(async move {
@@ -1948,7 +2189,7 @@ impl GitCrest {
 
     pub async fn list_submodules(repo_id: String) -> Result<Vec<SubmoduleDto>, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let items = runtime
             .tokio_handle
             .spawn(async move { handle.list_submodules(&repo_id).await })
@@ -1964,7 +2205,7 @@ impl GitCrest {
         init: bool,
     ) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let task = runtime
             .tokio_handle
             .spawn(async move { handle.update_submodules(&repo_id, paths, init).await })
@@ -1979,16 +2220,11 @@ impl GitCrest {
         base: String,
         head: String,
         two_dot: bool,
-        read_only: bool,
+        _read_only: bool,
     ) -> Result<CompareResultDto, String> {
         let runtime = require_runtime()?;
-        let handle = if read_only {
-            runtime.engine.scoped(WindowCapability::DiffReadOnly {
-                repo_id: repo_id.clone(),
-            })
-        } else {
-            runtime.main_handle.clone()
-        };
+        let cap = require_repo_read_capability(&repo_id)?;
+        let handle = runtime.engine.scoped(cap);
         let head_opt = (!head.trim().is_empty()).then(|| head.trim().to_owned());
         let res = runtime
             .tokio_handle
@@ -2010,7 +2246,7 @@ impl GitCrest {
         mainline: u32,
     ) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let ml = if mainline > 0 { Some(mainline) } else { None };
         let task = runtime
             .tokio_handle
@@ -2034,7 +2270,7 @@ impl GitCrest {
         confirm_reset: bool,
     ) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let task = runtime
             .tokio_handle
             .spawn(async move {
@@ -2066,6 +2302,7 @@ impl GitCrest {
         task_id: String,
         path: String,
     ) -> Result<bool, String> {
+        require_main_capability()?;
         send_host_command(HostCommand::OpenConflictWindow(ConflictWindowOpenRequest {
             repo_id,
             task_id,
@@ -2076,18 +2313,22 @@ impl GitCrest {
 
     /// Focus the main GitCrest window and highlight `task_id` in the Task Center drawer.
     pub fn return_to_task_center(repo_id: String, task_id: String) -> Result<bool, String> {
+        let _ = require_conflict_capability(&repo_id, &task_id)?;
         send_host_command(HostCommand::ReturnToTaskCenter { repo_id, task_id })?;
         Ok(true)
     }
 
     /// Update lines stored in a Rust-backed `<NativeLogConsole />` session and return its revision.
     pub fn set_log_console(console_id: String, title: String, lines: Vec<String>) -> u32 {
+        if !is_main_capability_soft() {
+            return 0;
+        }
         SESSIONS.put_log_console(console_id, title, lines) as u32
     }
 
     pub async fn adopt_workflow(repo_id: String) -> Result<WorkflowAdoptionDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let res = runtime
             .tokio_handle
             .spawn(async move { handle.adopt_workflow(&repo_id).await })
@@ -2100,17 +2341,11 @@ impl GitCrest {
     pub async fn read_workflow_recovery_preflight(
         repo_id: String,
         task_id: String,
-        scoped: bool,
+        _scoped: bool,
     ) -> Result<WorkflowRecoveryDto, String> {
         let runtime = require_runtime()?;
-        let handle = if scoped {
-            runtime.engine.scoped(WindowCapability::ConflictSession {
-                repo_id: repo_id.clone(),
-                task_id: task_id.clone(),
-            })
-        } else {
-            runtime.main_handle.clone()
-        };
+        let cap = require_conflict_capability(&repo_id, &task_id)?;
+        let handle = runtime.engine.scoped(cap);
         let res = runtime
             .tokio_handle
             .spawn(async move {
@@ -2128,17 +2363,11 @@ impl GitCrest {
         repo_id: String,
         task_id: String,
         path: String,
-        scoped: bool,
+        _scoped: bool,
     ) -> Result<ConflictSessionMetaDto, String> {
         let runtime = require_runtime()?;
-        let handle = if scoped {
-            runtime.engine.scoped(WindowCapability::ConflictSession {
-                repo_id: repo_id.clone(),
-                task_id: task_id.clone(),
-            })
-        } else {
-            runtime.main_handle.clone()
-        };
+        let cap = require_conflict_capability(&repo_id, &task_id)?;
+        let handle = runtime.engine.scoped(cap);
         let file = runtime
             .tokio_handle
             .spawn(async move { handle.read_conflict_file(&repo_id, &task_id, &path).await })
@@ -2159,6 +2388,7 @@ impl GitCrest {
         action: String,
         block_index: i32,
     ) -> Result<ConflictActionStateDto, String> {
+        verify_conflict_session_access(&session_id, None)?;
         let block = if block_index < 0 { 0usize } else { block_index as usize };
         let (remaining_blocks, dirty, _can_undo, _can_redo, eol_summary) =
             apply_conflict_action(&session_id, &action, block)
@@ -2185,6 +2415,7 @@ impl GitCrest {
         session_id: String,
         text: String,
     ) -> Result<ConflictActionStateDto, String> {
+        verify_conflict_session_access(&session_id, None)?;
         let arc = SESSIONS
             .get_conflict(&session_id)
             .ok_or_else(|| "Conflict session not found".to_owned())?;
@@ -2216,6 +2447,7 @@ impl GitCrest {
     }
 
     pub fn read_conflict_session_text(session_id: String) -> Result<String, String> {
+        verify_conflict_session_access(&session_id, None)?;
         let arc = SESSIONS
             .get_conflict(&session_id)
             .ok_or_else(|| "Conflict session not found".to_owned())?;
@@ -2231,8 +2463,10 @@ impl GitCrest {
         expected_operation: String,
         expected_head_oid: String,
         expected_result_revision: String,
-        scoped: bool,
+        _scoped: bool,
     ) -> Result<TaskDto, String> {
+        let cap = require_conflict_capability(&repo_id, &task_id)?;
+        verify_conflict_session_access(&session_id, Some((&repo_id, &task_id)))?;
         let content = {
             let arc = SESSIONS
                 .get_conflict(&session_id)
@@ -2241,14 +2475,7 @@ impl GitCrest {
             guard.buffer.serialize_for_disk()
         };
         let runtime = require_runtime()?;
-        let handle = if scoped {
-            runtime.engine.scoped(WindowCapability::ConflictSession {
-                repo_id: repo_id.clone(),
-                task_id: task_id.clone(),
-            })
-        } else {
-            runtime.main_handle.clone()
-        };
+        let handle = runtime.engine.scoped(cap);
         let task = runtime
             .tokio_handle
             .spawn(async move {
@@ -2278,17 +2505,11 @@ impl GitCrest {
         expected_head_oid: String,
         expected_result_revision: String,
         side: String,
-        scoped: bool,
+        _scoped: bool,
     ) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
-        let handle = if scoped {
-            runtime.engine.scoped(WindowCapability::ConflictSession {
-                repo_id: repo_id.clone(),
-                task_id: task_id.clone(),
-            })
-        } else {
-            runtime.main_handle.clone()
-        };
+        let cap = require_conflict_capability(&repo_id, &task_id)?;
+        let handle = runtime.engine.scoped(cap);
         let task = runtime
             .tokio_handle
             .spawn(async move {
@@ -2317,17 +2538,11 @@ impl GitCrest {
         expected_operation: String,
         expected_head_oid: String,
         expected_result_revision: String,
-        scoped: bool,
+        _scoped: bool,
     ) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
-        let handle = if scoped {
-            runtime.engine.scoped(WindowCapability::ConflictSession {
-                repo_id: repo_id.clone(),
-                task_id: task_id.clone(),
-            })
-        } else {
-            runtime.main_handle.clone()
-        };
+        let cap = require_conflict_capability(&repo_id, &task_id)?;
+        let handle = runtime.engine.scoped(cap);
         let task = runtime
             .tokio_handle
             .spawn(async move {
@@ -2356,17 +2571,12 @@ impl GitCrest {
         expected_operation: String,
         expected_head_oid: String,
         expected_result_revision: String,
-        scoped: bool,
+        _scoped: bool,
     ) -> Result<ConflictSuggestionDto, String> {
         let runtime = require_runtime()?;
-        let handle = if scoped {
-            runtime.engine.scoped(WindowCapability::ConflictSession {
-                repo_id: repo_id.clone(),
-                task_id: task_id.clone(),
-            })
-        } else {
-            runtime.main_handle.clone()
-        };
+        let cap = require_conflict_capability(&repo_id, &task_id)?;
+        verify_conflict_session_access(&session_id, Some((&repo_id, &task_id)))?;
+        let handle = runtime.engine.scoped(cap);
         let head_opt = (!expected_head_oid.trim().is_empty()).then_some(expected_head_oid);
         let ai_result = runtime
             .tokio_handle
@@ -2387,6 +2597,9 @@ impl GitCrest {
 
         match ai_result {
             Ok(res) => Ok(conflict_suggestion_to_dto(res)),
+            Err(EngineError::PermissionDenied(reason)) => {
+                Err(format!("Permission denied: {reason}"))
+            }
             Err(_ai_err) => {
                 // Offline/unconfigured AI fallback: compute deterministic 3-way smart merge in Rust.
                 let arc = SESSIONS
@@ -2418,17 +2631,11 @@ impl GitCrest {
         expected_operation: String,
         expected_head_oid: String,
         expected_conflicted_paths: Vec<String>,
-        scoped: bool,
+        _scoped: bool,
     ) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
-        let handle = if scoped {
-            runtime.engine.scoped(WindowCapability::ConflictSession {
-                repo_id: repo_id.clone(),
-                task_id: task_id.clone(),
-            })
-        } else {
-            runtime.main_handle.clone()
-        };
+        let cap = require_conflict_capability(&repo_id, &task_id)?;
+        let handle = runtime.engine.scoped(cap);
         let task = runtime
             .tokio_handle
             .spawn(async move {
@@ -2457,7 +2664,7 @@ impl GitCrest {
         target_oid: String,
     ) -> Result<WorkflowPreflightDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let res = runtime
             .tokio_handle
             .spawn(async move {
@@ -2482,7 +2689,7 @@ impl GitCrest {
         mainline: u32,
     ) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let ml = if mainline > 0 { Some(mainline) } else { None };
         let task = runtime
             .tokio_handle
@@ -2511,7 +2718,7 @@ impl GitCrest {
         onto_oid: String,
     ) -> Result<RebasePreviewDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let res = runtime
             .tokio_handle
             .spawn(async move { handle.preflight_rebase(&repo_id, &onto_oid).await })
@@ -2549,7 +2756,7 @@ impl GitCrest {
             })
             .collect();
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let task = runtime
             .tokio_handle
             .spawn(async move {
@@ -2577,7 +2784,7 @@ impl GitCrest {
         mode: String,
     ) -> Result<ResetPreviewDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let res = runtime
             .tokio_handle
             .spawn(async move { handle.preflight_reset(&repo_id, &target_oid, &mode).await })
@@ -2591,7 +2798,7 @@ impl GitCrest {
         repo_id: String,
     ) -> Result<Vec<DurableOperationDto>, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let ops = runtime
             .tokio_handle
             .spawn(async move { handle.list_active_operations(&repo_id).await })
@@ -2608,7 +2815,7 @@ impl GitCrest {
         action_kind: String,
     ) -> Result<OperationActionResultDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let task = runtime
             .tokio_handle
             .spawn(async move {
@@ -2631,7 +2838,7 @@ impl GitCrest {
 
     pub async fn preflight_pull(repo_id: String) -> Result<PullPreflightDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let res = runtime
             .tokio_handle
             .spawn(async move { handle.preflight_pull(&repo_id).await })
@@ -2648,7 +2855,7 @@ impl GitCrest {
         expected_tracking_oid: String,
     ) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let task = runtime
             .tokio_handle
             .spawn(async move {
@@ -2673,7 +2880,7 @@ impl GitCrest {
         remote_branch: String,
     ) -> Result<PushPreflightDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let res = runtime
             .tokio_handle
             .spawn(async move {
@@ -2697,7 +2904,7 @@ impl GitCrest {
         tags_mode: String,
     ) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let task = runtime
             .tokio_handle
             .spawn(async move {
@@ -2721,7 +2928,7 @@ impl GitCrest {
 
     pub async fn list_remotes(repo_id: String) -> Result<RemoteListDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let res = runtime
             .tokio_handle
             .spawn(async move { handle.list_remotes(&repo_id).await })
@@ -2737,7 +2944,7 @@ impl GitCrest {
         url: String,
     ) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let task = runtime
             .tokio_handle
             .spawn(async move { handle.add_remote(&repo_id, &name, &url).await })
@@ -2753,7 +2960,7 @@ impl GitCrest {
         url: String,
     ) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let task = runtime
             .tokio_handle
             .spawn(async move { handle.set_remote_url(&repo_id, &name, &url).await })
@@ -2765,7 +2972,7 @@ impl GitCrest {
 
     pub async fn delete_remote(repo_id: String, name: String) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let task = runtime
             .tokio_handle
             .spawn(async move { handle.delete_remote(&repo_id, &name).await })
@@ -2777,7 +2984,7 @@ impl GitCrest {
 
     pub async fn set_default_remote(repo_id: String, name: String) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let opt = (!name.trim().is_empty()).then_some(name);
         let task = runtime
             .tokio_handle
@@ -2794,7 +3001,7 @@ impl GitCrest {
         directory_name: String,
     ) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let task = runtime
             .tokio_handle
             .spawn(async move {
@@ -2812,7 +3019,7 @@ impl GitCrest {
 
     pub async fn list_shelves(repo_id: String) -> Result<Vec<ShelfItemDto>, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let shelves = runtime
             .tokio_handle
             .spawn(async move { handle.list_shelves(&repo_id).await })
@@ -2827,7 +3034,7 @@ impl GitCrest {
         shelf_id: String,
     ) -> Result<ShelfDetailDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let detail = runtime
             .tokio_handle
             .spawn(async move { handle.get_shelf_detail(&repo_id, &shelf_id).await })
@@ -2842,7 +3049,7 @@ impl GitCrest {
         shelf_id: String,
     ) -> Result<ShelfApplyPreviewDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let preview = runtime
             .tokio_handle
             .spawn(async move { handle.preflight_apply_shelf(&repo_id, &shelf_id).await })
@@ -2854,7 +3061,7 @@ impl GitCrest {
 
     pub async fn apply_shelf(repo_id: String, shelf_id: String) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let task = runtime
             .tokio_handle
             .spawn(async move { handle.apply_shelf(&repo_id, &shelf_id).await })
@@ -2871,7 +3078,7 @@ impl GitCrest {
         preview_revision: String,
     ) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let expected = (!expected_head_oid.trim().is_empty()).then_some(expected_head_oid);
         let task = runtime
             .tokio_handle
@@ -2888,7 +3095,7 @@ impl GitCrest {
 
     pub async fn delete_shelf(repo_id: String, shelf_id: String) -> Result<bool, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         runtime
             .tokio_handle
             .spawn(async move { handle.delete_shelf(&repo_id, &shelf_id).await })
@@ -2900,7 +3107,7 @@ impl GitCrest {
 
     pub async fn list_stashes(repo_id: String) -> Result<Vec<StashItemDto>, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let stashes = runtime
             .tokio_handle
             .spawn(async move { handle.list_stashes(&repo_id).await })
@@ -2917,7 +3124,7 @@ impl GitCrest {
         paths: Vec<String>,
     ) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let msg = (!message.trim().is_empty()).then_some(message);
         let task = runtime
             .tokio_handle
@@ -2937,7 +3144,7 @@ impl GitCrest {
         oid: String,
     ) -> Result<StashPreviewDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let preview = runtime
             .tokio_handle
             .spawn(async move { handle.preview_stash(&repo_id, &oid).await })
@@ -2953,7 +3160,7 @@ impl GitCrest {
         pop: bool,
     ) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let task = runtime
             .tokio_handle
             .spawn(async move { handle.apply_stash(&repo_id, &oid, pop).await })
@@ -2965,7 +3172,7 @@ impl GitCrest {
 
     pub async fn drop_stash(repo_id: String, oid: String) -> Result<bool, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         runtime
             .tokio_handle
             .spawn(async move { handle.drop_stash(&repo_id, &oid).await })
@@ -2982,7 +3189,7 @@ impl GitCrest {
         drop_after: bool,
     ) -> Result<StashImportDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let name_opt = (!name.trim().is_empty()).then_some(name);
         let res = runtime
             .tokio_handle
@@ -3001,7 +3208,7 @@ impl GitCrest {
 
     pub async fn list_pipeline_rules(repo_id: String) -> Result<Vec<PipelineRuleDto>, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let rules = runtime
             .tokio_handle
             .spawn(async move {
@@ -3117,7 +3324,7 @@ impl GitCrest {
             })
             .collect();
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let saved = runtime
             .tokio_handle
             .spawn(async move {
@@ -3135,7 +3342,7 @@ impl GitCrest {
         limit: u32,
     ) -> Result<Vec<PipelineRunDto>, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let runs = runtime
             .tokio_handle
             .spawn(async move { handle.list_pipeline_runs(&repo_id, limit as usize).await })
@@ -3153,7 +3360,7 @@ impl GitCrest {
         execution_mode: String,
     ) -> Result<PipelineRunDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let run = runtime
             .tokio_handle
             .spawn(async move {
@@ -3174,7 +3381,7 @@ impl GitCrest {
         targets: Vec<String>,
     ) -> Result<PipelineRunDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let target_opt = (!targets.is_empty()).then_some(targets);
         let run = runtime
             .tokio_handle
@@ -3191,7 +3398,7 @@ impl GitCrest {
 
     pub async fn get_pipeline_execution_mode(repo_id: String) -> Result<String, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         runtime
             .tokio_handle
             .spawn(async move { handle.get_pipeline_execution_mode(&repo_id).await })
@@ -3202,7 +3409,7 @@ impl GitCrest {
 
     pub async fn export_pipeline_rules_json(repo_id: String) -> Result<String, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         runtime
             .tokio_handle
             .spawn(async move { handle.export_pipeline_rules_json(&repo_id).await })
@@ -3213,7 +3420,7 @@ impl GitCrest {
 
     pub async fn write_pipeline_rules_file(repo_id: String) -> Result<String, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         runtime
             .tokio_handle
             .spawn(async move { handle.write_pipeline_rules_file(&repo_id).await })
@@ -3228,7 +3435,7 @@ impl GitCrest {
         apply: bool,
     ) -> Result<PipelineImportDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let doc_opt = (!document_json.trim().is_empty()).then_some(document_json);
         let res = runtime
             .tokio_handle
@@ -3245,7 +3452,7 @@ impl GitCrest {
         action: String,
     ) -> Result<PipelineRunDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let run = runtime
             .tokio_handle
             .spawn(async move { handle.act_pipeline_run(&repo_id, &run_id, &action).await })
@@ -3257,7 +3464,7 @@ impl GitCrest {
 
     pub async fn cancel_task(task_id: String) -> Result<bool, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let res = runtime
             .tokio_handle
             .spawn(async move { handle.cancel_task(&task_id).await })
@@ -3271,7 +3478,7 @@ impl GitCrest {
 
     pub async fn get_identity(repo_id: String) -> Result<IdentityDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let res = runtime
             .tokio_handle
             .spawn(async move {
@@ -3290,7 +3497,7 @@ impl GitCrest {
         email: String,
     ) -> Result<IdentityDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let res = runtime
             .tokio_handle
             .spawn(async move {
@@ -3305,7 +3512,7 @@ impl GitCrest {
 
     pub async fn clear_repo_identity(repo_id: String) -> Result<bool, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         runtime
             .tokio_handle
             .spawn(async move { handle.clear_repo_identity(&repo_id).await })
@@ -3317,7 +3524,7 @@ impl GitCrest {
 
     pub async fn get_signing_config(repo_id: String) -> Result<SigningDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let res = runtime
             .tokio_handle
             .spawn(async move { handle.get_signing_config(&repo_id).await })
@@ -3329,7 +3536,7 @@ impl GitCrest {
 
     pub async fn test_signing(repo_id: String) -> Result<SigningTestDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let res = runtime
             .tokio_handle
             .spawn(async move { handle.test_signing(&repo_id).await })
@@ -3341,7 +3548,7 @@ impl GitCrest {
 
     pub async fn list_accounts() -> Result<Vec<AccountItemDto>, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let accounts = runtime
             .tokio_handle
             .spawn(async move { handle.list_accounts().await })
@@ -3357,7 +3564,7 @@ impl GitCrest {
         token: String,
     ) -> Result<AccountItemDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let account = runtime
             .tokio_handle
             .spawn(async move { handle.sign_in_account_token(&provider, &host, &token).await })
@@ -3369,7 +3576,7 @@ impl GitCrest {
 
     pub async fn select_account(account_id: String) -> Result<AccountItemDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let account = runtime
             .tokio_handle
             .spawn(async move { handle.select_account(&account_id).await })
@@ -3381,7 +3588,7 @@ impl GitCrest {
 
     pub async fn sign_out_account(account_id: String) -> Result<bool, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         runtime
             .tokio_handle
             .spawn(async move { handle.sign_out_account(&account_id).await })
@@ -3393,7 +3600,7 @@ impl GitCrest {
 
     pub async fn get_credential_status(host: String) -> Result<CredentialStatusDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let res = runtime
             .tokio_handle
             .spawn(async move { handle.get_credential_status(&host).await })
@@ -3409,7 +3616,7 @@ impl GitCrest {
         token: String,
     ) -> Result<CredentialStatusDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let res = runtime
             .tokio_handle
             .spawn(async move { handle.set_credential(&host, &username, &token).await })
@@ -3421,7 +3628,7 @@ impl GitCrest {
 
     pub async fn delete_credential(host: String) -> Result<bool, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         runtime
             .tokio_handle
             .spawn(async move { handle.delete_credential(&host).await })
@@ -3433,7 +3640,7 @@ impl GitCrest {
 
     pub async fn get_ai_settings() -> Result<AiSettingsDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let res = runtime
             .tokio_handle
             .spawn(async move { handle.get_ai_settings().await })
@@ -3476,7 +3683,7 @@ impl GitCrest {
             .collect();
         let active = (!active_provider_id.trim().is_empty()).then_some(active_provider_id);
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let res = runtime
             .tokio_handle
             .spawn(async move { handle.set_ai_settings(active, providers).await })
@@ -3493,7 +3700,7 @@ impl GitCrest {
         host: String,
     ) -> Result<DeviceFlowDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let res = runtime
             .tokio_handle
             .spawn(async move { handle.start_account_device_flow(&provider, &host).await })
@@ -3505,7 +3712,7 @@ impl GitCrest {
 
     pub async fn get_account_device_flow(flow_id: String) -> Result<DeviceFlowDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let res = runtime
             .tokio_handle
             .spawn(async move { handle.get_account_device_flow(&flow_id).await })
@@ -3517,7 +3724,7 @@ impl GitCrest {
 
     pub async fn cancel_account_device_flow(flow_id: String) -> Result<bool, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         runtime
             .tokio_handle
             .spawn(async move { handle.cancel_account_device_flow(&flow_id).await })
@@ -3529,7 +3736,7 @@ impl GitCrest {
 
     pub async fn validate_account(account_id: String) -> Result<AccountItemDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let res = runtime
             .tokio_handle
             .spawn(async move { handle.validate_account(&account_id).await })
@@ -3565,7 +3772,7 @@ impl GitCrest {
             api_key: p.api_key,
         };
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let res = runtime
             .tokio_handle
             .spawn(async move { handle.test_ai_provider(input).await })
@@ -3581,7 +3788,7 @@ impl GitCrest {
         new_name: String,
     ) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let task = runtime
             .tokio_handle
             .spawn(async move { handle.rename_branch(&repo_id, &name, &new_name).await })
@@ -3598,7 +3805,7 @@ impl GitCrest {
         commit: bool,
     ) -> Result<BranchSwitchPreflightDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let res = runtime
             .tokio_handle
             .spawn(async move {
@@ -3614,7 +3821,7 @@ impl GitCrest {
 
     pub async fn prune_worktrees(repo_id: String) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let task = runtime
             .tokio_handle
             .spawn(async move { handle.prune_worktrees(&repo_id).await })
@@ -3631,7 +3838,7 @@ impl GitCrest {
         remote_branch: String,
     ) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let task = runtime
             .tokio_handle
             .spawn(async move {
@@ -3651,7 +3858,7 @@ impl GitCrest {
         remote_branch: String,
     ) -> Result<RemoteBranchDeletePreviewDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let res = runtime
             .tokio_handle
             .spawn(async move {
@@ -3674,7 +3881,7 @@ impl GitCrest {
         confirm_delete: bool,
     ) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
-        let handle = runtime.main_handle.clone();
+        let handle = caller_handle(runtime)?;
         let task = runtime
             .tokio_handle
             .spawn(async move {
@@ -3695,7 +3902,20 @@ impl GitCrest {
         Ok(task_to_dto(task))
     }
 
-    // === Phase 5: App Version & Cross-Platform Updater ===
+    // === Phase 5: App Version, AI Availability & Cross-Platform Updater ===
+
+    /// Lightweight capability-safe check for whether an active AI provider is configured
+    /// (allowed for MainReadWrite and ConflictSession without exposing provider credentials/URLs).
+    pub async fn is_ai_configured() -> Result<bool, String> {
+        let runtime = require_runtime()?;
+        let handle = caller_handle(runtime)?;
+        runtime
+            .tokio_handle
+            .spawn(async move { handle.has_active_ai_provider().await })
+            .await
+            .map_err(|e| format!("AI status worker failed: {e}"))?
+            .map_err(|e| e.to_string())
+    }
 
     pub fn get_app_version() -> String {
         crate::updater::CURRENT_VERSION.to_owned()
@@ -3708,6 +3928,7 @@ impl GitCrest {
     pub async fn check_for_updates(
         repository: String,
     ) -> Result<crate::updater::UpdateStatusDto, String> {
+        require_main_capability()?;
         let runtime = require_runtime()?;
         let status = runtime
             .tokio_handle
@@ -3726,4 +3947,128 @@ pub fn registry() -> Registry {
     let mut registry = Registry::ui_set("gitcrest/core");
     registry.module::<GitCrest>();
     registry
+}
+
+#[cfg(test)]
+mod capability_tests {
+    use gitcrest_core::{layout::ConflictBuffer, WindowCapability};
+    use nsh_core::element::EngineContext;
+
+    use super::{
+        caller_capability, can_read_repo_soft, require_conflict_capability,
+        require_main_capability, require_repo_read_capability, verify_conflict_session_access,
+        GitCrest, STATE,
+    };
+    use crate::sessions::{ConflictSessionData, SESSIONS};
+
+    #[test]
+    fn unbound_thread_is_denied_by_default() {
+        assert!(caller_capability().is_err());
+        assert!(require_main_capability().is_err());
+        assert!(require_repo_read_capability("repo-a").is_err());
+        assert!(require_conflict_capability("repo-a", "task-1").is_err());
+        assert!(!can_read_repo_soft("repo-a"));
+        assert!(GitCrest::open_diff_window(
+            "repo-a".into(),
+            "a.rs".into(),
+            "workingTree".into(),
+            String::new(),
+            String::new(),
+            String::new()
+        )
+        .is_err());
+        assert!(GitCrest::write_preferences_json("{}".into()).is_err());
+        assert!(GitCrest::set_overlay_active_for("main".into(), true).is_err());
+    }
+
+    #[test]
+    fn diff_read_only_enforces_repo_isolation_and_blocks_writes() {
+        STATE.send_modify(|s| {
+            s.repo_id = "repo-secret".to_owned();
+            s.repo_path = "/secret/path".to_owned();
+            s.branch = "main".to_owned();
+        });
+
+        let _guard = EngineContext::default()
+            .with(WindowCapability::DiffReadOnly {
+                repo_id: "repo-a".to_owned(),
+            })
+            .enter();
+
+        assert!(require_repo_read_capability("repo-a").is_ok());
+        assert!(require_repo_read_capability("repo-b").is_err());
+        assert!(require_main_capability().is_err());
+        assert!(require_conflict_capability("repo-a", "task-1").is_err());
+
+        // Snapshot must not leak main window repository metadata to DiffReadOnly windows.
+        let snap = GitCrest::snapshot();
+        assert!(snap.repo_id.is_empty());
+        assert!(snap.repo_path.is_empty());
+        assert!(snap.branch.is_empty());
+
+        // Overlay state is strictly restricted to own role.
+        assert!(GitCrest::set_overlay_active_for("diff".into(), true).is_ok());
+        assert!(GitCrest::set_overlay_active_for("main".into(), true).is_err());
+        assert!(GitCrest::set_overlay_active_for("conflict".into(), true).is_err());
+
+        // Main-only host commands and settings writes are rejected natively.
+        assert!(GitCrest::write_preferences_json("{}".into()).is_err());
+        assert!(GitCrest::open_conflict_window("repo-a".into(), "t1".into(), "f".into()).is_err());
+        assert!(GitCrest::open_in_external_tool("code".into(), "/tmp".into()).is_err());
+        assert!(GitCrest::return_to_task_center("repo-a".into(), "task-1".into()).is_err());
+    }
+
+    #[test]
+    fn conflict_session_enforces_exact_repo_and_task_ownership() {
+        let sid = "conflict:test-repo-a:task-42:src/lib.rs".to_owned();
+        SESSIONS.put_conflict(ConflictSessionData {
+            session_id: sid.clone(),
+            repo_id: "test-repo-a".to_owned(),
+            task_id: "task-42".to_owned(),
+            path: "src/lib.rs".to_owned(),
+            buffer: ConflictBuffer::new("ours\n", "theirs\n", None, "<<<<<<< ours\nours\n=======\ntheirs\n>>>>>>> theirs\n"),
+        });
+
+        let _guard = EngineContext::default()
+            .with(WindowCapability::ConflictSession {
+                repo_id: "test-repo-a".to_owned(),
+                task_id: "task-42".to_owned(),
+            })
+            .enter();
+
+        assert!(require_conflict_capability("test-repo-a", "task-42").is_ok());
+        assert!(require_conflict_capability("test-repo-a", "task-99").is_err());
+        assert!(require_conflict_capability("other-repo", "task-42").is_err());
+        assert!(require_repo_read_capability("test-repo-a").is_ok());
+        assert!(require_repo_read_capability("other-repo").is_err());
+        assert!(require_main_capability().is_err());
+
+        assert!(verify_conflict_session_access(&sid, Some(("test-repo-a", "task-42"))).is_ok());
+        assert!(verify_conflict_session_access(&sid, Some(("test-repo-a", "task-99"))).is_err());
+        assert!(GitCrest::read_conflict_session_text(sid.clone()).is_ok());
+        assert!(GitCrest::set_overlay_active_for("conflict".into(), false).is_ok());
+        assert!(GitCrest::set_overlay_active_for("main".into(), true).is_err());
+        assert!(GitCrest::write_preferences_json("{}".into()).is_err());
+
+        // Different ConflictSession window cannot read or mutate this session.
+        let _other = EngineContext::default()
+            .with(WindowCapability::ConflictSession {
+                repo_id: "test-repo-a".to_owned(),
+                task_id: "task-99".to_owned(),
+            })
+            .enter();
+        assert!(GitCrest::read_conflict_session_text(sid.clone()).is_err());
+        assert!(GitCrest::conflict_session_action(sid, "ours".into(), 0).is_err());
+    }
+
+    #[test]
+    fn main_read_write_grants_full_native_authority() {
+        let _guard = EngineContext::default()
+            .with(WindowCapability::MainReadWrite)
+            .enter();
+        assert!(require_main_capability().is_ok());
+        assert!(require_repo_read_capability("any-repo").is_ok());
+        assert!(require_conflict_capability("any-repo", "any-task").is_ok());
+        assert!(GitCrest::set_overlay_active(false).is_ok());
+    }
 }

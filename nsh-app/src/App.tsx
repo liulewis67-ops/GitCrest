@@ -45,6 +45,8 @@ import {
   activePage,
   activeRepoId,
   activeRepository,
+  backgroundFetchEnabled,
+  backgroundFetchIntervalMinutes,
   closeDialog,
   closeFloatingCommitMenu,
   closeFloatingContextMenu,
@@ -55,7 +57,9 @@ import {
   floatingContextMenu,
   focusMode,
   getOrCreateRepoScope,
+  hasBlockingWriteTask,
   initPreferences,
+  isBackgroundFetchEnabledForRepo,
   isOpeningRepository,
   newRepoMenuOpen,
   openDialog,
@@ -129,6 +133,15 @@ function MainWindowApp() {
     void refreshTasks();
   });
 
+  // Listen for forwarded launches from a second desktop instance (single-instance lock IPC).
+  host.on("secondInstance", (payload: unknown) => {
+    const p = (payload ?? {}) as Record<string, unknown>;
+    const repoPath = String(p.repoPath ?? "").trim();
+    if (repoPath) {
+      void openRepository(repoPath);
+    }
+  });
+
   // Start on WelcomePage when no repository is currently open.
   if (!activeRepoId() && !desktopState().repoId) {
     setActivePage("welcome");
@@ -138,6 +151,22 @@ function MainWindowApp() {
   void refreshCatalog();
   void refreshTasks();
   void refreshAiConfigured();
+
+  // Optional silent background fetch scheduler honoring Settings -> Background Fetch preferences.
+  effect(() => {
+    const enabled = backgroundFetchEnabled();
+    const intervalMs = Math.max(2, backgroundFetchIntervalMinutes()) * 60_000;
+    if (!enabled) return;
+    const timer = setInterval(() => {
+      const repoId = activeRepoId();
+      if (!repoId || !isBackgroundFetchEnabledForRepo(repoId)) return;
+      if (hasBlockingWriteTask(repoId)) return;
+      void GitCrest.fetchRepo(repoId, false, true).catch(() => {
+        // Silent background fetch suppresses transient offline errors.
+      });
+    }, intervalMs);
+    return () => clearInterval(timer);
+  });
 
   // If the binary was launched with a CLI repository path, auto-attach it ONCE outside any reactive `effect()`.
   let cliRepoAttached = false;

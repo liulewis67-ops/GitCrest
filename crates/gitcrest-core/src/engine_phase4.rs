@@ -2649,6 +2649,23 @@ impl ScopedCoreHandle {
         Ok(self.engine.state.tasks.retention_days() as u32)
     }
 
+    pub async fn has_active_ai_provider(&self) -> Result<bool, EngineError> {
+        match self.capability {
+            WindowCapability::MainReadWrite | WindowCapability::ConflictSession { .. } => {}
+            WindowCapability::DiffReadOnly { .. } => {
+                return Err(EngineError::PermissionDenied(
+                    "DiffReadOnly window cannot query AI settings",
+                ));
+            }
+        }
+        let Json(s) = settings::get_ai_settings(State(self.engine.state.clone())).await?;
+        let configured = s
+            .active_provider_id
+            .as_deref()
+            .is_some_and(|active_id| s.providers.iter().any(|p| p.id == active_id));
+        Ok(configured)
+    }
+
     pub async fn get_ai_settings(&self) -> Result<AiSettingsSummary, EngineError> {
         self.require_main_write()?;
         let Json(s) = settings::get_ai_settings(State(self.engine.state.clone())).await?;

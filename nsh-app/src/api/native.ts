@@ -904,6 +904,7 @@ export interface GitCrestNativeApi {
   copyToClipboard(text: string): boolean;
   revealInFolder(path: string): boolean;
   openExternalUrl(url: string): boolean;
+  openInExternalTool(command: string, targetPath: string): boolean;
   openConflictWindow(repoId: string, taskId: string, path: string): boolean;
   returnToTaskCenter(repoId: string, taskId: string): boolean;
   setLogConsole(consoleId: string, title: string, lines: string[]): number;
@@ -1140,6 +1141,7 @@ export interface GitCrestNativeApi {
   deleteCredential(host: string): Promise<boolean>;
   getAiSettings(): Promise<AiSettingsDto>;
   setAiSettingsJson(activeProviderId: string, providersJson: string): Promise<AiSettingsDto>;
+  isAiConfigured(): Promise<boolean>;
   getAppVersion(): string;
   getUpdateStatus(): UpdateStatusDto;
   checkForUpdates(repository: string): Promise<UpdateStatusDto>;

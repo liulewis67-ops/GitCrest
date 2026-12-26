@@ -5,11 +5,13 @@ use std::{
     rc::Rc,
 };
 
+use gitcrest_core::WindowCapability;
 use gitcrest_nshm::{ConflictWindowOpenRequest, DiffWindowOpenRequest, HostCommand};
 use gpui_kit::{
     component::{ActiveTheme, Theme, ThemeMode},
     *,
 };
+use nsh_core::element::EngineContext;
 use nsh_platform_gpui::{App as NshApp, AppOptions, AppView, Appearance, AssetBase, Bundle};
 use serde_json::{json, Map, Value};
 
@@ -23,6 +25,7 @@ pub fn appearance_for_mode(mode: ThemeMode) -> Appearance {
 
 pub fn open_nsh_surface(
     asset_dir: Option<&Path>,
+    capability: WindowCapability,
     mut params: Map<String, Value>,
     window: &mut Window,
     cx: &mut App,
@@ -44,6 +47,7 @@ pub fn open_nsh_surface(
     let options = AppOptions {
         inline_root: true,
         asset_base: asset_dir.map(|dir| AssetBase::Directory(dir.to_path_buf())),
+        context: EngineContext::default().with(capability),
         ..AppOptions::default()
     };
     let view = cx.new(|cx| AppView::new(options, window, cx));
@@ -103,6 +107,12 @@ impl WindowManager {
         let appearance = appearance_for_mode(mode);
         if let Some(ref main) = self.main_view {
             main.update(cx, |view, cx| view.set_appearance(appearance, cx));
+            if !payload_json.is_empty() {
+                let _ = main
+                    .read(cx)
+                    .host()
+                    .send("appearanceChanged", json!({ "payloadJson": payload_json }));
+            }
         }
         if let Some(handle) = self.main_handle {
             let _ = handle.update(cx, |_, window, _| window.refresh());
@@ -154,6 +164,21 @@ impl WindowManager {
                 .send("localeChanged", json!({ "locale": locale }));
             let _ = entry.handle.update(cx, |_, window, _| window.refresh());
         }
+    }
+
+    pub fn focus_main_window(&mut self, open_repo_path: Option<String>, cx: &mut App) {
+        if let Some(ref main) = self.main_view {
+            let _ = main.read(cx).host().send(
+                "secondInstance",
+                json!({ "repoPath": open_repo_path.unwrap_or_default() }),
+            );
+        }
+        if let Some(handle) = self.main_handle {
+            let _ = handle.update(cx, |_, window, _| {
+                window.activate_window();
+            });
+        }
+        cx.activate(true);
     }
 
     pub fn return_to_task_center(&mut self, repo_id: String, task_id: String, cx: &mut App) {
@@ -226,8 +251,17 @@ impl WindowManager {
             ..Default::default()
         };
 
+        let diff_capability = WindowCapability::DiffReadOnly {
+            repo_id: repo_id.clone(),
+        };
         let opening = cx.open_window(window_options, move |window, cx| {
-            let surface = open_nsh_surface(asset_dir.as_deref(), params, window, cx);
+            let surface = open_nsh_surface(
+                asset_dir.as_deref(),
+                diff_capability,
+                params,
+                window,
+                cx,
+            );
             window.focus(&surface.focus_handle(cx), cx);
             surface
         });
@@ -298,8 +332,18 @@ impl WindowManager {
             ..Default::default()
         };
 
+        let conflict_capability = WindowCapability::ConflictSession {
+            repo_id: req.repo_id.clone(),
+            task_id: req.task_id.clone(),
+        };
         let opening = cx.open_window(window_options, move |window, cx| {
-            let surface = open_nsh_surface(asset_dir.as_deref(), params, window, cx);
+            let surface = open_nsh_surface(
+                asset_dir.as_deref(),
+                conflict_capability,
+                params,
+                window,
+                cx,
+            );
             window.focus(&surface.focus_handle(cx), cx);
             surface
         });
@@ -337,6 +381,9 @@ pub fn handle_host_command(
         }
         HostCommand::OpenConflictWindow(req) => {
             WindowManager::open_or_reuse_conflict_window(manager, asset_dir, req, cx);
+        }
+        HostCommand::FocusMainWindow { open_repo_path } => {
+            manager.borrow_mut().focus_main_window(open_repo_path, cx);
         }
         HostCommand::ReturnToTaskCenter { repo_id, task_id } => {
             manager
@@ -402,6 +449,113 @@ pub fn handle_host_command(
             if url.starts_with("https://") || url.starts_with("http://") {
                 cx.open_url(&url);
             }
+        }
+        HostCommand::LaunchExternalTool {
+            command,
+            target_path,
+        } => {
+            launch_external_tool(&command, &target_path);
+        }
+    }
+}
+
+fn launch_external_tool(command: &str, target_path: &str) {
+    let cmd_trimmed = command.trim();
+    let target_trimmed = target_path.trim();
+    if cmd_trimmed.is_empty() || target_trimmed.is_empty() {
+        return;
+    }
+
+    // Parse simple whitespace-separated args while honoring double-quoted paths.
+    let mut parts: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut in_quotes = false;
+    for ch in cmd_trimmed.chars() {
+        match ch {
+            '"' => in_quotes = !in_quotes,
+            c if c.is_whitespace() && !in_quotes => {
+                if !current.is_empty() {
+                    parts.push(std::mem::take(&mut current));
+                }
+            }
+            c => current.push(c),
+        }
+    }
+    if !current.is_empty() {
+        parts.push(current);
+    }
+    let Some((program, extra_args)) = parts.split_first() else {
+        return;
+    };
+
+    let target = Path::new(target_trimmed);
+    let working_dir = if target.is_dir() {
+        target.to_path_buf()
+    } else {
+        target
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(target)
+            .to_path_buf()
+    };
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let normalized_target = target_trimmed.replace('/', "\\");
+        let lower = program.to_ascii_lowercase();
+        let is_terminal = matches!(
+            lower.as_str(),
+            "wt" | "wt.exe" | "pwsh" | "pwsh.exe" | "powershell" | "powershell.exe" | "cmd" | "cmd.exe"
+        );
+        let mut proc = if is_terminal {
+            let mut c = std::process::Command::new(program);
+            c.args(extra_args);
+            if lower.starts_with("wt") && extra_args.is_empty() {
+                c.args(["-d", &working_dir.to_string_lossy()]);
+            } else if lower.starts_with("cmd") && extra_args.is_empty() {
+                c.current_dir(&working_dir);
+            } else {
+                c.current_dir(&working_dir);
+            }
+            c
+        } else {
+            // Run via cmd /C start /B or direct spawn so `.cmd` shims like `code.cmd` / `cursor.cmd` resolve via PATH.
+            let mut c = std::process::Command::new("cmd.exe");
+            c.creation_flags(CREATE_NO_WINDOW);
+            c.arg("/C").arg(program);
+            c.args(extra_args);
+            c.arg(&normalized_target);
+            c.current_dir(&working_dir);
+            c
+        };
+        if let Err(err) = proc.spawn() {
+            log::warn!("Failed to launch external tool '{cmd_trimmed}' for '{target_trimmed}': {err}");
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let lower = program.to_ascii_lowercase();
+        let mut proc = if matches!(lower.as_str(), "terminal" | "iterm" | "iterm2" | "warp") {
+            let mut c = std::process::Command::new("open");
+            c.args(["-a", program]).arg(&working_dir);
+            c
+        } else {
+            let mut c = std::process::Command::new(program);
+            c.args(extra_args).arg(target_trimmed).current_dir(&working_dir);
+            c
+        };
+        if let Err(err) = proc.spawn() {
+            log::warn!("Failed to launch external tool '{cmd_trimmed}' for '{target_trimmed}': {err}");
+        }
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let mut proc = std::process::Command::new(program);
+        proc.args(extra_args).arg(target_trimmed).current_dir(&working_dir);
+        if let Err(err) = proc.spawn() {
+            log::warn!("Failed to launch external tool '{cmd_trimmed}' for '{target_trimmed}': {err}");
         }
     }
 }

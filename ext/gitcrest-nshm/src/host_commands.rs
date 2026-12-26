@@ -22,6 +22,9 @@ pub struct ConflictWindowOpenRequest {
 pub enum HostCommand {
     OpenDiffWindow(DiffWindowOpenRequest),
     OpenConflictWindow(ConflictWindowOpenRequest),
+    FocusMainWindow {
+        open_repo_path: Option<String>,
+    },
     ReturnToTaskCenter {
         repo_id: String,
         task_id: String,
@@ -44,6 +47,10 @@ pub enum HostCommand {
     CopyToClipboard(String),
     RevealInFolder(String),
     OpenExternalUrl(String),
+    LaunchExternalTool {
+        command: String,
+        target_path: String,
+    },
 }
 
 static HOST_CMD_TX: OnceLock<mpsc::UnboundedSender<HostCommand>> = OnceLock::new();

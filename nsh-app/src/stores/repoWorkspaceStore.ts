@@ -17,10 +17,10 @@ import {
   type VirtualStatusRow,
   type WorktreeDto,
 } from "../api/native";
-import { composeCommitMessage } from "../domain/commit-message";
+import { composeCommitMessage, splitCommitMessage } from "../domain/commit-message";
 import { formatCoreError, uiText } from "../domain/i18n";
 import { openDialog, pushNotice } from "./dialogStore";
-import { fullFileDiffMode } from "./settingsStore";
+import { branchChangePolicy, fullFileDiffMode } from "./settingsStore";
 import { hasBlockingWriteTask, upsertTask, waitForTaskCompletion } from "./taskCenterStore";
 
 export type WorkspaceMode = "changes" | "history" | "conflicts";
@@ -93,12 +93,17 @@ export interface RepoWorkspaceScope {
   readonly signOff: Signal<boolean>;
   readonly sign: Signal<boolean>;
   readonly committing: Signal<boolean>;
+  readonly identityMissing: Signal<boolean>;
+  readonly commitAiTriggerTick: Signal<number>;
   readonly canCommit: () => boolean;
   readonly lastEventSeq: Signal<number>;
 
   syncViewport(): void;
   setViewportOffset(offset: number): void;
   refreshStatus(force?: boolean): Promise<void>;
+  refreshCommitContext(): Promise<void>;
+  setAmend(enabled: boolean, headOid?: string): Promise<void>;
+  triggerCommitAiAssistant(): void;
   toggleCommitSelection(path: string): void;
   toggleGroupSelection(group: string, dirPrefix: string, selected: boolean): void;
   selectAllForCommit(selected: boolean): void;
@@ -131,6 +136,8 @@ export interface RepoWorkspaceScope {
   pushRepo(): Promise<void>;
   submitCommit(expectedHead?: string): Promise<boolean>;
   submitCommitAndPush(expectedHead?: string): Promise<boolean>;
+  submitCommitAndPushTo(expectedHead?: string): Promise<boolean>;
+  submitCommitAndForcePush(expectedHead?: string): Promise<boolean>;
   stageAll(): Promise<void>;
   unstageAll(): Promise<void>;
   dispose(): void;
@@ -186,11 +193,15 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
   const signOff = signal(false);
   const sign = signal(false);
   const committing = signal(false);
+  const identityMissing = signal(false);
+  const commitAiTriggerTick = signal(0);
   const lastEventSeq = signal(0);
+  let signInitializedFromConfig = false;
 
   // Pure reactive getter (< 0.05ms latency, zero Rust/Git/SQLite side effects, no owner lifecycle coupling).
   const canCommit = (): boolean => {
     if (!repoId || committing()) return false;
+    if (identityMissing()) return false;
     const summary = statusSummary();
     if (summary.conflictedCount > 0) return false;
     if (hasBlockingWriteTask(repoId)) return false;
@@ -198,6 +209,47 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     const hasSelection = summary.selectedCount > 0 || amend();
     return hasMessage && hasSelection;
   };
+
+  async function refreshCommitContext() {
+    if (!repoId) return;
+    try {
+      const id = await GitCrest.getIdentity(repoId);
+      identityMissing.set(!id.name.trim() || !id.email.trim());
+    } catch {
+      // Non-fatal: keep previous identity state
+    }
+    if (!signInitializedFromConfig) {
+      try {
+        const sig = await GitCrest.getSigningConfig(repoId);
+        signInitializedFromConfig = true;
+        if (sig.enabled) {
+          sign.set(true);
+        }
+      } catch {
+        // Ignore signing config read failures
+      }
+    }
+  }
+
+  async function setAmend(enabled: boolean, headOid = "") {
+    amend.set(enabled);
+    if (!enabled || !repoId || !headOid) return;
+    // Prefill HEAD commit message only when the user's current draft is empty.
+    if (commitSummary().trim() || commitDescription().trim()) return;
+    try {
+      const detail = await GitCrest.readCommitDetail(repoId, headOid, false);
+      if (!amend() || commitSummary().trim() || commitDescription().trim()) return;
+      const parts = splitCommitMessage(detail.message);
+      if (parts.summary) commitSummary.set(parts.summary);
+      if (parts.description) commitDescription.set(parts.description);
+    } catch {
+      // Non-fatal if HEAD detail cannot be read (e.g., unborn repository)
+    }
+  }
+
+  function triggerCommitAiAssistant() {
+    commitAiTriggerTick.set(commitAiTriggerTick() + 1);
+  }
 
   function syncViewport() {
     if (!repoId) return;
@@ -480,25 +532,51 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
 
   async function switchBranch(name: string, remote = false, commit = false) {
     if (!repoId || !name) return;
-    try {
-      const preflight = await GitCrest.preflightBranchSwitch(repoId, name, remote, commit);
-      if (!preflight.isClean && preflight.potentiallyOverwrittenPaths.length > 0) {
-        openDialog({
-          kind: "confirmAction",
-          title: uiText(`切换到 ${name} 前发现本地冲突改动`, `Local edits may conflict with switching to ${name}`),
-          subtitle: uiText(
-            "下列未提交文件与目标分支存在重叠。你可以先在“搁置 (Shelves)”保存改动，或直接尝试携带改动切换。",
-            "These uncommitted files overlap with the target branch. Consider shelving them first, or attempt switching anyway.",
-          ),
-          targets: preflight.potentiallyOverwrittenPaths.slice(0, 20),
-          confirmLabel: uiText("仍要切换", "Switch Anyway"),
-          danger: false,
-          onConfirm: () => executeSwitchBranch(name, remote, commit),
-        });
-        return;
+    const policy = branchChangePolicy();
+    if (policy !== "carry") {
+      try {
+        const preflight = await GitCrest.preflightBranchSwitch(repoId, name, remote, commit);
+        if (!preflight.isClean && preflight.potentiallyOverwrittenPaths.length > 0) {
+          if (policy === "keep") {
+            const shelfTask = await GitCrest.quickShelve(
+              repoId,
+              `Auto-shelve before switching to ${name}`,
+              preflight.potentiallyOverwrittenPaths,
+            );
+            upsertTask(shelfTask);
+            const done = await waitForTaskCompletion(shelfTask.taskId);
+            if (!done || done.status !== "succeeded") {
+              pushNotice(
+                "error",
+                uiText("自动搁置失败，已取消切换分支", "Auto-shelve failed; branch switch cancelled"),
+              );
+              return;
+            }
+            pushNotice(
+              "info",
+              uiText(`已自动搁置 ${preflight.potentiallyOverwrittenPaths.length} 个冲突改动`, `Auto-shelved ${preflight.potentiallyOverwrittenPaths.length} overlapping file(s)`),
+              name,
+            );
+            await executeSwitchBranch(name, remote, commit);
+            return;
+          }
+          openDialog({
+            kind: "confirmAction",
+            title: uiText(`切换到 ${name} 前发现本地冲突改动`, `Local edits may conflict with switching to ${name}`),
+            subtitle: uiText(
+              "下列未提交文件与目标分支存在重叠。你可以先在“搁置 (Shelves)”保存改动，或直接尝试携带改动切换。",
+              "These uncommitted files overlap with the target branch. Consider shelving them first, or attempt switching anyway.",
+            ),
+            targets: preflight.potentiallyOverwrittenPaths.slice(0, 20),
+            confirmLabel: uiText("仍要切换", "Switch Anyway"),
+            danger: false,
+            onConfirm: () => executeSwitchBranch(name, remote, commit),
+          });
+          return;
+        }
+      } catch {
+        // If preflight fails (e.g. unborn/edge case), let Git switch report exact error.
       }
-    } catch {
-      // If preflight fails (e.g. unborn/edge case), let Git switch report exact error.
     }
     await executeSwitchBranch(name, remote, commit);
   }
@@ -682,19 +760,22 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
       upsertTask(task);
       const finished = await waitForTaskCompletion(task.taskId);
       if (finished && finished.status === "succeeded") {
-        commitSummary.set("");
-        commitDescription.set("");
+        // Preserve any newer draft text the user typed while the commit was running.
+        if (composeCommitMessage(commitSummary(), commitDescription()) === message) {
+          commitSummary.set("");
+          commitDescription.set("");
+        }
         amend.set(false);
-        pushNotice("success", `Commit created`, message.split("\n")[0]);
+        pushNotice("success", uiText("已创建提交", "Commit created"), message.split("\n")[0]);
         return true;
       }
       if (!finished) {
-        pushNotice("info", `Commit queued (${task.operation})`, message.split("\n")[0]);
+        pushNotice("info", uiText(`提交已入队 (${task.operation})`, `Commit queued (${task.operation})`), message.split("\n")[0]);
         return false;
       }
       // Preserve draft intact on failure or cancellation so the user's message is never lost.
       if (finished.status === "cancelled") {
-        pushNotice("warning", "Commit cancelled — draft preserved");
+        pushNotice("warning", uiText("已取消提交，草稿已保留", "Commit cancelled — draft preserved"));
       }
       return false;
     } catch (err) {
@@ -714,6 +795,21 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
       return true;
     }
     await pushRepo();
+    return true;
+  }
+
+  async function submitCommitAndPushTo(expectedHead = ""): Promise<boolean> {
+    const wasAmend = amend();
+    const ok = await submitCommit(expectedHead);
+    if (!ok) return false;
+    openDialog({ kind: "push", repoId, initialForceWithLease: wasAmend });
+    return true;
+  }
+
+  async function submitCommitAndForcePush(expectedHead = ""): Promise<boolean> {
+    const ok = await submitCommit(expectedHead);
+    if (!ok) return false;
+    openDialog({ kind: "push", repoId, initialForceWithLease: true });
     return true;
   }
 
@@ -797,11 +893,16 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     signOff,
     sign,
     committing,
+    identityMissing,
+    commitAiTriggerTick,
     canCommit,
     lastEventSeq,
     syncViewport,
     setViewportOffset,
     refreshStatus,
+    refreshCommitContext,
+    setAmend,
+    triggerCommitAiAssistant,
     toggleCommitSelection,
     toggleGroupSelection,
     selectAllForCommit,
@@ -834,6 +935,8 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     pushRepo,
     submitCommit,
     submitCommitAndPush,
+    submitCommitAndPushTo,
+    submitCommitAndForcePush,
     stageAll,
     unstageAll,
     dispose() {

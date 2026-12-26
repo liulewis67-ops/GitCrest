@@ -3,6 +3,7 @@
     windows_subsystem = "windows"
 )]
 
+mod single_instance;
 mod updater;
 mod windows;
 
@@ -22,7 +23,10 @@ use gpui_kit::{
 };
 use serde_json::{json, Map};
 
-use crate::windows::{handle_host_command, open_nsh_surface, WindowManager};
+use crate::{
+    single_instance::{SecondInstancePayload, SingleInstanceOutcome},
+    windows::{handle_host_command, open_nsh_surface, WindowManager},
+};
 
 /// Compiled QuickJS bytecode bundle embedded directly into the desktop binary
 /// so packaged Windows/macOS/Linux builds run standalone with zero `OUT_DIR` dependency.
@@ -234,7 +238,35 @@ fn main() {
 
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
-    // [Guard 3] Dedicated bounded Tokio I/O pool for Git, SQLite, and Watcher so GPUI's 120Hz
+    let db_path = default_database_path();
+    let launch_payload = SecondInstancePayload::current(cli_args);
+    let mut host_rx = gitcrest_nshm::init_host_commands();
+
+    // [Guard 3] Enforce single desktop instance per database profile before starting CoreEngine
+    // or opening GPUI windows; forward any second launch (and its CLI repo path) to the primary.
+    let single_instance_guard = match single_instance::SingleInstanceGuard::acquire(
+        EMBEDDED_APP_ID,
+        &db_path,
+        &launch_payload,
+        |incoming| {
+            let open_repo_path = incoming.resolve_repo_path();
+            log::info!(
+                "Received second-instance launch (open_repo_path={:?})",
+                open_repo_path
+            );
+            let _ = gitcrest_nshm::host_commands::send_host_command(
+                gitcrest_nshm::HostCommand::FocusMainWindow { open_repo_path },
+            );
+        },
+    ) {
+        SingleInstanceOutcome::Primary(guard) => guard,
+        SingleInstanceOutcome::ForwardedToExisting => {
+            log::info!("Forwarded launch to existing GitCrest desktop instance; exiting.");
+            std::process::exit(0);
+        }
+    };
+
+    // [Guard 4] Dedicated bounded Tokio I/O pool for Git, SQLite, and Watcher so GPUI's 120Hz
     // main render loop is never blocked by filesystem or subprocess I/O.
     let tokio_rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(4)
@@ -243,7 +275,6 @@ fn main() {
         .build()
         .expect("failed to initialize GitCrest Tokio runtime");
 
-    let db_path = default_database_path();
     if let Some(parent) = db_path.parent()
         && !parent.as_os_str().is_empty()
     {
@@ -263,19 +294,19 @@ fn main() {
                 err
             );
             show_fatal_startup_dialog("GitCrest — Database Startup Error", &msg);
+            drop(single_instance_guard);
             std::process::exit(1);
         }
     };
 
-    let mut host_rx = gitcrest_nshm::init_host_commands();
     gitcrest_nshm::init_host_runtime(engine.clone(), tokio_rt.handle().clone(), started_at);
     nsh_platform_gpui::set_ui_sets(vec![nsh_base::registry(), gitcrest_nshm::registry()]);
 
-    let initial_repo_arg = cli_args.into_iter().find(|arg| !arg.starts_with('-'));
+    let initial_repo_arg = launch_payload.resolve_repo_path();
     if let Some(repo_path) = initial_repo_arg {
         let handle = tokio_rt.handle().clone();
         handle.spawn(async move {
-            if let Err(err) = gitcrest_nshm::bridge::GitCrest::open_repo(repo_path).await {
+            if let Err(err) = gitcrest_nshm::bridge::open_repo_from_host(repo_path).await {
                 log::warn!("Initial repo open failed: {err}");
             }
         });
@@ -284,6 +315,7 @@ fn main() {
     let asset_dir = resolve_asset_dir();
     let engine_for_shutdown = engine.clone();
     let shutdown_handle = tokio_rt.handle().clone();
+    let single_instance_slot = Rc::new(RefCell::new(Some(single_instance_guard)));
 
     gpui_kit::application().with_assets(Assets).run(move |cx| {
         gpui_kit::init(cx);
@@ -307,6 +339,7 @@ fn main() {
         .detach();
 
         let manager_for_close = Rc::clone(&window_manager);
+        let guard_for_close = Rc::clone(&single_instance_slot);
         cx.on_window_closed(move |cx, _| {
             manager_for_close.borrow_mut().prune_closed(cx);
             if cx.windows().is_empty() {
@@ -314,6 +347,7 @@ fn main() {
                 shutdown_handle.block_on(async move {
                     engine.shutdown().await;
                 });
+                let _ = guard_for_close.borrow_mut().take();
                 cx.quit();
             }
         })
@@ -335,7 +369,13 @@ fn main() {
         let assets_for_main = asset_dir.clone();
 
         let opening = cx.open_window(window_options, move |window, cx| {
-            let surface = open_nsh_surface(assets_for_main.as_deref(), main_params, window, cx);
+            let surface = open_nsh_surface(
+                assets_for_main.as_deref(),
+                gitcrest_core::WindowCapability::MainReadWrite,
+                main_params,
+                window,
+                cx,
+            );
             manager_for_main.borrow_mut().set_main_view(surface.clone());
             window.focus(&surface.focus_handle(cx), cx);
             let elapsed_ms = started_at.elapsed().as_secs_f64() * 1000.0;

@@ -52,6 +52,7 @@ pub struct UnifiedDiffRow {
 #[derive(Clone, Debug)]
 pub struct DiffSessionData {
     pub session_id: String,
+    pub repo_id: String,
     pub path: String,
     pub language: Option<BuiltinLanguageId>,
     pub old_rope: Rope,
@@ -136,6 +137,8 @@ pub struct CommitGraphData {
 #[derive(Clone, Debug)]
 pub struct ConflictSessionData {
     pub session_id: String,
+    pub repo_id: String,
+    pub task_id: String,
     pub path: String,
     pub buffer: ConflictBuffer,
 }
@@ -283,6 +286,7 @@ impl SessionRegistry {
 /// with native Rust Tree-sitter highlighting and bounded inline character diffing.
 pub fn build_diff_session_from_document(
     session_id: String,
+    repo_id: String,
     doc: &DiffDocument,
     syntax: &SyntaxRegistry,
 ) -> DiffSessionData {
@@ -384,6 +388,7 @@ pub fn build_diff_session_from_document(
 
     DiffSessionData {
         session_id,
+        repo_id,
         path: doc.path.clone(),
         language,
         old_rope: Rope::from_str(&old_buf),
@@ -494,6 +499,7 @@ pub fn build_benchmark_diff(
 
     DiffSessionData {
         session_id,
+        repo_id: "__benchmark__".to_owned(),
         path: format!("crates/gitcrest-core/src/bench_{line_count}_lines.rs"),
         language: Some(BuiltinLanguageId::Rust),
         old_rope: Rope::from_str(&old_buf),
@@ -627,6 +633,8 @@ pub fn build_sample_conflict(session_id: String) -> ConflictSessionData {
     );
     ConflictSessionData {
         session_id,
+        repo_id: "__sample__".to_owned(),
+        task_id: "__sample__".to_owned(),
         path: "crates/gitcrest-desktop/src/renderer_config.rs".to_owned(),
         buffer: ConflictBuffer::new(ours, theirs, Some(base), merged_raw),
     }

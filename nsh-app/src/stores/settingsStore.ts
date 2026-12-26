@@ -25,6 +25,9 @@ import {
 export type ThemeMode = "dark" | "light";
 export type DiffLayoutMode = "split" | "unified";
 export type HostPlatform = "windows" | "macos" | "linux";
+export type BranchChangePolicy = "ask" | "keep" | "carry";
+
+export const BACKGROUND_FETCH_INTERVALS = [2, 5, 10, 15, 30] as const;
 
 export const PREFERENCES_SCHEMA_VERSION = 1;
 
@@ -55,6 +58,11 @@ export const ignoreWhitespace = signal(false);
 export const collapseUnchanged = signal(true);
 export const externalEditor = signal("code");
 export const externalTerminal = signal(defaultExternalTerminal());
+export const branchChangePolicy = signal<BranchChangePolicy>("ask");
+export const backgroundFetchEnabled = signal(false);
+export const backgroundFetchIntervalMinutes = signal(5);
+export const backgroundFetchDisabledRepos = signal<string[]>([]);
+export const notificationsEnabled = signal(true);
 export const taskRetentionDays = signal(15);
 export const shortcutPreferences = signal<ShortcutPreferences>({ ...defaultShortcutPreferences });
 export const aiConfigured = signal(false);
@@ -74,6 +82,11 @@ const KNOWN_PREF_KEYS = new Set([
   "collapseUnchanged",
   "externalEditor",
   "externalTerminal",
+  "branchChangePolicy",
+  "backgroundFetchEnabled",
+  "backgroundFetchIntervalMinutes",
+  "backgroundFetchDisabledRepos",
+  "notificationsEnabled",
   "shortcuts",
   "leftRailWidth",
   "inspectorWidth",
@@ -120,6 +133,32 @@ function hydratePreferencesFromDisk() {
     if (typeof src.externalTerminal === "string" && src.externalTerminal.trim()) {
       externalTerminal.set(src.externalTerminal.trim());
     }
+    if (
+      src.branchChangePolicy === "ask" ||
+      src.branchChangePolicy === "keep" ||
+      src.branchChangePolicy === "carry"
+    ) {
+      branchChangePolicy.set(src.branchChangePolicy);
+    }
+    if (typeof src.backgroundFetchEnabled === "boolean") {
+      backgroundFetchEnabled.set(src.backgroundFetchEnabled);
+    }
+    if (
+      typeof src.backgroundFetchIntervalMinutes === "number" &&
+      BACKGROUND_FETCH_INTERVALS.includes(
+        src.backgroundFetchIntervalMinutes as (typeof BACKGROUND_FETCH_INTERVALS)[number],
+      )
+    ) {
+      backgroundFetchIntervalMinutes.set(src.backgroundFetchIntervalMinutes);
+    }
+    if (Array.isArray(src.backgroundFetchDisabledRepos)) {
+      backgroundFetchDisabledRepos.set(
+        src.backgroundFetchDisabledRepos.filter((v): v is string => typeof v === "string" && v.length > 0),
+      );
+    }
+    if (typeof src.notificationsEnabled === "boolean") {
+      notificationsEnabled.set(src.notificationsEnabled);
+    }
     if (src.shortcuts && typeof src.shortcuts === "object") {
       const merged = { ...defaultShortcutPreferences };
       for (const [k, v] of Object.entries(src.shortcuts as Record<string, unknown>)) {
@@ -160,6 +199,11 @@ function schedulePersistPreferences() {
         collapseUnchanged: collapseUnchanged(),
         externalEditor: externalEditor(),
         externalTerminal: externalTerminal(),
+        branchChangePolicy: branchChangePolicy(),
+        backgroundFetchEnabled: backgroundFetchEnabled(),
+        backgroundFetchIntervalMinutes: backgroundFetchIntervalMinutes(),
+        backgroundFetchDisabledRepos: backgroundFetchDisabledRepos(),
+        notificationsEnabled: notificationsEnabled(),
         shortcuts: shortcutPreferences(),
         leftRailWidth: leftRailWidth(),
         inspectorWidth: inspectorWidth(),
@@ -230,6 +274,11 @@ export function initPreferences() {
       collapseUnchanged();
       externalEditor();
       externalTerminal();
+      branchChangePolicy();
+      backgroundFetchEnabled();
+      backgroundFetchIntervalMinutes();
+      backgroundFetchDisabledRepos();
+      notificationsEnabled();
       shortcutPreferences();
       leftRailWidth();
       inspectorWidth();
@@ -241,18 +290,38 @@ export function initPreferences() {
   }
 }
 
+export function isBackgroundFetchEnabledForRepo(repoId: string): boolean {
+  if (!backgroundFetchEnabled() || !repoId) return false;
+  return !backgroundFetchDisabledRepos().includes(repoId);
+}
+
+export function setBackgroundFetchForRepo(repoId: string, enabled: boolean) {
+  if (!repoId) return;
+  const cur = backgroundFetchDisabledRepos();
+  if (enabled) {
+    backgroundFetchDisabledRepos.set(cur.filter((id) => id !== repoId));
+  } else if (!cur.includes(repoId)) {
+    backgroundFetchDisabledRepos.set([...cur, repoId]);
+  }
+}
+
+export function openPathInExternalEditor(targetPath: string): boolean {
+  const cmd = externalEditor().trim() || "code";
+  if (!targetPath.trim()) return false;
+  return GitCrest.openInExternalTool(cmd, targetPath);
+}
+
+export function openPathInExternalTerminal(targetPath: string): boolean {
+  const cmd = externalTerminal().trim() || defaultExternalTerminal();
+  if (!targetPath.trim()) return false;
+  return GitCrest.openInExternalTool(cmd, targetPath);
+}
+
 export async function refreshAiConfigured(): Promise<boolean> {
   try {
-    const cfg = await GitCrest.getAiSettings();
-    const enabled = Boolean(
-      cfg &&
-        Array.isArray(cfg.providers) &&
-        cfg.providers.length > 0 &&
-        cfg.activeProviderId &&
-        cfg.providers.some((p) => p.id === cfg.activeProviderId),
-    );
-    aiConfigured.set(enabled);
-    return enabled;
+    const enabled = await GitCrest.isAiConfigured();
+    aiConfigured.set(Boolean(enabled));
+    return Boolean(enabled);
   } catch {
     aiConfigured.set(false);
     return false;

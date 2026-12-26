@@ -31,6 +31,8 @@ import {
   leftRailWidth,
   openDialog,
   openFloatingContextMenu,
+  openPathInExternalEditor,
+  openPathInExternalTerminal,
   pushNotice,
   setCommitComposerCollapsedHeight,
   setCommitComposerExpandedHeight,
@@ -75,32 +77,35 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
   const commitAiOpen = signal(false);
   const commitAiHeight = signal<number>(COMMIT_COMPOSER_HEIGHT.aiMin);
 
+  const advisoryExtraHeight = () =>
+    (props.scope.statusSummary().hasSensitiveSelected ? 36 : 0) +
+    (props.scope.identityMissing() ? 38 : 0) +
+    (props.scope.amend() ? 30 : 0) +
+    20;
+
   const effectiveCommitComposerHeight = () => {
-    const hasSensitive = props.scope.statusSummary().hasSensitiveSelected;
-    const sensitiveExtra = hasSensitive ? 40 : 0;
+    const extra = advisoryExtraHeight();
     if (commitAiOpen()) {
-      return Math.max(commitAiHeight(), COMMIT_COMPOSER_HEIGHT.aiMin + sensitiveExtra);
+      return Math.max(commitAiHeight(), COMMIT_COMPOSER_HEIGHT.aiMin + extra);
     }
     if (commitDescriptionOpen()) {
       return Math.max(
-        commitComposerExpandedHeight(),
-        COMMIT_COMPOSER_HEIGHT.autoExpandThreshold + sensitiveExtra,
+        commitComposerExpandedHeight() + extra,
+        COMMIT_COMPOSER_HEIGHT.autoExpandThreshold + extra + 34,
       );
     }
-    return commitComposerCollapsedHeight() + sensitiveExtra;
+    return commitComposerCollapsedHeight() + extra;
   };
 
   const commitComposerMinHeight = () => {
-    const hasSensitive = props.scope.statusSummary().hasSensitiveSelected;
-    const sensitiveExtra = hasSensitive ? 40 : 0;
-    if (commitAiOpen()) return 260 + sensitiveExtra;
-    return COMMIT_COMPOSER_HEIGHT.min + sensitiveExtra;
+    const extra = advisoryExtraHeight();
+    if (commitAiOpen()) return 260 + extra;
+    return COMMIT_COMPOSER_HEIGHT.min + extra;
   };
 
   function handleCommitComposerResize(size: number) {
-    const hasSensitive = props.scope.statusSummary().hasSensitiveSelected;
-    const sensitiveExtra = hasSensitive ? 40 : 0;
-    const normalized = Math.round(size - sensitiveExtra);
+    const extra = advisoryExtraHeight();
+    const normalized = Math.round(size - extra);
     if (commitAiOpen()) {
       commitAiHeight.set(
         Math.min(COMMIT_COMPOSER_HEIGHT.max, Math.max(260, Math.round(size))),
@@ -197,6 +202,31 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
         onSelect: () => {
           GitCrest.copyToClipboard(fullPath);
           pushNotice("info", uiText("已复制完整路径", "Copied full path"), fullPath);
+        },
+      },
+      {
+        id: "open-editor",
+        label: uiText("在外部编辑器中打开", "Open in External Editor"),
+        icon: "external",
+        separatorBefore: true,
+        onSelect: () => {
+          try {
+            openPathInExternalEditor(fullPath);
+          } catch (err) {
+            pushNotice("error", String(err));
+          }
+        },
+      },
+      {
+        id: "open-terminal",
+        label: uiText("在外部终端中打开", "Open in External Terminal"),
+        icon: "terminal",
+        onSelect: () => {
+          try {
+            openPathInExternalTerminal(repo?.path || fullPath);
+          } catch (err) {
+            pushNotice("error", String(err));
+          }
         },
       },
       {

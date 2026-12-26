@@ -230,6 +230,14 @@ export function registerGlobalShortcuts(handlers: GlobalShortcutHandlers) {
       if (oid) openDialog({ kind: "createTag", repoId, oid });
     });
 
+    bind(prefs.aiCommitMessage, () => {
+      const repoId = activeRepoId();
+      if (!repoId) return;
+      setActivePage("workspace");
+      handlers.setActiveMode("changes");
+      getOrCreateRepoScope(repoId).triggerCommitAiAssistant();
+    }, "always");
+
     bind("escape", () => {
       if (floatingContextMenu()) {
         closeFloatingContextMenu();
