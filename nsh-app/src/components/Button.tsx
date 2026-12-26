@@ -51,9 +51,9 @@ function readString(value: string | (() => string)): string {
 export function Kbd(props: { label: string | (() => string) }) {
   return (
     <View
-      class={`px-1.5 py-[2px] ${palette().radiusSm} border ${palette().borderStrong} ${palette().canvas}`}
+      class={`shrink-0 px-1.5 py-[2px] ${palette().radiusSm} border ${palette().borderStrong} ${palette().canvas}`}
     >
-      <Text class={`text-[12px] leading-none font-mono ${palette().textMuted}`}>
+      <Text class={`text-[12px] leading-tight font-mono ${palette().textMuted}`}>
         {() => readString(props.label)}
       </Text>
     </View>
@@ -190,10 +190,10 @@ export function IconButton(props: IconButtonProps) {
             : isActive
               ? `${p.accentSoftBg} ${p.accentBorder}`
               : `${p.surfaceRaised} ${p.border} ${p.hoverSoft}`;
-          return `${box} items-center justify-center ${p.radiusControl} border ${bg} ${interact}`;
+          return `${box} shrink-0 items-center justify-center ${p.radiusControl} border ${bg} ${interact}`;
         }
         const bg = isActive && !isDisabled ? p.accentSoftBg : isDisabled ? "" : p.hoverSurface;
-        return `${box} items-center justify-center ${p.radiusControl} ${bg} ${interact}`;
+        return `${box} shrink-0 items-center justify-center ${p.radiusControl} ${bg} ${interact}`;
       })()}
     >
       {props.svgIcon ? (
@@ -245,7 +245,7 @@ export function Badge(props: BadgeProps) {
                   : tone === "conflicted"
                     ? p.conflictedBg
                     : p.mutedChipBg;
-        return `px-1.5 py-0.5 rounded-full border ${
+        return `shrink-0 px-1.5 py-0.5 rounded-full border ${
           tone === "neutral" || tone === "default" ? p.border : "border-transparent"
         } ${bg}`;
       })()}
@@ -265,7 +265,7 @@ export function Badge(props: BadgeProps) {
                     : tone === "conflicted"
                       ? p.conflictedText
                       : p.textSecondary;
-          return `text-[12px] leading-none font-medium ${color}`;
+          return `text-[12px] leading-tight font-medium ${color}`;
         })()}
       >
         {() => readString(props.label)}
@@ -322,7 +322,7 @@ export function SegmentedControl<T extends string>(props: SegmentedControlProps<
               />
             ) : null}
             <Text
-              class={`text-[12px] leading-none whitespace-nowrap ${
+              class={`text-[12px] leading-tight whitespace-nowrap ${
                 isActive()
                   ? `font-semibold ${palette().text}`
                   : `font-medium ${palette().textSecondary}`

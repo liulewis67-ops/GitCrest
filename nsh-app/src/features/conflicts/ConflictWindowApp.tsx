@@ -336,11 +336,11 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
       {/* Self-Drawn Frameless Header Bar (aligned to 40px Main Titlebar + canvas + macOS inset) */}
       <View
         desktop={{ windowDrag: true }}
-        class={`h-[40px] flex-row items-center justify-between ${isMacPlatform() ? "pl-[76px]" : "pl-3.5"} pr-0 border-t ${palette().borderStrong} border-b ${palette().border} ${palette().canvas}`}
+        class={`h-[40px] flex-row items-center justify-between gap-2 ${isMacPlatform() ? "pl-[76px]" : "pl-3.5"} pr-0 border-t ${palette().border} border-b ${palette().border} ${palette().canvas}`}
       >
-        <View class="flex-row items-center gap-2.5">
+        <View class="flex-row items-center gap-2.5 flex-1 min-w-0 overflow-hidden">
           <BrandMark size={20} />
-          <Text class={`text-[13px] font-semibold ${palette().text}`}>
+          <Text class={`text-[13px] font-semibold truncate ${palette().text}`}>
             {() => uiText("解决冲突", "Resolve conflicts")}
           </Text>
           <Badge label={() => recovery()?.operation || "conflict"} tone="conflicted" />
@@ -349,7 +349,7 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
           }
         </View>
 
-        <View desktop={{ windowDrag: false }} class="flex-row items-center h-full gap-1.5">
+        <View desktop={{ windowDrag: false }} class="shrink-0 flex-row items-center h-full gap-1.5">
           <IconButton
             svgIcon="sidebar"
             iconSize={14}
@@ -397,7 +397,7 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
         {() =>
           fileRailVisible() ? (
             <View
-              class={`w-[220px] flex-col border-r ${palette().border} ${palette().surfaceSoft} min-h-0`
+              class={`w-[220px] shrink-0 flex-col border-r ${palette().border} ${palette().surfaceSoft} min-h-0`
               }
             >
           <View
@@ -537,9 +537,9 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
               <View class="flex-1 flex-col min-h-0">
                 {/* Streamlined Text Conflict Toolbar (Ours/Theirs/Both/Auto live in native gutters; Undo/Redo in Result header) */}
                 <View
-                  class={`flex-row flex-wrap items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surfaceSoft} gap-2`}
+                  class={`flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surfaceSoft} gap-2 min-w-0`}
                 >
-                  <View class="flex-row items-center gap-2">
+                  <View class="flex-row items-center gap-2 flex-1 min-w-0 overflow-hidden">
                     <Button
                       label={() =>
                         aiConfigured()
@@ -549,11 +549,11 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
                       icon="sparkles"
                       size="xs"
                       variant="ghost"
-                      class={palette().surfaceRaised}
+                      class={`shrink-0 ${palette().surfaceRaised}`}
                       active={() => suggestionOpen()}
                       onPress={() => void requestSuggestion()}
                     />
-                    <Text class={`text-[12px] ${palette().textMuted}`}>
+                    <Text class={`text-[12px] flex-1 min-w-0 truncate ${palette().textMuted}`}>
                       {() =>
                         uiText(
                           "使用中槽快捷应用当前/传入/双方，或在结果栏直接编辑",
@@ -563,7 +563,7 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
                     </Text>
                   </View>
 
-                  <View class="flex-row items-center gap-1.5">
+                  <View class="shrink-0 flex-row items-center gap-1.5">
                     <Badge
                       label={() =>
                         uiText(
@@ -627,10 +627,10 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
 
       {/* Footer Workflow Recovery Bar */}
       <View
-        class={`flex-row items-center justify-between px-3 py-2 border-t ${palette().border} ${palette().surface}`
+        class={`flex-row items-center justify-between gap-2 px-3 py-2 border-t ${palette().border} ${palette().surface} min-w-0`
         }
       >
-        <Text class={`text-[12px] font-mono ${palette().textMuted}`}>
+        <Text class={`text-[12px] font-mono flex-1 min-w-0 truncate ${palette().textMuted}`}>
           {() =>
             recovery()
               ? uiText(
@@ -640,7 +640,7 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
               : uiText("正在加载冲突状态…", "Loading conflict state...")
           }
         </Text>
-        <View class="flex-row items-center gap-2">
+        <View class="shrink-0 flex-row items-center gap-2">
           {() =>
             recovery()?.canAbort ? (
               <Button

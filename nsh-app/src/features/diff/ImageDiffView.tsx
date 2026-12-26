@@ -27,7 +27,7 @@ export function ImageDiffView(props: ImageDiffViewProps) {
   return (
     <View class={`flex-1 flex-col min-h-0 ${palette().canvas}`}>
       <View
-        class={`flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surfaceSoft}`
+        class={`flex-row flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-b ${palette().border} ${palette().surfaceSoft}`
         }
       >
         <View class="flex-row items-center gap-1.5">

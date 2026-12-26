@@ -536,8 +536,8 @@ function BranchPickerPanel(props: { repoId: string }) {
             </View>
           ) : null}
           {isRemote ? (
-            <View class={`px-1.5 py-0.5 rounded-[4px] border ${p.border} ${p.surfaceSoft}`}>
-              <Text class={`text-[12px] ${p.textMuted}`}>
+            <View class={`shrink-0 max-w-[150px] px-1.5 py-0.5 rounded-[4px] ${p.surfaceSoft} overflow-hidden`}>
+              <Text class={`text-[12px] truncate ${p.textMuted}`}>
                 {localTracked ? t("bs.remoteTracked", { name: localTracked }) : t("bs.remoteNew")}
               </Text>
             </View>
@@ -1086,12 +1086,12 @@ function WorktreePickerPanel(props: { repoId: string }) {
         <View class="flex-row items-center gap-1.5 shrink-0">
           {branchLabel ? (
             <View
-              class={`px-1.5 py-0.5 rounded-[4px] border ${p.border} ${
+              class={`shrink-0 max-w-[160px] px-1.5 py-0.5 rounded-[4px] border ${p.border} overflow-hidden ${
                 wt.prunable ? p.dangerBg : p.surfaceSoft
               }`}
             >
               <Text
-                class={`text-[12px] font-mono ${
+                class={`text-[12px] font-mono truncate ${
                   wt.prunable ? p.dangerText : p.textSecondary
                 }`}
               >

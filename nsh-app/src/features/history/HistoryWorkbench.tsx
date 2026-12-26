@@ -93,7 +93,7 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
           <View class="flex-row items-center gap-1.5 flex-1 min-w-0">
             <SearchField
               size="xs"
-              class="flex-1 max-w-[340px]"
+              class="flex-1 min-w-[110px] max-w-[340px]"
               placeholder={() => uiText("搜索提交信息、SHA…（回车搜索）", "Search commits, SHA, or message…")}
               value={() => props.scope.historySearchQuery()}
               onChange={(value) => props.scope.historySearchQuery.set(value)}
@@ -172,7 +172,7 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
             }
           </View>
 
-          <View class="flex-row items-center gap-1">
+          <View class="shrink-0 flex-row items-center gap-1">
             <Button
               label={() => uiText("对比", "Compare")}
               size="xs"
@@ -380,7 +380,7 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
                           {() => props.scope.selectedCommitFilePath()}
                         </Text>
                       </View>
-                      <View class="flex-row items-center gap-1.5">
+                      <View class="shrink-0 flex-row items-center gap-1.5">
                         <View
                           class={`flex-row items-center gap-0.5 p-[2px] rounded-full ${
                             palette().mode === "dark" ? palette().canvas : palette().surfaceSoft
@@ -388,14 +388,14 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
                         >
                           <View
                             onPress={() => setDiffLayout("split")}
-                            class={`px-2.5 h-[22px] justify-center rounded-full cursor-pointer ${
+                            class={`px-2.5 h-[24px] items-center justify-center rounded-full cursor-pointer ${
                               diffLayout() === "split"
                                 ? `${palette().surfaceRaised} shadow-sm`
                                 : palette().hoverSurface
                             }`}
                           >
                             <Text
-                              class={`text-[12px] ${
+                              class={`text-[12px] leading-tight whitespace-nowrap ${
                                 diffLayout() === "split"
                                   ? `font-medium ${palette().text}`
                                   : palette().textMuted
@@ -406,14 +406,14 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
                           </View>
                           <View
                             onPress={() => setDiffLayout("unified")}
-                            class={`px-2.5 h-[22px] justify-center rounded-full cursor-pointer ${
+                            class={`px-2.5 h-[24px] items-center justify-center rounded-full cursor-pointer ${
                               diffLayout() === "unified"
                                 ? `${palette().surfaceRaised} shadow-sm`
                                 : palette().hoverSurface
                             }`}
                           >
                             <Text
-                              class={`text-[12px] ${
+                              class={`text-[12px] leading-tight whitespace-nowrap ${
                                 diffLayout() === "unified"
                                   ? `font-medium ${palette().text}`
                                   : palette().textMuted

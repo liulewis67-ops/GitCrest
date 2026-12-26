@@ -1023,23 +1023,23 @@ export function Phase3Dialogs() {
 
                   {page.entries.map((entry) => (
                     <View
-                      class={`flex-row items-center justify-between px-2 py-1.5 border-b ${palette().border} gap-2`
+                      class={`flex-row items-center justify-between px-2 py-1.5 border-b ${palette().border} gap-2 min-w-0`
                       }
                     >
                       <View class="flex-col flex-1 min-w-0">
                         <View class="flex-row items-center gap-1.5">
                           <Badge label={entry.selector} tone="accent" />
-                          <Text class={`text-xs font-mono ${palette().textSecondary}`}>
+                          <Text class={`text-[12px] font-mono ${palette().textSecondary}`}>
                             {entry.shortOid}
                           </Text>
                         </View>
-                        <Text class={`text-xs ${palette().text} mt-0.5`}>
+                        <Text class={`text-[12px] truncate ${palette().text} mt-0.5`}>
                           {entry.message}
                         </Text>
                       </View>
-                      <View class="flex-row items-center gap-1">
+                      <View class="shrink-0 flex-row items-center gap-1">
                         <Button
-                          label="Inspect"
+                          label={() => uiText("查看", "Inspect")}
                           size="xs"
                           onPress={() => {
                             closeDialog();
@@ -1047,7 +1047,7 @@ export function Phase3Dialogs() {
                           }}
                         />
                         <Button
-                          label="Reset…"
+                          label={() => uiText("重置…", "Reset…")}
                           size="xs"
                           variant="ghost"
                           onPress={() => {
@@ -1133,38 +1133,40 @@ export function Phase3Dialogs() {
                   <Scroll class={`max-h-72 rounded border ${palette().border}`}>
                     {compareResult()!.files.length === 0 ? (
                       <View class="p-4 items-center">
-                        <Text class={`text-xs ${palette().textMuted}`}>
-                          No file differences between these revisions.
+                        <Text class={`text-[12px] ${palette().textMuted}`}>
+                          {() => uiText("这两个版本之间没有文件差异。", "No file differences between these revisions.")}
                         </Text>
                       </View>
                     ) : (
                       compareResult()!.files.map((file) => (
                         <View
-                          class={`flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border}`
+                          class={`flex-row items-center justify-between gap-2 px-3 py-1.5 border-b ${palette().border} min-w-0`
                           }
                         >
-                          <View class="flex-row items-center gap-2 flex-1 min-w-0">
+                          <View class="flex-row items-center gap-2 flex-1 min-w-0 overflow-hidden">
                             <Badge label={file.kind} />
-                            <Text class={`text-xs font-mono ${palette().text}`}>
+                            <Text class={`text-[12px] font-mono flex-1 min-w-0 truncate ${palette().text}`}>
                               {file.path}
                             </Text>
                           </View>
-                          <Button
-                            label="Open Diff ↗"
-                            size="xs"
-                            variant="secondary"
-                            onPress={() => {
-                              const res = compareResult()!;
-                              GitCrest.openDiffWindow(
-                                dlg.repoId,
-                                file.path,
-                                "range",
-                                "",
-                                res.fromOid,
-                                res.headOid,
-                              );
-                            }}
-                          />
+                          <View class="shrink-0">
+                            <Button
+                              label={() => uiText("打开差异 ↗", "Open Diff ↗")}
+                              size="xs"
+                              variant="secondary"
+                              onPress={() => {
+                                const res = compareResult()!;
+                                GitCrest.openDiffWindow(
+                                  dlg.repoId,
+                                  file.path,
+                                  "range",
+                                  "",
+                                  res.fromOid,
+                                  res.headOid,
+                                );
+                              }}
+                            />
+                          </View>
                         </View>
                       ))
                     )}
@@ -1190,9 +1192,9 @@ export function Phase3Dialogs() {
         onClose={closeDialog}
         footer={
           <View class="flex-row items-center gap-2">
-            <Button label="Close" variant="ghost" onPress={closeDialog} />
+            <Button label={() => uiText("关闭", "Close")} variant="ghost" onPress={closeDialog} />
             <Button
-              label="Update Initialized"
+              label={() => uiText("更新已初始化", "Update Initialized")}
               variant="secondary"
               disabled={() => submodulesList().length === 0}
               onPress={async () => {
@@ -1201,14 +1203,14 @@ export function Phase3Dialogs() {
                 try {
                   const task = await GitCrest.updateSubmodules(dlg.repoId, [], false);
                   upsertTask(task);
-                  pushNotice("info", "Updating initialized submodules...");
+                  pushNotice("info", uiText("正在更新已初始化的子模块…", "Updating initialized submodules..."));
                 } catch (err) {
                   pushNotice("error", formatCoreError(err));
                 }
               }}
             />
             <Button
-              label="Init & Update All"
+              label={() => uiText("初始化并全部更新", "Init & Update All")}
               variant="primary"
               disabled={() => submodulesList().length === 0}
               onPress={async () => {
@@ -1217,7 +1219,7 @@ export function Phase3Dialogs() {
                 try {
                   const task = await GitCrest.updateSubmodules(dlg.repoId, [], true);
                   upsertTask(task);
-                  pushNotice("info", "Initializing and updating all submodules...");
+                  pushNotice("info", uiText("正在初始化并更新所有子模块…", "Initializing and updating all submodules..."));
                 } catch (err) {
                   pushNotice("error", formatCoreError(err));
                 }
@@ -1231,7 +1233,9 @@ export function Phase3Dialogs() {
             if (submodulesLoading()) {
               return (
                 <View class="p-4 items-center">
-                  <Text class={`text-xs ${palette().textMuted}`}>Loading submodules...</Text>
+                  <Text class={`text-[12px] ${palette().textMuted}`}>
+                    {() => uiText("正在加载子模块…", "Loading submodules...")}
+                  </Text>
                 </View>
               );
             }
@@ -1239,20 +1243,20 @@ export function Phase3Dialogs() {
             if (list.length === 0) {
               return (
                 <View class="p-4 items-center">
-                  <Text class={`text-xs ${palette().textMuted}`}>
-                    This repository has no submodules.
+                  <Text class={`text-[12px] ${palette().textMuted}`}>
+                    {() => uiText("当前仓库不包含子模块。", "This repository has no submodules.")}
                   </Text>
                 </View>
               );
             }
             return list.map((sub) => (
               <View
-                class={`flex-row items-center justify-between px-2.5 py-2 border-b ${palette().border}`
+                class={`flex-row items-center justify-between gap-2 px-2.5 py-2 border-b ${palette().border} min-w-0`
                 }
               >
-                <View class="flex-col gap-0.5 flex-1">
-                  <Text class={`text-xs font-medium ${palette().text}`}>{sub.path}</Text>
-                  <Text class={`text-[12px] font-mono ${palette().textMuted}`}>
+                <View class="flex-col gap-0.5 flex-1 min-w-0 overflow-hidden">
+                  <Text class={`text-[12px] font-medium truncate ${palette().text}`}>{sub.path}</Text>
+                  <Text class={`text-[12px] font-mono truncate ${palette().textMuted}`}>
                     {sub.url || sub.name} · {sub.recordedOid.slice(0, 7)}
                   </Text>
                 </View>

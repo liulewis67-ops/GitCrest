@@ -286,14 +286,14 @@ export function DiffWindowApp(props: { initial: DiffWindowParams }) {
       {/* DiffWindow Self-Drawn Frameless Header Bar (aligned to 40px Main Titlebar + macOS traffic lights) */}
       <View
         desktop={{ windowDrag: true }}
-        class={`h-[40px] flex-row items-center justify-between ${isMacPlatform() ? "pl-[76px]" : "pl-3.5"} pr-0 border-t ${palette().borderStrong} border-b ${palette().border} ${palette().canvas} gap-3`}
+        class={`h-[40px] flex-row items-center justify-between ${isMacPlatform() ? "pl-[76px]" : "pl-3.5"} pr-0 border-t ${palette().border} border-b ${palette().border} ${palette().canvas} gap-3`}
       >
-        <View class="flex-row items-center gap-2.5 flex-1 min-w-0">
+        <View class="flex-row items-center gap-2.5 flex-1 min-w-0 overflow-hidden">
           <BrandMark size={20} />
-          <Text class={`text-[13px] font-semibold truncate ${palette().text}`}>
+          <Text class={`text-[13px] font-semibold shrink-0 max-w-[55%] truncate ${palette().text}`}>
             {() => (activeTab() ? fileBasename(activeTab()!.path) : "Diff")}
           </Text>
-          <Text class={`text-[12px] font-mono truncate ${palette().textMuted}`}>
+          <Text class={`text-[12px] font-mono flex-1 min-w-0 truncate ${palette().textMuted}`}>
             {() => {
               const p = activeTab()?.path ?? "";
               const slash = p.lastIndexOf("/");
@@ -301,22 +301,22 @@ export function DiffWindowApp(props: { initial: DiffWindowParams }) {
             }}
           </Text>
           <View
-            class={`px-2 py-0.5 rounded-full border ${palette().borderStrong}`}
+            class={`shrink-0 px-2 py-0.5 rounded-full border ${palette().border}`}
           >
-            <Text class={`text-[12px] leading-none ${palette().textMuted}`}>
+            <Text class={`text-[12px] leading-tight whitespace-nowrap ${palette().textMuted}`}>
               {() => uiText("只读", "Read-only")}
             </Text>
           </View>
         </View>
 
-        <View desktop={{ windowDrag: false }} class="flex-row items-center h-full gap-2">
+        <View desktop={{ windowDrag: false }} class="shrink-0 flex-row items-center h-full gap-2">
           {() =>
             !imageDiff() && sessionId() ? (
-              <View class="flex-row items-center gap-1.5 mr-1">
-                <Text class={`text-[12px] font-mono ${palette().successText}`}>
+              <View class="shrink-0 flex-row items-center gap-1.5 mr-1">
+                <Text class={`text-[12px] font-mono whitespace-nowrap ${palette().successText}`}>
                   +{diffStats().added}
                 </Text>
-                <Text class={`text-[12px] font-mono ${palette().dangerText}`}>
+                <Text class={`text-[12px] font-mono whitespace-nowrap ${palette().dangerText}`}>
                   -{diffStats().removed}
                 </Text>
               </View>
@@ -324,20 +324,20 @@ export function DiffWindowApp(props: { initial: DiffWindowParams }) {
           }
 
           <View
-            class={`flex-row items-center gap-0.5 p-[2px] rounded-full ${
+            class={`shrink-0 flex-row items-center gap-0.5 p-[2px] rounded-full ${
               palette().mode === "dark" ? palette().surfaceSoft : palette().surface
             }`}
           >
             <View
               onPress={() => setDiffLayout("split")}
-              class={`px-2.5 h-[22px] justify-center rounded-full cursor-pointer ${
+              class={`px-2.5 h-[24px] items-center justify-center rounded-full cursor-pointer ${
                 diffLayout() === "split"
                   ? `${palette().surfaceRaised} shadow-sm`
                   : palette().hoverSurface
               }`}
             >
               <Text
-                class={`text-[12px] ${
+                class={`text-[12px] leading-tight whitespace-nowrap ${
                   diffLayout() === "split"
                     ? `font-medium ${palette().text}`
                     : palette().textMuted
@@ -348,14 +348,14 @@ export function DiffWindowApp(props: { initial: DiffWindowParams }) {
             </View>
             <View
               onPress={() => setDiffLayout("unified")}
-              class={`px-2.5 h-[22px] justify-center rounded-full cursor-pointer ${
+              class={`px-2.5 h-[24px] items-center justify-center rounded-full cursor-pointer ${
                 diffLayout() === "unified"
                   ? `${palette().surfaceRaised} shadow-sm`
                   : palette().hoverSurface
               }`}
             >
               <Text
-                class={`text-[12px] ${
+                class={`text-[12px] leading-tight whitespace-nowrap ${
                   diffLayout() === "unified"
                     ? `font-medium ${palette().text}`
                     : palette().textMuted
@@ -434,12 +434,15 @@ export function DiffWindowApp(props: { initial: DiffWindowParams }) {
         const first = lines[0];
         return (
           <View
-            class={`px-3 py-1 border-b ${palette().border} ${palette().surfaceSoft} flex-row items-center justify-between`}
+            class={`px-3 py-1 border-b ${palette().border} ${palette().surfaceSoft} flex-row items-center justify-between min-w-0`}
           >
-            <Text class={`text-[12px] font-mono ${palette().textSecondary}`}>
+            <Text class={`text-[12px] font-mono flex-1 min-w-0 truncate ${palette().textSecondary}`}>
               {first
-                ? `Blame (${lines.length} lines): L${first.lineNumber} ${first.shortOid} · ${first.authorName} — ${first.summary}`
-                : "No blame metadata for this file."}
+                ? uiText(
+                    `追溯 (${lines.length} 行): L${first.lineNumber} ${first.shortOid} · ${first.authorName} — ${first.summary}`,
+                    `Blame (${lines.length} lines): L${first.lineNumber} ${first.shortOid} · ${first.authorName} — ${first.summary}`,
+                  )
+                : uiText("该文件暂无追溯注释记录。", "No blame metadata for this file.")}
             </Text>
           </View>
         );

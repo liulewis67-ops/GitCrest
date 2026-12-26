@@ -24,7 +24,7 @@ export function ShelfCenter(props: { scope: RepoWorkspaceScope }) {
     try {
       shelves.set(await GitCrest.listShelves(props.scope.repoId));
     } catch (err) {
-      pushNotice("error", "Could not load shelves", formatCoreError(err));
+      pushNotice("error", uiText("无法加载搁置列表", "Could not load shelves"), formatCoreError(err));
     } finally {
       loading.set(false);
     }
@@ -162,8 +162,8 @@ export function ShelfCenter(props: { scope: RepoWorkspaceScope }) {
                     onContextMenu={(ev?: PointerPositionEvent) => openShelfMenu(ev)}
                     class={`px-2 py-2.5 border-b ${palette().border} ${palette().hoverSoft} flex-col gap-1.5`}
                   >
-                    <View class="flex-row items-center justify-between gap-2">
-                      <Text class={`text-[13px] font-semibold truncate flex-1 ${palette().text}`}>
+                    <View class="flex-row items-center justify-between gap-2 min-w-0">
+                      <Text class={`text-[13px] font-semibold truncate flex-1 min-w-0 ${palette().text}`}>
                         {shelf.name}
                       </Text>
                       <Text class={`text-[12px] font-mono shrink-0 ${palette().textMuted}`}>
@@ -254,7 +254,7 @@ export function StashList(props: { scope: RepoWorkspaceScope }) {
     try {
       stashes.set(await GitCrest.listStashes(props.scope.repoId));
     } catch (err) {
-      pushNotice("error", "Could not load stashes", formatCoreError(err));
+      pushNotice("error", uiText("无法加载储藏列表", "Could not load stashes"), formatCoreError(err));
     } finally {
       loading.set(false);
     }
@@ -457,11 +457,17 @@ export function StashList(props: { scope: RepoWorkspaceScope }) {
                     onContextMenu={(ev?: PointerPositionEvent) => openStashMenu(ev)}
                     class={`px-2 py-2.5 border-b ${palette().border} ${palette().hoverSoft} flex-col gap-1.5`}
                   >
-                    <View class="flex-row items-center justify-between gap-2">
-                      <Text class={`text-[12px] font-mono ${palette().accentStrongText}`}>
+                    <View class="flex-row items-center justify-between gap-2 min-w-0">
+                      <Text class={`text-[12px] font-mono shrink-0 ${palette().accentStrongText}`}>
                         {`stash@{${entry.index}}`}
                       </Text>
-                      {entry.branch ? <Badge label={entry.branch} tone="neutral" /> : null}
+                      {entry.branch ? (
+                        <View class={`max-w-[130px] px-1.5 py-0.5 rounded-full ${palette().mutedChipBg} overflow-hidden`}>
+                          <Text class={`text-[12px] leading-tight truncate ${palette().textSecondary}`}>
+                            {entry.branch}
+                          </Text>
+                        </View>
+                      ) : null}
                     </View>
                     <Text class={`text-[13px] ${palette().text}`}>{entry.message}</Text>
                     <View class="flex-row items-center justify-between pt-0.5">

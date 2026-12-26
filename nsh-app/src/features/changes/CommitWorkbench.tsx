@@ -21,6 +21,7 @@ import {
   aiConfigured,
   eventMenuPoint,
   hasBlockingWriteTask,
+  leftRailWidth,
   openFloatingContextMenu,
   pushNotice,
   setActivePage,
@@ -351,8 +352,8 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
       <View
         class={`${showDescription() ? "flex-1 min-h-0" : "shrink-0"} flex-col ${palette().radiusMd} border ${palette().borderStrong} ${palette().surfaceRaised} overflow-hidden`}
       >
-        {/* Summary Row with inline 72-char counter & quiet AI sparkle trigger */}
-        <View class="shrink-0 flex-row items-center h-[32px] pl-2.5 pr-1 gap-1">
+        {/* Summary Row with inline 72-char counter, compact body toggle (when narrow) & quiet AI sparkle */}
+        <View class="shrink-0 flex-row items-center h-[32px] pl-2.5 pr-1 gap-0.5 min-w-0">
           <Input
             class={`flex-1 min-w-0 h-full ${palette().bareInputClass}`}
             placeholder={uiText("输入提交摘要（必填）…", "Summary (required)…")}
@@ -372,6 +373,23 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
               </Text>
             );
           }}
+          {() =>
+            leftRailWidth() < 268 ? (
+              <IconButton
+                svgIcon="edit"
+                iconSize={12}
+                variant="ghost"
+                size="xs"
+                tooltip={() =>
+                  showDescription()
+                    ? uiText("收起详细说明", "Hide extended description")
+                    : uiText("展开详细说明", "Add extended description")
+                }
+                active={() => showDescription()}
+                onPress={() => setShowDescription(!showDescription())}
+              />
+            ) : null
+          }
           <IconButton
             svgIcon="sparkles"
             iconSize={13}
@@ -422,7 +440,7 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
                       }`}
                     >
                       <Text
-                        class={`text-[12px] font-mono leading-none ${
+                        class={`text-[12px] font-mono leading-tight ${
                           active()
                             ? `font-medium ${palette().accentStrongText}`
                             : palette().textMuted
@@ -440,8 +458,8 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
       </View>
 
       {/* Commit Options & Body Disclosure Row (positioned below composer so Summary leads) */}
-      <View class="shrink-0 flex-row items-center justify-between gap-2">
-        <View class="flex-row items-center gap-3 flex-wrap">
+      <View class="shrink-0 flex-row items-center justify-between gap-1.5 min-w-0">
+        <View class="flex-row items-center gap-x-2.5 gap-y-0.5 flex-wrap flex-1 min-w-0">
           <OptionCheck
             label={() => uiText("修订", "Amend")}
             checked={() => props.scope.amend()}
@@ -464,18 +482,22 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
             onToggle={() => props.scope.sign.set(!props.scope.sign())}
           />
         </View>
-        <View
-          onPress={() => setShowDescription(!showDescription())}
-          class={`px-1.5 py-0.5 ${palette().radiusSm} cursor-pointer ${palette().hoverSurface}`}
-        >
-          <Text class={`text-[12px] font-medium ${palette().accentStrongText}`}>
-            {() =>
-              showDescription()
-                ? uiText("− 说明", "− Body")
-                : uiText("+ 说明", "+ Body")
-            }
-          </Text>
-        </View>
+        {() =>
+          leftRailWidth() >= 268 ? (
+            <View
+              onPress={() => setShowDescription(!showDescription())}
+              class={`shrink-0 px-1.5 py-0.5 ${palette().radiusSm} cursor-pointer ${palette().hoverSurface}`}
+            >
+              <Text class={`text-[12px] font-medium whitespace-nowrap ${palette().accentStrongText}`}>
+                {() =>
+                  showDescription()
+                    ? uiText("− 说明", "− Body")
+                    : uiText("+ 说明", "+ Body")
+                }
+              </Text>
+            </View>
+          ) : null
+        }
       </View>
 
       {/* Target Branch & Actionable Next-Step Status Strip */}
@@ -501,15 +523,15 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
           }
         }
         return (
-          <View class="shrink-0 flex-row items-center justify-between gap-2">
-            <Text class={`text-[12px] font-mono truncate ${palette().textMuted}`}>
+          <View class="shrink-0 flex-row items-center justify-between gap-2 min-w-0">
+            <Text class={`text-[12px] font-mono truncate flex-1 min-w-0 ${palette().textMuted}`}>
               {`→ ${targetLabel}`}
             </Text>
-            <View class="flex-row items-center gap-1.5 shrink-0">
+            <View class="flex-row items-center gap-1.5 shrink-0 max-w-[65%] overflow-hidden">
               {hint ? (
-                <Text class={`text-[12px] ${palette().textMuted}`}>{hint}</Text>
+                <Text class={`text-[12px] truncate ${palette().textMuted}`}>{hint}</Text>
               ) : (
-                <Text class={`text-[12px] ${palette().textMuted}`}>
+                <Text class={`text-[12px] truncate ${palette().textMuted}`}>
                   {uiText(
                     `已选 ${summary.selectedCount} 个文件`,
                     `${summary.selectedCount} selected`,
@@ -519,9 +541,9 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
               {showSelectAll ? (
                 <View
                   onPress={() => props.scope.selectAllForCommit(true)}
-                  class="cursor-pointer"
+                  class="shrink-0 cursor-pointer"
                 >
-                  <Text class={`text-[12px] font-medium ${palette().accentStrongText}`}>
+                  <Text class={`text-[12px] font-medium whitespace-nowrap ${palette().accentStrongText}`}>
                     {() => uiText("全选", "Select all")}
                   </Text>
                 </View>
@@ -531,8 +553,8 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
         );
       }}
 
-      {/* Unified Split Primary Commit Button + Quiet Commit & Push Action */}
-      <View class="shrink-0 flex-row items-center gap-1.5 pt-0.5">
+      {/* Unified Split Primary Commit Button + Responsive Commit & Push Action */}
+      <View class="shrink-0 flex-row items-center gap-1.5 pt-0.5 min-w-0">
         <View
           class={(() => {
             const p = palette();
@@ -540,7 +562,7 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
             const surface = disabled
               ? `${p.surfaceRaised} border ${p.border}`
               : `${p.accentBg}`;
-            return `flex-1 flex-row items-stretch h-[30px] ${p.radiusControl} overflow-hidden ${surface}`;
+            return `flex-1 min-w-0 flex-row items-stretch h-[30px] ${p.radiusControl} overflow-hidden ${surface}`;
           })()}
         >
           <View
@@ -552,7 +574,7 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
             class={(() => {
               const p = palette();
               const disabled = !props.scope.canCommit();
-              return `flex-1 flex-row items-center justify-center px-2.5 ${
+              return `flex-1 min-w-0 overflow-hidden flex-row items-center justify-center px-2 ${
                 disabled ? "opacity-55" : `cursor-pointer ${p.accentHoverBg}`
               }`;
             })()}
@@ -561,7 +583,7 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
               class={(() => {
                 const p = palette();
                 const disabled = !props.scope.canCommit();
-                return `${p.textBody} leading-none font-semibold ${
+                return `${p.textBody} leading-tight truncate font-semibold ${
                   disabled ? p.textSecondary : p.onAccentText
                 }`;
               })()}
@@ -575,7 +597,7 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
             </Text>
           </View>
           <View
-            class={`w-[1px] my-[5px] ${
+            class={`w-[1px] shrink-0 my-[5px] ${
               props.scope.canCommit() ? "bg-white/25" : palette().border
             }`}
           />
@@ -588,7 +610,7 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
               const p = palette();
               const disabled = props.scope.committing();
               const canCommit = props.scope.canCommit();
-              return `w-[26px] items-center justify-center ${
+              return `w-[26px] shrink-0 items-center justify-center ${
                 disabled
                   ? "opacity-45"
                   : canCommit
@@ -604,18 +626,37 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
             />
           </View>
         </View>
-        <Button
-          label={() => uiText("提交并推送", "Commit & Push")}
-          icon="upload"
-          variant="ghost"
-          size="sm"
-          class={palette().surfaceRaised}
-          disabled={() => !props.scope.canCommit()}
-          onPress={() => {
-            const head = activeRepository()?.head ?? "";
-            void props.scope.submitCommitAndPush(head);
-          }}
-        />
+        {() =>
+          leftRailWidth() >= 288 ? (
+            <Button
+              label={() => uiText("提交并推送", "Commit & Push")}
+              icon="upload"
+              variant="ghost"
+              size="sm"
+              class={`shrink-0 ${palette().surfaceRaised}`}
+              disabled={() => !props.scope.canCommit()}
+              onPress={() => {
+                const head = activeRepository()?.head ?? "";
+                void props.scope.submitCommitAndPush(head);
+              }}
+            />
+          ) : (
+            <View class="shrink-0">
+              <IconButton
+                svgIcon="upload"
+                iconSize={14}
+                variant="secondary"
+                size="sm"
+                tooltip={() => uiText("提交并推送", "Commit & Push")}
+                disabled={() => !props.scope.canCommit()}
+                onPress={() => {
+                  const head = activeRepository()?.head ?? "";
+                  void props.scope.submitCommitAndPush(head);
+                }}
+              />
+            </View>
+          )
+        }
       </View>
     </View>
   );

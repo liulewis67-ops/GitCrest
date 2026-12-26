@@ -76,6 +76,14 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
   const outlineVisible = signal(false);
   const hasSelectedFile = computed(() => Boolean(props.scope.selectedFilePath()));
 
+  // Self-heal active diff if Rust evicted the working-tree LRU session while in History or after fs/git events.
+  if (props.scope.selectedFilePath()) {
+    queueMicrotask(() => {
+      const path = props.scope.selectedFilePath();
+      if (path) void props.scope.openFileDiff(path, undefined, true);
+    });
+  }
+
   // Load Tree-sitter AST structure outline lazily off-thread only when the outline rail is open.
   effect(() => {
     const sid = props.scope.diffSessionId();
@@ -350,9 +358,9 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                   <ResizablePanel minSize={120} class="flex-col min-w-0">
                   {/* Compact Commit Panel Icon Toolbar (v0.1.13 `.commitPanelToolbar`) */}
                   <View
-                    class={`relative z-20 flex-row items-center justify-between px-2 py-1 border-b ${palette().border} ${palette().surfaceSoft} gap-1`}
+                    class={`relative z-20 flex-row items-center justify-between px-2 py-1 border-b ${palette().border} ${palette().surfaceSoft} gap-1 min-w-0`}
                   >
-                    <View class="flex-row items-center gap-0.5">
+                    <View class="flex-row items-center gap-0.5 min-w-0">
                       <IconButton
                         svgIcon="refresh"
                         iconSize={14}
@@ -369,7 +377,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                           openDialog({ kind: "quickShelve", repoId: props.scope.repoId, paths: [] })
                         }
                       />
-                      <View class={`h-3.5 mx-1 border-l ${palette().border}`} />
+                      <View class={`shrink-0 h-3.5 mx-0.5 border-l ${palette().border}`} />
                       <IconButton
                         svgIcon="undo"
                         iconSize={14}
@@ -377,26 +385,47 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                         tooltip={() => t("sc.undoRecentOperation")}
                         onPress={() => void props.scope.undoRecent()}
                       />
-                      <Button
-                        label={() =>
-                          props.scope.statusSummary().treeMode
-                            ? uiText("树形", "Tree")
-                            : uiText("列表", "Flat")
-                        }
-                        tooltip={() => uiText("切换树形 / 列表视图", "Toggle Tree / Flat view")}
-                        size="xs"
-                        variant="ghost"
-                        onPress={() =>
-                          props.scope.setFilter(
-                            props.scope.statusSummary().filterQuery,
-                            !props.scope.statusSummary().treeMode,
-                          )
-                        }
-                      />
+                      {() =>
+                        leftRailWidth() >= 238 ? (
+                          <Button
+                            label={() =>
+                              props.scope.statusSummary().treeMode
+                                ? uiText("树形", "Tree")
+                                : uiText("列表", "Flat")
+                            }
+                            tooltip={() => uiText("切换树形 / 列表视图", "Toggle Tree / Flat view")}
+                            size="xs"
+                            variant="ghost"
+                            onPress={() =>
+                              props.scope.setFilter(
+                                props.scope.statusSummary().filterQuery,
+                                !props.scope.statusSummary().treeMode,
+                              )
+                            }
+                          />
+                        ) : (
+                          <IconButton
+                            svgIcon={() => (props.scope.statusSummary().treeMode ? "folder" : "tasks")}
+                            iconSize={13}
+                            size="xs"
+                            tooltip={() =>
+                              props.scope.statusSummary().treeMode
+                                ? uiText("树形视图（点击切换列表）", "Tree view (click for Flat)")
+                                : uiText("列表视图（点击切换树形）", "Flat view (click for Tree)")
+                            }
+                            onPress={() =>
+                              props.scope.setFilter(
+                                props.scope.statusSummary().filterQuery,
+                                !props.scope.statusSummary().treeMode,
+                              )
+                            }
+                          />
+                        )
+                      }
                     </View>
 
-                    <View class="relative flex-row items-center gap-1">
-                      <Text class={`text-[12px] font-mono ${palette().textMuted}`}>
+                    <View class="relative shrink-0 flex-row items-center gap-1">
+                      <Text class={`text-[12px] font-mono whitespace-nowrap ${palette().textMuted}`}>
                         {() =>
                           `${props.scope.statusSummary().selectedCount}/${props.scope.statusSummary().totalFiles}`
                         }
@@ -504,10 +533,10 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                                   ? t("cp.changes")
                                   : t("cp.unversioned");
                           return (
-                            <View class="flex-row items-center justify-between min-h-[30px] px-1.5 mt-1 rounded-[5px]">
+                            <View class="flex-row items-center justify-between min-h-[30px] px-1.5 mt-1 rounded-[5px] min-w-0">
                               <View
                                 onPress={() => props.scope.toggleRowExpanded(row.rowId)}
-                                class="flex-row items-center gap-1.5 flex-1 min-w-0 cursor-pointer"
+                                class="flex-row items-center gap-1.5 flex-1 min-w-0 overflow-hidden cursor-pointer"
                               >
                                 <Icon
                                   name={row.expanded ? "chevronDown" : "chevronRight"}
@@ -515,14 +544,14 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                                   tone="muted"
                                 />
                                 <Text
-                                  class={`text-[13px] font-semibold truncate ${
+                                  class={`text-[13px] font-semibold flex-1 min-w-0 truncate ${
                                     isConflict ? palette().conflictedText : palette().text
                                   }`}
                                 >
                                   {groupLabel}
                                 </Text>
                                 <View
-                                  class={`px-1.5 py-0.5 rounded-full ml-auto ${
+                                  class={`shrink-0 px-1.5 py-0.5 rounded-full ${
                                     isConflict
                                       ? palette().conflictedBg
                                       : row.group === "untracked"
@@ -531,7 +560,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                                   }`}
                                 >
                                   <Text
-                                    class={`text-[12px] leading-none font-semibold ${
+                                    class={`text-[12px] leading-tight font-mono font-semibold ${
                                       isConflict
                                         ? palette().conflictedText
                                         : row.group === "untracked"
@@ -544,7 +573,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                                 </View>
                               </View>
                               {!isConflict ? (
-                                <View class="flex-row items-center gap-0.5 ml-1 opacity-60 hover:opacity-100">
+                                <View class="flex-row items-center gap-0.5 ml-1 shrink-0 opacity-60 hover:opacity-100">
                                   <IconButton
                                     svgIcon="check"
                                     iconSize={12}
@@ -573,11 +602,11 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                           return (
                             <View
                               style={{ paddingLeft: indentPx }}
-                              class={`flex-row items-center justify-between pr-1.5 min-h-[25px] mt-1 rounded-[5px] ${palette().hoverSoft}`}
+                              class={`flex-row items-center justify-between gap-1 pr-1.5 min-h-[25px] mt-1 rounded-[5px] min-w-0 ${palette().hoverSoft}`}
                             >
                               <View
                                 onPress={() => props.scope.toggleRowExpanded(row.rowId)}
-                                class="flex-row items-center gap-1.5 flex-1 min-w-0 cursor-pointer"
+                                class="flex-row items-center gap-1.5 flex-1 min-w-0 overflow-hidden cursor-pointer"
                               >
                                 <Icon
                                   name={row.expanded ? "chevronDown" : "chevronRight"}
@@ -585,15 +614,15 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                                   tone="muted"
                                 />
                                 <Icon name="folder" size={12} tone="muted" />
-                                <Text class={`text-[12px] truncate ${palette().textMuted}`}>
+                                <Text class={`text-[12px] flex-1 min-w-0 truncate ${palette().textMuted}`}>
                                   {row.label}
                                 </Text>
-                                <Text class={`text-[12px] opacity-75 ${palette().textMuted}`}>
+                                <Text class={`text-[12px] font-mono shrink-0 opacity-75 ${palette().textMuted}`}>
                                   {String(row.fileCount)}
                                 </Text>
                               </View>
                               {row.group !== "conflicted" ? (
-                                <View class="opacity-50 hover:opacity-100">
+                                <View class="shrink-0 opacity-50 hover:opacity-100">
                                   <IconButton
                                     svgIcon="check"
                                     iconSize={11}
@@ -628,7 +657,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                           <View
                             style={{ paddingLeft: indentPx }}
                             onContextMenu={(event?: PointerPositionEvent) => openFileMenuAt(event)}
-                            class={`flex-row items-center gap-1 pr-1.5 min-h-[28px] my-[1px] rounded-[6px] ${
+                            class={`flex-row items-center gap-1 pr-1.5 min-h-[28px] my-[1px] rounded-[6px] min-w-0 ${
                               isSelectedFile()
                                 ? palette().accentSoftBg
                                 : palette().hoverSoft
@@ -638,7 +667,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                             {!row.conflicted ? (
                               <View
                                 onPress={() => props.scope.toggleCommitSelection(row.path)}
-                                class="w-[22px] h-[22px] items-center justify-center cursor-pointer"
+                                class="w-[22px] h-[22px] shrink-0 items-center justify-center cursor-pointer"
                               >
                                 <View
                                   class={`w-[14px] h-[14px] rounded-[3px] border items-center justify-center ${
@@ -653,27 +682,27 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                                 </View>
                               </View>
                             ) : (
-                              <View class="w-[22px] h-[22px]" />
+                              <View class="w-[22px] h-[22px] shrink-0" />
                             )}
 
                             {/* Clickable File Identity Area (isolated from checkbox & more button) */}
                             <View
                               onPress={() => void props.scope.openFileDiff(row.path, openScope)}
-                              class="flex-row items-center gap-2 flex-1 min-w-0 min-h-[28px] cursor-pointer"
+                              class="flex-row items-center gap-1.5 flex-1 min-w-0 overflow-hidden min-h-[28px] cursor-pointer"
                             >
                               {/* Clean Monospace Semantic Status Letter (avoids double-box tension beside checkbox) */}
                               <View class="w-[15px] items-center justify-center shrink-0">
                                 <Text
-                                  class={`text-[12px] leading-none font-mono font-semibold ${gitStatusTextColor(row.statusCode)}`}
+                                  class={`text-[12px] leading-tight font-mono font-semibold ${gitStatusTextColor(row.statusCode)}`}
                                 >
                                   {row.statusCode}
                                 </Text>
                               </View>
 
                               {/* Filename + optional muted directory */}
-                              <View class="flex-row items-baseline gap-1.5 flex-1 min-w-0">
+                              <View class="flex-row items-baseline gap-1.5 flex-1 min-w-0 overflow-hidden">
                                 <Text
-                                  class={`text-[13px] truncate ${
+                                  class={`text-[13px] ${showDir ? "shrink-0 max-w-[65%]" : "flex-1 min-w-0"} truncate ${
                                     isSelectedFile() ? "font-semibold" : "font-medium"
                                   } ${
                                     row.statusCode === "D"
@@ -684,21 +713,21 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                                   {row.label}
                                 </Text>
                                 {showDir ? (
-                                  <Text class={`text-[12px] truncate ${palette().textMuted}`}>
+                                  <Text class={`text-[12px] flex-1 min-w-0 truncate ${palette().textMuted}`}>
                                     {parts.dir}
                                   </Text>
                                 ) : null}
                               </View>
 
                               {row.staged && row.unstaged ? (
-                                <View class={`px-1.5 py-0.5 rounded-full ${palette().surfaceSoft}`}>
-                                  <Text class={`text-[12px] leading-none ${palette().textMuted}`}>
+                                <View class={`shrink-0 px-1.5 py-0.5 rounded-full ${palette().surfaceSoft}`}>
+                                  <Text class={`text-[12px] leading-tight ${palette().textMuted}`}>
                                     {() => uiText("部分", "part")}
                                   </Text>
                                 </View>
                               ) : row.staged ? (
-                                <View class={`px-1.5 py-0.5 rounded-full ${palette().surfaceSoft}`}>
-                                  <Text class={`text-[12px] leading-none ${palette().textMuted}`}>
+                                <View class={`shrink-0 px-1.5 py-0.5 rounded-full ${palette().surfaceSoft}`}>
+                                  <Text class={`text-[12px] leading-tight ${palette().textMuted}`}>
                                     {() => t("cp.stagedTag")}
                                   </Text>
                                 </View>
@@ -707,7 +736,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
 
                             <View
                               onPress={(event?: PointerPositionEvent) => openFileMenuAt(event)}
-                              class={`w-[22px] h-[22px] items-center justify-center rounded-[4px] cursor-pointer opacity-45 hover:opacity-100 ${palette().hoverSurface}`}
+                              class={`w-[22px] h-[22px] shrink-0 items-center justify-center rounded-[4px] cursor-pointer opacity-45 hover:opacity-100 ${palette().hoverSurface}`}
                             >
                               <Icon name="more" size={12} tone="muted" />
                             </View>
@@ -825,15 +854,15 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                 class={`relative z-20 h-[36px] flex-row items-center justify-between pl-3 pr-2 border-b ${palette().border} ${palette().surface} gap-2`}
               >
                 {/* File Identity + Scope Switch + +/- Stats */}
-                <View class="flex-row items-center gap-2 flex-1 min-w-0">
-                  <View class="flex-row items-baseline gap-2 min-w-0">
-                    <Text class={`text-[13px] font-mono font-semibold truncate ${palette().text}`}>
+                <View class="flex-row items-center gap-2 flex-1 min-w-0 overflow-hidden">
+                  <View class="flex-row items-baseline gap-2 flex-1 min-w-0 overflow-hidden">
+                    <Text class={`text-[13px] font-mono font-semibold shrink-0 max-w-[65%] truncate ${palette().text}`}>
                       {() => splitPathParts(props.scope.selectedFilePath()).name}
                     </Text>
                     {() => {
                       const dir = splitPathParts(props.scope.selectedFilePath()).dir;
                       return dir ? (
-                        <Text class={`text-[12px] font-mono truncate ${palette().textMuted}`}>
+                        <Text class={`text-[12px] font-mono flex-1 min-w-0 truncate ${palette().textMuted}`}>
                           {dir}
                         </Text>
                       ) : null;
@@ -842,7 +871,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
 
                   {/* Borderless Soft Pill Switch: Unstaged | Staged */}
                   <View
-                    class={`flex-row items-center gap-0.5 p-[2px] rounded-full ${
+                    class={`shrink-0 flex-row items-center gap-0.5 p-[2px] rounded-full ${
                       palette().mode === "dark" ? palette().canvas : palette().surfaceSoft
                     }`}
                   >
@@ -850,14 +879,14 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                       onPress={() =>
                         void props.scope.openFileDiff(props.scope.selectedFilePath(), "workingTree")
                       }
-                      class={`px-2.5 h-[22px] justify-center rounded-full cursor-pointer ${
+                      class={`px-2.5 h-[24px] items-center justify-center rounded-full cursor-pointer ${
                         props.scope.diffScope() === "workingTree"
                           ? `${palette().surfaceRaised} shadow-sm`
                           : palette().hoverSurface
                       }`}
                     >
                       <Text
-                        class={`text-[12px] ${
+                        class={`text-[12px] leading-tight whitespace-nowrap ${
                           props.scope.diffScope() === "workingTree"
                             ? `font-medium ${palette().text}`
                             : palette().textMuted
@@ -870,14 +899,14 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                       onPress={() =>
                         void props.scope.openFileDiff(props.scope.selectedFilePath(), "index")
                       }
-                      class={`px-2.5 h-[22px] justify-center rounded-full cursor-pointer ${
+                      class={`px-2.5 h-[24px] items-center justify-center rounded-full cursor-pointer ${
                         props.scope.diffScope() === "index"
                           ? `${palette().surfaceRaised} shadow-sm`
                           : palette().hoverSurface
                       }`}
                     >
                       <Text
-                        class={`text-[12px] ${
+                        class={`text-[12px] leading-tight whitespace-nowrap ${
                           props.scope.diffScope() === "index"
                             ? `font-medium ${palette().text}`
                             : palette().textMuted
@@ -890,11 +919,11 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
 
                   {() =>
                     !props.scope.imageDiff() ? (
-                      <View class="flex-row items-center gap-1.5">
-                        <Text class={`text-[12px] font-mono ${palette().successText}`}>
+                      <View class="shrink-0 flex-row items-center gap-1.5">
+                        <Text class={`text-[12px] font-mono whitespace-nowrap ${palette().successText}`}>
                           {() => `+${props.scope.diffStats().added}`}
                         </Text>
-                        <Text class={`text-[12px] font-mono ${palette().dangerText}`}>
+                        <Text class={`text-[12px] font-mono whitespace-nowrap ${palette().dangerText}`}>
                           {() => `-${props.scope.diffStats().removed}`}
                         </Text>
                       </View>
@@ -903,7 +932,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                 </View>
 
                 {/* Right Controls: Line Staging + Split/Unified + Grouped Diff Options + Pop-out + Focus */}
-                <View class="flex-row items-center gap-1.5">
+                <View class="shrink-0 flex-row items-center gap-1.5">
                   {() =>
                     props.scope.selectedDiffLineCount() > 0 ? (
                       <Button
@@ -935,14 +964,14 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                   >
                     <View
                       onPress={() => setDiffLayout("split")}
-                      class={`px-2.5 h-[22px] justify-center rounded-full cursor-pointer ${
+                      class={`px-2.5 h-[24px] items-center justify-center rounded-full cursor-pointer ${
                         diffLayout() === "split"
                           ? `${palette().surfaceRaised} shadow-sm`
                           : palette().hoverSurface
                       }`}
                     >
                       <Text
-                        class={`text-[12px] ${
+                        class={`text-[12px] leading-tight whitespace-nowrap ${
                           diffLayout() === "split"
                             ? `font-medium ${palette().text}`
                             : palette().textMuted
@@ -953,14 +982,14 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                     </View>
                     <View
                       onPress={() => setDiffLayout("unified")}
-                      class={`px-2.5 h-[22px] justify-center rounded-full cursor-pointer ${
+                      class={`px-2.5 h-[24px] items-center justify-center rounded-full cursor-pointer ${
                         diffLayout() === "unified"
                           ? `${palette().surfaceRaised} shadow-sm`
                           : palette().hoverSurface
                       }`}
                     >
                       <Text
-                        class={`text-[12px] ${
+                        class={`text-[12px] leading-tight whitespace-nowrap ${
                           diffLayout() === "unified"
                             ? `font-medium ${palette().text}`
                             : palette().textMuted

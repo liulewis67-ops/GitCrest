@@ -149,15 +149,15 @@ export function WelcomePage(props: WelcomePageProps) {
             return (
               <View class="flex-1 flex-col min-h-0">
                 {/* Search Header */}
-                <View class="flex-row items-center justify-between gap-3 pb-3">
+                <View class="flex-row items-center justify-between gap-3 pb-3 min-w-0">
                   <SearchField
                     size="sm"
-                    class="w-[380px] max-w-full"
+                    class="flex-1 min-w-[200px] max-w-[380px]"
                     placeholder={() => t("welcome.searchRecent")}
                     value={() => searchQuery()}
                     onChange={(value) => searchQuery.set(value)}
                   />
-                  <Text class={`text-[12px] ${palette().textMuted}`}>
+                  <Text class={`text-[12px] shrink-0 ${palette().textMuted}`}>
                     {() => t("welcome.favoritesFirst")}
                   </Text>
                 </View>
@@ -248,7 +248,7 @@ export function WelcomePage(props: WelcomePageProps) {
 
                             {/* Quiet Tonal Branch Pill */}
                             <View
-                              class={`flex-row items-center gap-1.5 px-2.5 py-1 ${palette().radiusControl} max-w-[240px] ${
+                              class={`shrink-0 flex-row items-center gap-1.5 px-2.5 py-1 ${palette().radiusControl} max-w-[240px] overflow-hidden ${
                                 missing
                                   ? `${palette().warningBg}`
                                   : palette().surfaceSoft
@@ -256,13 +256,13 @@ export function WelcomePage(props: WelcomePageProps) {
                             >
                               {!missing && !repo.detached && repo.head ? (
                                 <Text
-                                  class={`text-[12px] font-semibold ${palette().accentStrongText}`}
+                                  class={`text-[12px] shrink-0 font-semibold ${palette().accentStrongText}`}
                                 >
                                   HEAD
                                 </Text>
                               ) : null}
                               <Text
-                                class={`text-[12px] font-mono truncate ${
+                                class={`text-[12px] font-mono flex-1 min-w-0 truncate ${
                                   missing ? palette().warningText : palette().textSecondary
                                 }`}
                               >

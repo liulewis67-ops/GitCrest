@@ -130,7 +130,7 @@ export function Tabs(props: TabsProps) {
                   {tab.dotColor ? (
                     <View
                       style={{ backgroundColor: tab.dotColor }}
-                      class="w-[7px] h-[7px] rounded-full"
+                      class="w-[7px] h-[7px] rounded-full shrink-0"
                     />
                   ) : tab.icon ? (
                     <Icon
@@ -141,7 +141,7 @@ export function Tabs(props: TabsProps) {
                   ) : null}
 
                   <Text
-                    class={`text-[13px] truncate flex-1 ${
+                    class={`text-[13px] truncate flex-1 min-w-0 ${
                       isActive() ? `font-semibold ${palette().text}` : `font-medium ${palette().textMuted}`
                     }`}
                   >
@@ -149,7 +149,7 @@ export function Tabs(props: TabsProps) {
                   </Text>
 
                   {tab.meta ? (
-                    <Text class={`text-[12px] ${palette().textMuted}`}>{tab.meta}</Text>
+                    <Text class={`text-[12px] shrink-0 ${palette().textMuted}`}>{tab.meta}</Text>
                   ) : null}
                 </View>
 
@@ -157,7 +157,7 @@ export function Tabs(props: TabsProps) {
                   <View
                     tooltip={makeTooltip(() => uiText("关闭标签页", "Close tab"))}
                     onPress={() => props.onClose?.(tab.id)}
-                    class={`w-[20px] h-[20px] items-center justify-center rounded-[5px] cursor-pointer ${
+                    class={`w-[20px] h-[20px] shrink-0 items-center justify-center rounded-[5px] cursor-pointer ${
                       isActive() ? "opacity-80 hover:opacity-100" : "opacity-40 hover:opacity-100"
                     } ${palette().hoverSurface}`}
                   >
@@ -266,7 +266,7 @@ export function ToastHost() {
                     </View>
                     <View
                       onPress={() => dismissNotice(notice.id)}
-                      class={`pointer-events-auto w-[26px] h-[26px] items-center justify-center ${palette().radiusControl} cursor-pointer ${palette().hoverSoft}`}
+                      class={`pointer-events-auto shrink-0 w-[26px] h-[26px] items-center justify-center ${palette().radiusControl} cursor-pointer ${palette().hoverSoft}`}
                     >
                       <Icon name="close" size={13} tone="muted" />
                     </View>
@@ -310,12 +310,12 @@ export function ShortcutRecorder(props: ShortcutRecorderProps) {
   return (
     <View class="flex-col gap-1">
       <View
-        class={`flex-row items-center justify-between px-2.5 py-1.5 rounded-[5px] ${palette().hoverSoft}`}
+        class={`flex-row items-center justify-between gap-2 px-2.5 py-1.5 rounded-[5px] min-w-0 ${palette().hoverSoft}`}
       >
-        <Text class={`text-[13px] ${palette().text}`}>{props.label}</Text>
+        <Text class={`text-[13px] flex-1 min-w-0 truncate ${palette().text}`}>{props.label}</Text>
         {() =>
           editing() ? (
-            <View class="flex-row items-center gap-1.5">
+            <View class="flex-row items-center gap-1.5 shrink-0">
               <Input
                 autoFocus={true}
                 class={`w-36 h-[26px] px-2 font-mono ${palette().inputClass}`}
@@ -336,9 +336,9 @@ export function ShortcutRecorder(props: ShortcutRecorderProps) {
             <View
               onPress={beginEdit}
               tooltip={makeTooltip(() => uiText("点击修改快捷键", "Click to edit shortcut"))}
-              class={`px-2 py-1 rounded-[5px] border cursor-pointer ${palette().borderStrong} ${palette().canvas} ${palette().hoverSurface}`}
+              class={`shrink-0 px-2 py-1 rounded-[5px] border cursor-pointer ${palette().borderStrong} ${palette().canvas} ${palette().hoverSurface}`}
             >
-              <Text class={`text-[12px] leading-none font-mono ${palette().textSecondary}`}>
+              <Text class={`text-[12px] leading-tight font-mono ${palette().textSecondary}`}>
                 {() => displayShortcut(shortcutPreferences()[props.action])}
               </Text>
             </View>
@@ -363,20 +363,20 @@ export interface WindowControlsProps {
 /** Right-side titlebar action cluster: Search commands, Tasks, Settings gear, Help, Connection dot, and Caption buttons. */
 export function WindowControls(props: WindowControlsProps) {
   return (
-    <View desktop={{ windowDrag: false }} class="flex-row items-center h-full gap-1">
+    <View desktop={{ windowDrag: false }} class="shrink-0 flex-row items-center h-full gap-1">
       {/* Search commands pill — soft borderless trigger with quiet inline shortcut */}
       <View
         onPress={() => {
           closeTitlebarMenus();
           toggleCommandPalette();
         }}
-        class={`flex-row items-center gap-2 h-[26px] px-3 rounded-full cursor-pointer ${palette().surfaceSoft} ${palette().hoverSurface}`}
+        class={`shrink-0 flex-row items-center gap-2 h-[26px] px-3 rounded-full cursor-pointer ${palette().surfaceSoft} ${palette().hoverSurface}`}
       >
         <Icon name="search" size={13} tone="muted" />
-        <Text class={`text-[12px] ${palette().textSecondary}`}>
+        <Text class={`text-[12px] whitespace-nowrap ${palette().textSecondary}`}>
           {() => t("titlebar.searchCommands")}
         </Text>
-        <Text class={`text-[12px] font-mono opacity-75 ${palette().textMuted}`}>
+        <Text class={`text-[12px] font-mono whitespace-nowrap opacity-75 ${palette().textMuted}`}>
           {() => displayShortcut(shortcutPreferences().commandPalette)}
         </Text>
       </View>
@@ -387,20 +387,20 @@ export function WindowControls(props: WindowControlsProps) {
           closeTitlebarMenus();
           toggleTaskDrawer();
         }}
-        class={`flex-row items-center gap-1.5 h-[28px] px-2.5 rounded-[5px] cursor-pointer ${palette().hoverSurface}`}
+        class={`shrink-0 flex-row items-center gap-1.5 h-[28px] px-2.5 rounded-[5px] cursor-pointer ${palette().hoverSurface}`}
       >
         <Icon
           name="tasks"
           size={15}
           tone={() => (activeTaskCount() > 0 ? "accentStrong" : "secondary")}
         />
-        <Text class={`text-[13px] ${palette().textSecondary}`}>
+        <Text class={`text-[13px] whitespace-nowrap ${palette().textSecondary}`}>
           {() => t("titlebar.tasks")}
         </Text>
         {() =>
           activeTaskCount() > 0 ? (
-            <View class={`px-1.5 py-0.5 rounded-full ${palette().accentSoftBg}`}>
-              <Text class={`text-[12px] font-semibold leading-none ${palette().accentStrongText}`}>
+            <View class={`shrink-0 px-1.5 py-0.5 rounded-full ${palette().accentSoftBg}`}>
+              <Text class={`text-[12px] font-semibold leading-tight ${palette().accentStrongText}`}>
                 {() => String(activeTaskCount())}
               </Text>
             </View>
@@ -410,7 +410,7 @@ export function WindowControls(props: WindowControlsProps) {
           (props.operationsNeedingAttention?.() ?? 0) > 0 ? (
             <View
               style={{ backgroundColor: palette().hex.amber }}
-              class="w-[7px] h-[7px] rounded-full"
+              class="w-[7px] h-[7px] rounded-full shrink-0"
             />
           ) : null
         }
@@ -433,10 +433,10 @@ export function WindowControls(props: WindowControlsProps) {
           closeTitlebarMenus();
           props.onOpenHelp();
         }}
-        class={`flex-row items-center gap-1.5 h-[28px] px-2 ${palette().radiusControl} cursor-pointer ${palette().hoverSurface}`}
+        class={`shrink-0 flex-row items-center gap-1.5 h-[28px] px-2 ${palette().radiusControl} cursor-pointer ${palette().hoverSurface}`}
       >
         <Icon name="help" size={14} tone="secondary" />
-        <Text class={`text-[13px] ${palette().textSecondary}`}>
+        <Text class={`text-[13px] whitespace-nowrap ${palette().textSecondary}`}>
           {() => t("guide.help")}
         </Text>
       </View>

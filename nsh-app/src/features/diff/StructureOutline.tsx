@@ -17,7 +17,7 @@ export function StructureOutline(props: StructureOutlineProps) {
   const borderEdge = props.side === "right" ? "border-l" : "border-r";
   return (
     <View
-      class={`w-[260px] ${borderEdge} ${palette().border} ${palette().surfaceRaised} flex-col min-h-0`}
+      class={`w-[260px] shrink-0 ${borderEdge} ${palette().border} ${palette().surfaceRaised} flex-col min-h-0`}
     >
       <View
         class={`h-[36px] flex-row items-center justify-between px-3 border-b ${palette().border}`}
@@ -63,13 +63,13 @@ export function StructureOutline(props: StructureOutlineProps) {
                 style={{ paddingLeft: padLeft }}
                 class={`flex-row items-center justify-between pr-2 py-1.5 rounded-[4px] gap-1.5 cursor-pointer ${palette().hoverSoft}`}
               >
-                <View class="flex-row items-center gap-1.5 flex-1 min-w-0">
-                  <Text class={`text-[12px] font-bold w-3 ${statusColor}`}>{statusChar}</Text>
-                  <Text class={`text-[12px] ${palette().textMuted}`}>
+                <View class="flex-row items-center gap-1.5 flex-1 min-w-0 overflow-hidden">
+                  <Text class={`text-[12px] font-bold w-3 shrink-0 ${statusColor}`}>{statusChar}</Text>
+                  <Text class={`text-[12px] shrink-0 ${palette().textMuted}`}>
                     {item.kind.slice(0, 4)}
                   </Text>
                   <Text
-                    class={`text-[12px] font-mono truncate flex-1 ${
+                    class={`text-[12px] font-mono truncate flex-1 min-w-0 ${
                       item.status === "removed" ? `line-through ${palette().textMuted}` : palette().text
                     }`}
                   >
@@ -77,7 +77,7 @@ export function StructureOutline(props: StructureOutlineProps) {
                   </Text>
                 </View>
                 {item.anchorLine > 0 ? (
-                  <Text class={`text-[12px] font-mono ${palette().textMuted}`}>
+                  <Text class={`text-[12px] font-mono shrink-0 ${palette().textMuted}`}>
                     L{item.anchorLine}
                   </Text>
                 ) : null}

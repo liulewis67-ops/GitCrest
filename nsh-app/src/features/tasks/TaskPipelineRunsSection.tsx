@@ -195,8 +195,8 @@ export function TaskPipelineRunsSection(props: TaskPipelineRunsSectionProps) {
                 <Text class={`text-[12px] font-semibold ${p.textMuted}`}>
                   {() => t("pl.runs.title")}
                 </Text>
-                <View class={`px-1.5 py-[1px] rounded-full ${p.mutedChipBg}`}>
-                  <Text class={`text-[12px] font-medium leading-none ${p.textMuted}`}>
+                <View class={`shrink-0 px-1.5 py-[1px] rounded-full ${p.mutedChipBg}`}>
+                  <Text class={`text-[12px] font-medium leading-tight ${p.textMuted}`}>
                     {String(list.length)}
                   </Text>
                 </View>
@@ -299,8 +299,8 @@ export function TaskPipelineRunsSection(props: TaskPipelineRunsSectionProps) {
                         <Text class={`text-[12px] ${p.textMuted}`}>{metaParts.join(" · ")}</Text>
                       </View>
                       <View class="flex-row items-center gap-2 flex-none">
-                        <View class={`px-2 py-[2px] rounded-full ${statusChipBg}`}>
-                          <Text class={`text-[12px] font-medium leading-none ${statusChipText}`}>
+                        <View class={`shrink-0 px-2 py-[2px] rounded-full ${statusChipBg}`}>
+                          <Text class={`text-[12px] font-medium leading-tight ${statusChipText}`}>
                             {runStatusLabel(run.status)}
                           </Text>
                         </View>

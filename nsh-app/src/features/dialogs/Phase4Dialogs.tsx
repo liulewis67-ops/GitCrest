@@ -554,14 +554,14 @@ export function Phase4Dialogs() {
                       class={`p-2 rounded border ${palette().border} ${palette().surfaceSoft} flex-col gap-1.5`
                       }
                     >
-                      <View class="flex-row items-center justify-between gap-2">
-                        <View class="flex-row items-center gap-1.5 flex-1 min-w-0">
-                          <Text class={`text-[12px] font-mono ${palette().accentText}`}>
+                      <View class="flex-row items-center justify-between gap-2 min-w-0">
+                        <View class="flex-row items-center gap-1.5 flex-1 min-w-0 overflow-hidden">
+                          <Text class={`text-[12px] font-mono shrink-0 ${palette().accentText}`}>
                             {item.oid.slice(0, 7)}
                           </Text>
-                          <Text class={`text-xs ${palette().text}`}>{item.subject}</Text>
+                          <Text class={`text-[12px] flex-1 min-w-0 truncate ${palette().text}`}>{item.subject}</Text>
                         </View>
-                        <View class="flex-row items-center gap-1">
+                        <View class="shrink-0 flex-row items-center gap-1">
                           <Button label="↑" size="xs" variant="ghost" disabled={idx === 0} onPress={() => moveRebaseItem(idx, -1)} />
                           <Button label="↓" size="xs" variant="ghost" disabled={idx === items.length - 1} onPress={() => moveRebaseItem(idx, 1)} />
                           {REBASE_ACTIONS.map((act) => (
@@ -1022,30 +1022,30 @@ export function Phase4Dialogs() {
                       class={`p-2.5 rounded border ${palette().border} ${palette().surfaceSoft} flex-col gap-1.5`
                       }
                     >
-                      <View class="flex-row items-center justify-between">
-                        <View class="flex-row items-center gap-1.5">
-                          <Text class={`text-xs font-semibold ${palette().text}`}>{r.name}</Text>
-                          {r.isDefault ? <Badge label="Default" tone="accent" /> : null}
+                      <View class="flex-row items-center justify-between gap-2 min-w-0">
+                        <View class="flex-row items-center gap-1.5 flex-1 min-w-0 overflow-hidden">
+                          <Text class={`text-[12px] font-semibold truncate ${palette().text}`}>{r.name}</Text>
+                          {r.isDefault ? <Badge label={() => uiText("默认", "Default")} tone="accent" /> : null}
                         </View>
-                        <View class="flex-row items-center gap-1">
+                        <View class="shrink-0 flex-row items-center gap-1">
                           {!r.isDefault ? (
                             <Button
-                              label="Set Default"
+                              label={() => uiText("设为默认", "Set Default")}
                               size="xs"
                               variant="ghost"
                               onPress={async () => {
                                 try {
                                   await GitCrest.setDefaultRemote(d.repoId, r.name);
-                                  pushNotice("success", `Default remote set to ${r.name}`);
+                                  pushNotice("success", uiText(`已将默认远端设为 ${r.name}`, `Default remote set to ${r.name}`));
                                   await loadRemotes(d.repoId);
                                 } catch (err) {
-                                  pushNotice("error", "Failed to set default", formatCoreError(err));
+                                  pushNotice("error", uiText("设置默认远端失败", "Failed to set default"), formatCoreError(err));
                                 }
                               }}
                             />
                           ) : null}
                           <Button
-                            label="Edit URL"
+                            label={() => uiText("编辑地址", "Edit URL")}
                             size="xs"
                             variant="ghost"
                             onPress={() => {
@@ -1054,7 +1054,7 @@ export function Phase4Dialogs() {
                             }}
                           />
                           <Button
-                            label="Delete"
+                            label={() => uiText("删除", "Delete")}
                             size="xs"
                             variant="danger"
                             onPress={() => {

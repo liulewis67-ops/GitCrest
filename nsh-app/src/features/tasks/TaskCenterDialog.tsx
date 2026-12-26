@@ -379,15 +379,15 @@ export function TaskCenterDialog() {
                     {() => t("tk.title")}
                   </Text>
                   {runningCount > 0 ? (
-                    <View class={`px-2 py-[2px] rounded-full ${p.accentSoftBg}`}>
-                      <Text class={`text-[12px] font-medium leading-none ${p.accentStrongText}`}>
+                    <View class={`shrink-0 px-2 py-[2px] rounded-full ${p.accentSoftBg}`}>
+                      <Text class={`text-[12px] font-medium leading-tight ${p.accentStrongText}`}>
                         {`${runningCount} ${t("tk.status.running")}`}
                       </Text>
                     </View>
                   ) : null}
                   {waitingCount > 0 ? (
-                    <View class={`px-2 py-[2px] rounded-full ${p.warningBg}`}>
-                      <Text class={`text-[12px] font-medium leading-none ${p.warningText}`}>
+                    <View class={`shrink-0 px-2 py-[2px] rounded-full ${p.warningBg}`}>
+                      <Text class={`text-[12px] font-medium leading-tight ${p.warningText}`}>
                         {`${waitingCount} ${t("tk.status.waitingForInput")}`}
                       </Text>
                     </View>
@@ -576,8 +576,8 @@ export function TaskCenterDialog() {
                             <Text class={`text-[12px] font-semibold ${p.textMuted}`}>
                               {group.name}
                             </Text>
-                            <View class={`px-1.5 py-[1px] rounded-full ${p.mutedChipBg}`}>
-                              <Text class={`text-[12px] font-medium leading-none ${p.textMuted}`}>
+                            <View class={`shrink-0 px-1.5 py-[1px] rounded-full ${p.mutedChipBg}`}>
+                              <Text class={`text-[12px] font-medium leading-tight ${p.textMuted}`}>
                                 {String(group.tasks.length)}
                               </Text>
                             </View>
@@ -684,8 +684,8 @@ export function TaskCenterDialog() {
                                     </View>
 
                                     <View class="flex-row items-center gap-2 flex-none">
-                                      <View class={`px-2 py-[2px] rounded-full ${statusPillBg}`}>
-                                        <Text class={`text-[12px] font-medium leading-none ${statusPillText}`}>
+                                      <View class={`shrink-0 px-2 py-[2px] rounded-full ${statusPillBg}`}>
+                                        <Text class={`text-[12px] font-medium leading-tight ${statusPillText}`}>
                                           {taskStatusLabel(task.status)}
                                         </Text>
                                       </View>

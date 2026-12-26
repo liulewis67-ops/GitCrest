@@ -51,28 +51,30 @@ export function AppTitlebar(_props: AppTitlebarProps) {
           </Text>
         </View>
 
-        <View class="flex-row items-end h-full ml-1 min-w-0">
-          <Tabs
-            variant="document"
-            items={() =>
-              openRepositories().map((repo) => ({
-                id: repo.repoId,
-                label: repo.name,
-                tooltip: repo.path,
-                icon: "repo",
-                closable: true,
-              }))
-            }
-            activeId={() => (activePage() !== "welcome" ? activeRepoId() : "")}
-            onSelect={(id) => {
-              closeTitlebarMenus();
-              activateRepoTab(id);
-            }}
-            onClose={(id) => closeRepoTab(id)}
-          />
+        <View class="flex-row items-end h-full ml-1 min-w-0 overflow-hidden">
+          <View class="flex-row items-end h-full min-w-0 overflow-hidden">
+            <Tabs
+              variant="document"
+              items={() =>
+                openRepositories().map((repo) => ({
+                  id: repo.repoId,
+                  label: repo.name,
+                  tooltip: repo.path,
+                  icon: "repo",
+                  closable: true,
+                }))
+              }
+              activeId={() => (activePage() !== "welcome" ? activeRepoId() : "")}
+              onSelect={(id) => {
+                closeTitlebarMenus();
+                activateRepoTab(id);
+              }}
+              onClose={(id) => closeRepoTab(id)}
+            />
+          </View>
 
           {/* "+" New Repository Tab Trigger (menu renders at root via TitlebarOverlays) */}
-          <View desktop={{ windowDrag: false }} class="pb-[5px] ml-1">
+          <View desktop={{ windowDrag: false }} class="shrink-0 pb-[5px] ml-1">
             <IconButton
               svgIcon="plus"
               iconSize={14}

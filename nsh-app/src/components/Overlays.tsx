@@ -377,13 +377,13 @@ export function SearchableSelect(props: SearchableSelectProps) {
                   }`}
                 >
                   <Text
-                    class={`text-[13px] ${
+                    class={`text-[13px] flex-1 min-w-0 truncate ${
                       active ? `font-semibold ${palette().accentStrongText}` : palette().text
                     }`}
                   >
                     {item.label}
                   </Text>
-                  <View class="flex-row items-center gap-1.5">
+                  <View class="flex-row items-center gap-1.5 shrink-0">
                     {item.meta ? (
                       <Text class={`text-[12px] ${palette().textMuted}`}>{item.meta}</Text>
                     ) : null}

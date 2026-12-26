@@ -16,15 +16,15 @@ export function ConflictSuggestionPanel(props: {
 }) {
   return (
     <View
-      class={`w-[340px] flex-col border-l ${palette().border} ${palette().surface} min-h-0`
+      class={`w-[340px] shrink-0 flex-col border-l ${palette().border} ${palette().surface} min-h-0`
       }
     >
       <View
-        class={`flex-row items-center justify-between px-3 py-2 border-b ${palette().border}`
+        class={`flex-row items-center justify-between gap-2 px-3 py-2 border-b ${palette().border} min-w-0`
         }
       >
-        <View class="flex-row items-center gap-1.5">
-          <Text class={`text-[12px] font-semibold ${palette().text}`}>
+        <View class="flex-row items-center gap-1.5 flex-1 min-w-0 overflow-hidden">
+          <Text class={`text-[12px] font-semibold truncate ${palette().text}`}>
             {() => uiText("合并建议", "Merge Suggestion")}
           </Text>
           {() => {
@@ -38,7 +38,7 @@ export function ConflictSuggestionPanel(props: {
             );
           }}
         </View>
-        <View class="flex-row items-center gap-1">
+        <View class="shrink-0 flex-row items-center gap-1">
           <Button
             label={() =>
               props.loading()

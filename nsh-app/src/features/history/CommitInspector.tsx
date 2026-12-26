@@ -36,9 +36,9 @@ export function CommitInspector(props: CommitInspectorProps) {
     >
       {/* 36px Inspector Header with CommitActionsMenu (`...`, v0.1.13) */}
       <View
-        class={`relative z-30 h-[36px] flex-row items-center justify-between px-3 border-b ${palette().border}`}
+        class={`relative z-30 h-[36px] flex-row items-center justify-between gap-2 px-3 border-b ${palette().border} min-w-0`}
       >
-        <Text class={`text-[13px] font-semibold ${palette().text}`}>
+        <Text class={`text-[13px] font-semibold flex-1 min-w-0 truncate ${palette().text}`}>
           {() => uiText("提交详情", "Commit details")}
         </Text>
         {() => {
@@ -50,7 +50,7 @@ export function CommitInspector(props: CommitInspectorProps) {
             ? detail.message.split(/\r?\n/)[0] ?? ""
             : props.scope.selectedCommitSubject();
           return (
-            <View class="relative flex-row items-center gap-1.5">
+            <View class="relative shrink-0 flex-row items-center gap-1.5">
               <Badge label={detail ? detail.shortOid : oid.slice(0, 7)} tone="accent" />
               <IconButton
                 svgIcon="more"
@@ -195,7 +195,7 @@ export function CommitInspector(props: CommitInspectorProps) {
               ) : null}
 
               {/* Focused High-Frequency Workflow Actions (Revert / Patch / Use msg live in header `···` menu) */}
-              <View class="flex-row items-center gap-1.5 pt-0.5">
+              <View class="flex-row items-center gap-1.5 flex-wrap pt-0.5">
                 <Button
                   label={() => uiText("遴选", "Cherry-pick")}
                   size="xs"
@@ -239,12 +239,12 @@ export function CommitInspector(props: CommitInspectorProps) {
 
             {/* Changed Files Header */}
             <View
-              class={`flex-row items-center justify-between px-3 py-2 border-b ${palette().border} ${palette().surfaceSoft}`}
+              class={`flex-row items-center justify-between gap-2 px-3 py-2 border-b ${palette().border} ${palette().surfaceSoft} min-w-0`}
             >
-              <Text class={`text-[12px] font-semibold ${palette().textSecondary}`}>
+              <Text class={`text-[12px] font-semibold flex-1 min-w-0 truncate ${palette().textSecondary}`}>
                 {() => uiText(`变更文件 (${detail.filesChanged})`, `Changed files (${detail.filesChanged})`)}
               </Text>
-              <View class="flex-row items-center gap-2">
+              <View class="flex-row items-center gap-2 shrink-0">
                 <Text class={`text-[12px] font-mono ${palette().successText}`}>
                   +{detail.insertions}
                 </Text>

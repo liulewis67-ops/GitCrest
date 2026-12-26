@@ -273,6 +273,19 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
       const next = await GitCrest.refreshStatus(repoId, force);
       statusSummary.set(next);
       syncViewport();
+      const activePath = selectedFilePath();
+      if (activePath) {
+        if (next.totalFiles === 0) {
+          selectedFilePath.set("");
+          diffSessionId.set("");
+          imageDiff.set(null);
+          diffOutline.set([]);
+          diffStats.set({ rows: 0, added: 0, removed: 0, buildMs: 0 });
+        } else {
+          // Re-hydrate diff session in case Rust invalidated working-tree LRU cache during status refresh.
+          void openFileDiff(activePath, diffScope(), true);
+        }
+      }
     } catch (err) {
       pushNotice("error", formatCoreError(err));
     }

@@ -585,10 +585,10 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                 return (
                   <View
                     onContextMenu={(event?: PointerPositionEvent) => openBranchContextMenu(branch, event)}
-                    class={`flex-row items-center justify-between min-h-[28px] ml-2.5 pl-2 pr-1 rounded-[5px] gap-1 cursor-pointer ${
+                    class={`flex-row items-center justify-between min-h-[28px] ml-2.5 pl-2 pr-1 ${palette().radiusControl} gap-1 cursor-pointer ${
                       isSelected()
                         ? palette().accentSoftBg
-                        : palette().hoverAccentSoft
+                        : palette().hoverSoft
                     }`}
                   >
                     <View
@@ -789,11 +789,11 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                     onContextMenu={(event?: PointerPositionEvent) => openTagMenu(event)}
                     class={`flex-row items-center justify-between min-h-[28px] ml-2.5 pl-2 pr-1 ${palette().radiusControl} cursor-pointer ${palette().hoverSoft}`}
                   >
-                    <View class="flex-row items-center gap-1.5 flex-1 min-w-0">
+                    <View class="flex-row items-center gap-1.5 flex-1 min-w-0 overflow-hidden">
                       <Icon name="tag" size={12} tone="warning" />
-                      <Text class={`text-[13px] truncate ${palette().text}`}>{tag.name}</Text>
+                      <Text class={`text-[13px] flex-1 min-w-0 truncate ${palette().text}`}>{tag.name}</Text>
                     </View>
-                    <View class="flex-row items-center gap-1">
+                    <View class="flex-row items-center gap-1 shrink-0">
                       <Text class={`text-[12px] font-mono ${palette().textMuted}`}>{tag.shortOid}</Text>
                       <View class="opacity-45 hover:opacity-100">
                         <IconButton
@@ -877,14 +877,14 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                       }}
                       class={`flex-col flex-1 min-w-0 ${wt.prunable ? "opacity-55" : "cursor-pointer"}`}
                     >
-                      <View class="flex-row items-center gap-1.5">
+                      <View class="flex-row items-center gap-1.5 min-w-0 overflow-hidden">
                         <Icon
                           name={wt.isCurrent ? "check" : "folder"}
                           size={12}
                           tone={wt.isCurrent ? "accentStrong" : "muted"}
                         />
                         <Text
-                          class={`text-[13px] truncate ${
+                          class={`text-[13px] flex-1 min-w-0 truncate ${
                             wt.isCurrent ? `font-semibold ${palette().text}` : palette().textSecondary
                           }`}
                         >
@@ -902,7 +902,7 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                         {wtName}
                       </Text>
                     </View>
-                    <View class="opacity-45 hover:opacity-100">
+                    <View class="shrink-0 opacity-45 hover:opacity-100">
                       <IconButton
                         svgIcon="more"
                         iconSize={12}
@@ -950,8 +950,8 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
         {() =>
           submodulesOpen()
             ? props.scope.submodules().map((sub) => (
-                <View class="flex-row items-center justify-between ml-2.5 pl-2 pr-1 py-1 rounded-[4px]">
-                  <Text class={`text-[12px] truncate ${palette().text}`}>{sub.path}</Text>
+                <View class="flex-row items-center justify-between gap-1.5 ml-2.5 pl-2 pr-1 py-1 rounded-[4px] min-w-0">
+                  <Text class={`text-[12px] flex-1 min-w-0 truncate ${palette().text}`}>{sub.path}</Text>
                   <Badge
                     label={sub.state}
                     tone={

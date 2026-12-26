@@ -505,7 +505,7 @@ export function SettingsPage() {
                             label={() => uiText("保存全局", "Save global")}
                             size="sm"
                             variant="primary"
-                            class="w-[96px]"
+                            class="min-w-[96px] shrink-0"
                             onPress={async () => {
                               try {
                                 const updated = await GitCrest.setIdentity(
@@ -588,7 +588,7 @@ export function SettingsPage() {
                                 label={() => uiText("保存本地", "Save local")}
                                 size="sm"
                                 variant="secondary"
-                                class="w-[96px]"
+                                class="min-w-[96px] shrink-0"
                                 onPress={async () => {
                                   try {
                                     const updated = await GitCrest.setIdentity(
@@ -1204,7 +1204,7 @@ export function SettingsPage() {
                           />
                         </View>
 
-                        <View class="flex-row items-end gap-2.5">
+                        <View class="flex-row items-end gap-2.5 flex-wrap">
                           <View class="w-[180px] flex-col gap-1.5">
                             <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
                               {() => uiText("主机地址", "Host")}
@@ -1272,7 +1272,7 @@ export function SettingsPage() {
                               class={`p-3 rounded-[6px] border ${palette().accentBorder} ${palette().accentSoftBg} flex-col gap-2`}
                             >
                               <View class="flex-row items-center justify-between gap-2">
-                                <Text class={`text-[12.5px] font-semibold ${palette().text}`}>
+                                <Text class={`text-[12px] font-semibold ${palette().text}`}>
                                   {() =>
                                     uiText(
                                       `等待 ${flow.host} 浏览器授权（状态：${flow.status}）`,
@@ -1357,7 +1357,7 @@ export function SettingsPage() {
                         </View>
                       </View>
 
-                      <View class="flex-row items-end gap-2">
+                      <View class="flex-row items-end gap-2 flex-wrap">
                         <View class="w-[155px] flex-col gap-1.5">
                           <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
                             {() => uiText("主机", "Host")}
@@ -1668,7 +1668,7 @@ export function SettingsPage() {
                                       : uiText("无密钥", "no key")}
                                   </Text>
                                 </View>
-                                <View class="flex-row items-center gap-1.5">
+                                <View class="shrink-0 flex-row items-center gap-1.5">
                                   <Button
                                     label={() => uiText("测试", "Test")}
                                     size="xs"
@@ -1831,8 +1831,8 @@ export function SettingsPage() {
                           </View>
                         </View>
 
-                        <View class="flex-row items-end gap-3">
-                          <View class="flex-1 flex-col gap-1.5">
+                        <View class="flex-row items-end gap-3 flex-wrap">
+                          <View class="flex-1 min-w-[200px] flex-col gap-1.5">
                             <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
                               Base URL
                             </Text>

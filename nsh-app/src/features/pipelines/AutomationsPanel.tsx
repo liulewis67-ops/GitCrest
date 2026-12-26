@@ -10,7 +10,7 @@ import {
   type PipelineRuleDto,
   type PipelineRunDto,
 } from "../../api/native";
-import { Badge, Button, IconButton } from "../../components";
+import { Badge, Button, IconButton, SegmentedControl } from "../../components";
 import { formatCoreError, t, uiText } from "../../domain/i18n";
 import { activeRepository, getOrCreateRepoScope, openDialog, pushNotice } from "../../stores";
 import { palette } from "../../theme/tokens";
@@ -262,43 +262,16 @@ export function AutomationsPanel() {
             }}
           </Text>
         </View>
-        <View class="flex-row items-center gap-2">
-          <View
-            class={`flex-row items-center gap-0.5 p-[2px] rounded-[6px] border ${palette().borderStrong} ${palette().canvas}`}
-          >
-            <View
-              onPress={() => scopeTab.set("global")}
-              class={`px-3 h-[28px] items-center justify-center rounded-[4px] cursor-pointer ${
-                scopeTab() === "global"
-                  ? `${palette().surfaceRaised} border ${palette().borderStrong}`
-                  : palette().hoverSoft
-              }`}
-            >
-              <Text
-                class={`text-[13px] ${
-                  scopeTab() === "global" ? `font-semibold ${palette().text}` : palette().textSecondary
-                }`}
-              >
-                {() => uiText("全局规则", "Global")}
-              </Text>
-            </View>
-            <View
-              onPress={() => scopeTab.set("project")}
-              class={`px-3 h-[28px] items-center justify-center rounded-[4px] cursor-pointer ${
-                scopeTab() === "project"
-                  ? `${palette().surfaceRaised} border ${palette().borderStrong}`
-                  : palette().hoverSoft
-              }`}
-            >
-              <Text
-                class={`text-[13px] ${
-                  scopeTab() === "project" ? `font-semibold ${palette().text}` : palette().textSecondary
-                }`}
-              >
-                {() => uiText("当前项目", "Current project")}
-              </Text>
-            </View>
-          </View>
+        <View class="shrink-0 flex-row items-center gap-2">
+          <SegmentedControl
+            surface="canvas"
+            options={[
+              { value: "global", label: () => uiText("全局规则", "Global") },
+              { value: "project", label: () => uiText("当前项目", "Current project") },
+            ]}
+            value={() => scopeTab()}
+            onChange={(next) => scopeTab.set(next)}
+          />
           <IconButton
             svgIcon="refresh"
             iconSize={14}
@@ -392,9 +365,9 @@ export function AutomationsPanel() {
                 <View
                   class={`p-3 rounded-[6px] border ${palette().border} ${palette().surfaceSoft} flex-col gap-2`}
                 >
-                  <View class="flex-row items-center justify-between gap-2">
-                    <View class="flex-row items-center gap-1.5 flex-wrap">
-                      <Text class={`text-[13px] font-semibold ${palette().text}`}>{rule.name}</Text>
+                  <View class="flex-row items-center justify-between gap-2 min-w-0">
+                    <View class="flex-row items-center gap-1.5 flex-wrap flex-1 min-w-0">
+                      <Text class={`text-[13px] font-semibold truncate ${palette().text}`}>{rule.name}</Text>
                       <Badge
                         label={
                           rule.triggerKind === "afterPush"
@@ -405,7 +378,7 @@ export function AutomationsPanel() {
                       />
                       <Badge label={rule.branchPattern} tone="neutral" />
                     </View>
-                    <View class="flex-row items-center gap-1.5">
+                    <View class="shrink-0 flex-row items-center gap-1.5">
                       <Button
                         label={rule.enabled ? uiText("已启用", "Enabled") : uiText("已停用", "Disabled")}
                         size="xs"
@@ -483,42 +456,16 @@ export function AutomationsPanel() {
                   : uiText("新增自动化规则", "Add automation rule")
               }
             </Text>
-            <View
-              class={`flex-row items-center gap-0.5 p-[2px] rounded-[6px] border ${palette().borderStrong} ${palette().canvas}`}
-            >
-              <View
-                onPress={() => newTrigger.set("afterPush")}
-                class={`px-2.5 h-[26px] items-center justify-center rounded-[4px] cursor-pointer ${
-                  newTrigger() === "afterPush"
-                    ? `${palette().surfaceRaised} border ${palette().borderStrong}`
-                    : palette().hoverSoft
-                }`}
-              >
-                <Text
-                  class={`text-[12px] ${
-                    newTrigger() === "afterPush" ? `font-semibold ${palette().text}` : palette().textSecondary
-                  }`}
-                >
-                  {() => uiText("推送后触发", "After push")}
-                </Text>
-              </View>
-              <View
-                onPress={() => newTrigger.set("afterCommit")}
-                class={`px-2.5 h-[26px] items-center justify-center rounded-[4px] cursor-pointer ${
-                  newTrigger() === "afterCommit"
-                    ? `${palette().surfaceRaised} border ${palette().borderStrong}`
-                    : palette().hoverSoft
-                }`}
-              >
-                <Text
-                  class={`text-[12px] ${
-                    newTrigger() === "afterCommit" ? `font-semibold ${palette().text}` : palette().textSecondary
-                  }`}
-                >
-                  {() => uiText("提交后触发", "After commit")}
-                </Text>
-              </View>
-            </View>
+            <SegmentedControl
+              surface="canvas"
+              size="xs"
+              options={[
+                { value: "afterPush", label: () => uiText("推送后触发", "After push") },
+                { value: "afterCommit", label: () => uiText("提交后触发", "After commit") },
+              ]}
+              value={() => newTrigger()}
+              onChange={(next) => newTrigger.set(next)}
+            />
           </View>
 
           <View class="flex-row items-end gap-3">
@@ -612,7 +559,7 @@ export function AutomationsPanel() {
               }
               size="sm"
               variant="primary"
-              class="w-[96px]"
+              class="min-w-[96px] shrink-0"
               disabled={() => !newName().trim() || !newPattern().trim()}
               onPress={() => void handleAddRule()}
             />
