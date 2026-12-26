@@ -1254,6 +1254,7 @@ impl GitCrest {
     /// Broadcast active UI locale (`"en"` | `"zh"`) to all secondary windows (`DiffWindow`, `ConflictWindow`).
     pub fn sync_locale(locale: String) -> Result<bool, String> {
         require_main_capability()?;
+        crate::theme::set_native_locale(&locale);
         send_host_command(HostCommand::SyncLocale(locale))?;
         Ok(true)
     }

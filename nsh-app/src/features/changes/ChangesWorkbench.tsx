@@ -286,7 +286,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
         >
           {/* Top Tool-Window Tabs: Commit | Shelves | Stash (v0.1.13 `.commitPanelTabs`) */}
           <View
-            class={`shrink-0 h-[38px] flex-row items-stretch gap-1 px-2 border-b ${palette().border}`}
+            class={`shrink-0 h-[36px] flex-row items-stretch gap-1 px-2 border-b ${palette().border}`}
           >
             {(
               [
@@ -578,7 +578,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                                 <Text class={`text-[12px] truncate ${palette().textMuted}`}>
                                   {row.label}
                                 </Text>
-                                <Text class={`text-[11px] opacity-75 ${palette().textMuted}`}>
+                                <Text class={`text-[12px] opacity-75 ${palette().textMuted}`}>
                                   {String(row.fileCount)}
                                 </Text>
                               </View>
@@ -979,36 +979,6 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                             }`}
                           >
                             {() => (fullFileDiffMode() ? uiText("开", "On") : uiText("关", "Off"))}
-                          </Text>
-                        </View>
-                        <View
-                          onPress={toggleIgnoreWhitespace}
-                          class={`flex-row items-center justify-between px-2.5 py-1.5 rounded-[4px] cursor-pointer ${palette().hoverAccentSoft}`}
-                        >
-                          <Text class={`text-[13px] ${palette().text}`}>
-                            {() => uiText("忽略空白变化", "Ignore whitespace")}
-                          </Text>
-                          <Text
-                            class={`text-[12px] font-medium ${
-                              ignoreWhitespace() ? palette().accentStrongText : palette().textMuted
-                            }`}
-                          >
-                            {() => (ignoreWhitespace() ? uiText("开", "On") : uiText("关", "Off"))}
-                          </Text>
-                        </View>
-                        <View
-                          onPress={toggleCollapseUnchanged}
-                          class={`flex-row items-center justify-between px-2.5 py-1.5 rounded-[4px] cursor-pointer ${palette().hoverAccentSoft}`}
-                        >
-                          <Text class={`text-[13px] ${palette().text}`}>
-                            {() => uiText("折叠未改动区域", "Collapse unchanged")}
-                          </Text>
-                          <Text
-                            class={`text-[12px] font-medium ${
-                              collapseUnchanged() ? palette().accentStrongText : palette().textMuted
-                            }`}
-                          >
-                            {() => (collapseUnchanged() ? uiText("开", "On") : uiText("关", "Off"))}
                           </Text>
                         </View>
                         <View class={`my-1 border-b ${palette().border}`} />

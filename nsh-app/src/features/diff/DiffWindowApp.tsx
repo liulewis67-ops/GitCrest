@@ -24,6 +24,7 @@ import {
   cycleThemeMode,
   diffLayout,
   fullFileDiffMode,
+  isMacPlatform,
   setDiffLayout,
   themeMode,
   toggleDiffLayout,
@@ -278,13 +279,13 @@ export function DiffWindowApp(props: { initial: DiffWindowParams }) {
 
   return (
     <View class={`flex-1 flex-col min-h-0 ${palette().canvas} ${palette().text}`}>
-      {/* DiffWindow Self-Drawn Frameless Header Bar (v0.1.13 `.diffWindowHeader`) */}
+      {/* DiffWindow Self-Drawn Frameless Header Bar (aligned to 40px Main Titlebar + macOS traffic lights) */}
       <View
         desktop={{ windowDrag: true }}
-        class={`h-[44px] flex-row items-center justify-between pl-4 pr-0 border-t ${palette().borderStrong} border-b ${palette().border} ${palette().canvas} gap-3`}
+        class={`h-[40px] flex-row items-center justify-between ${isMacPlatform() ? "pl-[76px]" : "pl-3.5"} pr-0 border-t ${palette().borderStrong} border-b ${palette().border} ${palette().canvas} gap-3`}
       >
         <View class="flex-row items-center gap-2.5 flex-1 min-w-0">
-          <BrandMark size={18} />
+          <BrandMark size={20} />
           <Text class={`text-[13px] font-semibold truncate ${palette().text}`}>
             {() => (activeTab() ? fileBasename(activeTab()!.path) : "Diff")}
           </Text>
@@ -464,6 +465,7 @@ export function DiffWindowApp(props: { initial: DiffWindowParams }) {
         {() =>
           showOutline() && outline().length > 0 ? (
             <StructureOutline
+              side="right"
               items={() => outline()}
               onSelectLine={(line) => {
                 if (scrollToLine() === line) scrollToLine.set(0);

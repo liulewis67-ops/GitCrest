@@ -21,7 +21,7 @@ import {
   WindowCaptionControls,
 } from "../../components";
 import { formatCoreError, t, uiText } from "../../domain/i18n";
-import { aiConfigured, cycleThemeMode, pushNotice, refreshAiConfigured, themeMode } from "../../stores";
+import { aiConfigured, cycleThemeMode, isMacPlatform, pushNotice, refreshAiConfigured, themeMode } from "../../stores";
 import { palette } from "../../theme/tokens";
 import { ConflictSuggestionPanel } from "./ConflictSuggestionPanel";
 
@@ -328,13 +328,13 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
 
   return (
     <View class={`relative flex-1 flex-col min-h-0 ${palette().canvas} ${palette().text}`}>
-      {/* Self-Drawn Frameless Header Bar (v0.1.13 `.conflictWindowHeader`) */}
+      {/* Self-Drawn Frameless Header Bar (aligned to 40px Main Titlebar + canvas + macOS inset) */}
       <View
         desktop={{ windowDrag: true }}
-        class={`h-[44px] flex-row items-center justify-between pl-4 pr-0 border-t ${palette().borderStrong} border-b ${palette().border} ${palette().surface}`}
+        class={`h-[40px] flex-row items-center justify-between ${isMacPlatform() ? "pl-[76px]" : "pl-3.5"} pr-0 border-t ${palette().borderStrong} border-b ${palette().border} ${palette().canvas}`}
       >
         <View class="flex-row items-center gap-2.5">
-          <BrandMark size={18} />
+          <BrandMark size={20} />
           <Text class={`text-[13px] font-semibold ${palette().text}`}>
             {() => uiText("解决冲突", "Resolve conflicts")}
           </Text>
@@ -381,7 +381,7 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
         errorBanner() ? (
           <View class={`px-4 py-2 border-b ${palette().dangerBg} ${palette().dangerBorder} flex-row items-center justify-between`}>
             <Text class={`text-[12px] ${palette().dangerText}`}>{() => errorBanner()}</Text>
-            <Button label="Dismiss" size="xs" variant="ghost" onPress={() => errorBanner.set("")} />
+            <Button label={() => uiText("关闭", "Dismiss")} size="xs" variant="ghost" onPress={() => errorBanner.set("")} />
           </View>
         ) : null
       }
@@ -396,7 +396,7 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
               }
             >
           <View
-            class={`flex-row items-center justify-between px-3 py-2 border-b ${palette().border}`
+            class={`h-[36px] flex-row items-center justify-between px-3 border-b ${palette().border}`
             }
           >
             <Text class={`text-[12px] font-semibold ${palette().textMuted}`}>
@@ -427,18 +427,18 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
                 return (
                   <View
                     onPress={() => requestSelectFile(p)}
-                    class={`px-3 py-2 border-b cursor-pointer ${palette().border} ${
-                        active ? palette().surfaceRaised : ""
+                    class={`px-3 py-2 border-b cursor-pointer min-w-0 ${palette().border} ${
+                        active ? palette().surfaceRaised : palette().hoverSoft
                       }`
                     }
                   >
                     <Text
-                      class={`text-[13px] font-mono ${active ? palette().accentText : palette().text}`
+                      class={`text-[13px] font-mono truncate ${active ? palette().accentText : palette().text}`
                       }
                     >
                       {p.split("/").pop() || p}
                     </Text>
-                    <Text class={`text-[12px] font-mono ${palette().textMuted}`}>
+                    <Text class={`text-[12px] font-mono truncate ${palette().textMuted}`}>
                       {p}
                     </Text>
                   </View>
@@ -457,14 +457,19 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
             if (!current) {
               return (
                 <View class="flex-1 items-center justify-center p-6 gap-2">
-                  <Text class={`text-sm font-medium ${palette().text}`}>
+                  <Text class={`text-[13px] font-medium ${palette().text}`}>
                     {conflictedPaths().length === 0
-                      ? "All conflicts in this workflow are resolved."
-                      : "Select a conflicted file from the left sidebar."}
+                      ? uiText("当前工作流中的所有冲突均已解决。", "All conflicts in this workflow are resolved.")
+                      : uiText("请从左侧列表选择一个冲突文件。", "Select a conflicted file from the left sidebar.")}
                   </Text>
                   {recovery()?.canContinue ? (
                     <Button
-                      label={`Continue ${recovery()?.operation ?? "Workflow"}`}
+                      label={() =>
+                        uiText(
+                          `继续 ${recovery()?.operation ?? "流程"}`,
+                          `Continue ${recovery()?.operation ?? "Workflow"}`,
+                        )
+                      }
                       variant="primary"
                       onPress={() => void runWorkflowRecovery("continue")}
                     />
@@ -477,36 +482,42 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
               return (
                 <View class="flex-1 items-center justify-center p-8">
                   <View
-                    class={`w-[460px] p-6 rounded-[8px] border ${palette().border} ${palette().surface} flex-col gap-4`
+                    class={`w-[460px] p-6 ${palette().radiusDialog} border ${palette().border} ${palette().surface} flex-col gap-4`
                     }
                   >
                     <View class="flex-row items-center justify-between">
-                      <Text class={`text-sm font-semibold ${palette().text}`}>
-                        Binary / Non-Text Conflict
+                      <Text class={`text-[14px] font-semibold ${palette().text}`}>
+                        {() => uiText("二进制 / 非文本冲突", "Binary / Non-Text Conflict")}
                       </Text>
-                      <Badge label="Binary" tone="warning" />
+                      <Badge label={() => uiText("二进制", "Binary")} tone="warning" />
                     </View>
-                    <Text class={`text-xs font-mono ${palette().textSecondary}`}>
+                    <Text class={`text-[12px] font-mono ${palette().textSecondary}`}>
                       {current.path}
                     </Text>
-                    <Text class={`text-xs ${palette().textMuted}`}>
-                      Binary files cannot be merged line-by-line. Choose which version to keep and
-                      stage as resolved:
+                    <Text class={`text-[12px] ${palette().textMuted}`}>
+                      {() =>
+                        uiText(
+                          "二进制文件无法逐行合并。请选择要保留的版本并标记为已解决：",
+                          "Binary files cannot be merged line-by-line. Choose which version to keep and stage as resolved:",
+                        )
+                      }
                     </Text>
                     <View class="flex-row items-center gap-2 pt-2">
                       <Button
-                        label={
-                          current.oursPresent ? "Keep Ours (Current)" : "Keep Ours (Delete File)"
+                        label={() =>
+                          current.oursPresent
+                            ? uiText("保留当前版本 (Ours)", "Keep Ours (Current)")
+                            : uiText("保留当前（删除文件）", "Keep Ours (Delete File)")
                         }
                         variant="primary"
                         disabled={() => busy()}
                         onPress={() => void chooseBinarySide("ours")}
                       />
                       <Button
-                        label={
+                        label={() =>
                           current.theirsPresent
-                            ? "Take Theirs (Incoming)"
-                            : "Take Theirs (Delete File)"
+                            ? uiText("采用传入版本 (Theirs)", "Take Theirs (Incoming)")
+                            : uiText("采用传入（删除文件）", "Take Theirs (Delete File)")
                         }
                         disabled={() => busy()}
                         onPress={() => void chooseBinarySide("theirs")}
@@ -719,15 +730,21 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
       {/* Unsaved Changes Guard Dialog */}
       <Dialog
         open={() => pendingSwitchPath() !== null}
-        title="Unsaved Conflict Changes"
-        subtitle="You have unsaved edits in the current conflict file."
+        title={() => uiText("未保存的冲突编辑", "Unsaved Conflict Changes")}
+        subtitle={() =>
+          uiText("当前冲突文件存在未保存的修改。", "You have unsaved edits in the current conflict file.")
+        }
         widthClass="w-[420px]"
         onClose={() => pendingSwitchPath.set(null)}
         footer={
           <View class="flex-row items-center gap-2">
-            <Button label="Cancel" variant="ghost" onPress={() => pendingSwitchPath.set(null)} />
             <Button
-              label="Discard & Switch"
+              label={() => uiText("取消", "Cancel")}
+              variant="ghost"
+              onPress={() => pendingSwitchPath.set(null)}
+            />
+            <Button
+              label={() => uiText("放弃并切换", "Discard & Switch")}
               variant="danger"
               onPress={() => {
                 const target = pendingSwitchPath();
@@ -737,7 +754,7 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
               }}
             />
             <Button
-              label="Save & Switch"
+              label={() => uiText("保存并切换", "Save & Switch")}
               variant="primary"
               onPress={async () => {
                 const target = pendingSwitchPath();
@@ -751,11 +768,13 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
           </View>
         }
       >
-        <Text class={`text-xs ${palette().textSecondary}`}>
-          Switching to{" "}
-          <Text class="font-mono">{() => pendingSwitchPath() ?? ""}</Text> without saving will
-          discard your local merge edits for{" "}
-          <Text class="font-mono">{() => selectedPath()}</Text>.
+        <Text class={`text-[12px] ${palette().textSecondary}`}>
+          {() =>
+            uiText(
+              `未保存即切换到 ${pendingSwitchPath() ?? ""} 将丢弃 ${selectedPath()} 的本地合并修改。`,
+              `Switching to ${pendingSwitchPath() ?? ""} without saving will discard your local merge edits for ${selectedPath()}.`,
+            )
+          }
         </Text>
       </Dialog>
 

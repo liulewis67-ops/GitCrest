@@ -1,7 +1,10 @@
 use std::{
     fs,
     path::PathBuf,
-    sync::{LazyLock, RwLock},
+    sync::{
+        LazyLock, RwLock,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use gpui_kit::{Rgba, rgb, rgba};
@@ -41,7 +44,9 @@ pub struct NativeThemePalette {
     pub graph_lanes: [u32; 6],
     pub graph_color_lanes: bool,
     pub graph_row_height: f32,
+    pub ui_font_size: f32,
     pub code_font_size: f32,
+    pub radius_scale: f32,
 }
 
 impl NativeThemePalette {
@@ -77,7 +82,9 @@ impl NativeThemePalette {
             graph_lanes: [0x4ea8ea, 0xc084fc, 0x57c882, 0xf29954, 0xf07178, 0x5eead4],
             graph_color_lanes: true,
             graph_row_height: 32.0,
+            ui_font_size: 13.0,
             code_font_size: 13.0,
+            radius_scale: 1.0,
         }
     }
 
@@ -113,7 +120,9 @@ impl NativeThemePalette {
             graph_lanes: [0x0d6ebd, 0x8b46d9, 0x1d7f46, 0xc25713, 0xc8373e, 0x0c7270],
             graph_color_lanes: true,
             graph_row_height: 32.0,
+            ui_font_size: 13.0,
             code_font_size: 13.0,
+            radius_scale: 1.0,
         }
     }
 
@@ -143,7 +152,51 @@ impl Default for NativeThemePalette {
 static NATIVE_PALETTE: LazyLock<RwLock<NativeThemePalette>> =
     LazyLock::new(|| RwLock::new(NativeThemePalette::dark_default()));
 
+static IS_ZH_LOCALE: AtomicBool = AtomicBool::new(true);
+
+static CODE_FONT_FAMILY: LazyLock<RwLock<Option<String>>> = LazyLock::new(|| RwLock::new(None));
+
 static DATA_DIR: LazyLock<RwLock<Option<PathBuf>>> = LazyLock::new(|| RwLock::new(None));
+
+/// Platform-appropriate monospace fallback matching `DESIGN.md`.
+pub fn default_monospace_family() -> &'static str {
+    #[cfg(target_os = "macos")]
+    {
+        "SF Mono"
+    }
+    #[cfg(target_os = "windows")]
+    {
+        "Consolas"
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        "monospace"
+    }
+}
+
+/// Active monospace family: honors user-configured `codeFontFamily` from Appearance settings,
+/// falling back to the platform default monospace font.
+pub fn current_code_font_family() -> String {
+    if let Ok(guard) = CODE_FONT_FAMILY.read()
+        && let Some(ref custom) = *guard
+        && !custom.trim().is_empty()
+    {
+        return custom.clone();
+    }
+    default_monospace_family().to_owned()
+}
+
+pub fn set_native_locale(locale: &str) {
+    IS_ZH_LOCALE.store(locale.eq_ignore_ascii_case("zh"), Ordering::Relaxed);
+}
+
+pub fn is_zh_locale() -> bool {
+    IS_ZH_LOCALE.load(Ordering::Relaxed)
+}
+
+pub fn ui_text<'a>(zh: &'a str, en: &'a str) -> &'a str {
+    if is_zh_locale() { zh } else { en }
+}
 
 /// Configure the persistent application data directory (typically `%APPDATA%/GitCrest`)
 /// where `appearance.json` and `preferences.json` are stored beside `gitcrest.sqlite`.
@@ -227,7 +280,9 @@ pub fn set_default_for_mode(dark: bool) {
             };
             next.graph_color_lanes = guard.graph_color_lanes;
             next.graph_row_height = guard.graph_row_height;
+            next.ui_font_size = guard.ui_font_size;
             next.code_font_size = guard.code_font_size;
+            next.radius_scale = guard.radius_scale;
             *guard = next;
         }
     }
@@ -294,8 +349,27 @@ pub fn apply_native_palette_json(json_str: &str) -> Result<bool, String> {
     if let Some(row_h) = obj.get("graphRowHeight").and_then(Value::as_f64) {
         next.graph_row_height = (row_h as f32).clamp(24.0, 48.0);
     }
+    if let Some(ui_fs) = obj.get("uiFontSize").and_then(Value::as_f64) {
+        next.ui_font_size = (ui_fs as f32).clamp(12.0, 18.0);
+    }
     if let Some(code_fs) = obj.get("codeFontSize").and_then(Value::as_f64) {
         next.code_font_size = (code_fs as f32).clamp(10.0, 22.0);
+    }
+    if let Some(radius_scale) = obj.get("radiusScale").and_then(Value::as_f64) {
+        next.radius_scale = (radius_scale as f32).clamp(0.0, 2.0);
+    }
+    if let Some(code_font) = obj.get("codeFontFamily").and_then(Value::as_str)
+        && let Ok(mut font_guard) = CODE_FONT_FAMILY.write()
+    {
+        let trimmed = code_font.trim();
+        *font_guard = if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_owned())
+        };
+    }
+    if let Some(locale) = obj.get("locale").and_then(Value::as_str) {
+        set_native_locale(locale);
     }
 
     if let Ok(mut guard) = NATIVE_PALETTE.write() {

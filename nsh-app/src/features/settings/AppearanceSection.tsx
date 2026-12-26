@@ -357,7 +357,7 @@ export function AppearanceSection() {
                                   ) : null}
                                 </View>
                                 <Text
-                                  class={`text-[11px] truncate ${
+                                  class={`text-[12px] truncate ${
                                     isShowing ? p.accentStrongText : p.textMuted
                                   }`}
                                 >
@@ -371,7 +371,7 @@ export function AppearanceSection() {
                               <View
                                 class={`flex-row items-center justify-between gap-1.5 pt-1.5 border-t ${p.border}`}
                               >
-                                <Text class={`text-[11px] truncate flex-1 ${p.dangerText}`}>
+                                <Text class={`text-[12px] truncate flex-1 ${p.dangerText}`}>
                                   {t("appearance.confirmDelete", { name })}
                                 </Text>
                                 <View class="flex-row items-center gap-1">
@@ -383,7 +383,7 @@ export function AppearanceSection() {
                                     }}
                                     class={`px-2 py-0.5 rounded-[4px] border cursor-pointer ${p.dangerBorder} ${p.dangerBg}`}
                                   >
-                                    <Text class={`text-[11px] font-medium ${p.dangerText}`}>
+                                    <Text class={`text-[12px] font-medium ${p.dangerText}`}>
                                       {t("appearance.delete")}
                                     </Text>
                                   </View>
@@ -391,7 +391,7 @@ export function AppearanceSection() {
                                     onPress={() => confirmDeleteId.set(null)}
                                     class={`px-1.5 py-0.5 rounded-[4px] cursor-pointer ${p.hoverSurface}`}
                                   >
-                                    <Text class={`text-[11px] ${p.textMuted}`}>
+                                    <Text class={`text-[12px] ${p.textMuted}`}>
                                       {t("appearance.keep")}
                                     </Text>
                                   </View>
@@ -406,7 +406,7 @@ export function AppearanceSection() {
                                     onPress={() => startEditTheme(theme)}
                                     class={`px-1.5 py-0.5 rounded-[4px] cursor-pointer ${p.hoverSurface}`}
                                   >
-                                    <Text class={`text-[11px] ${p.textSecondary}`}>
+                                    <Text class={`text-[12px] ${p.textSecondary}`}>
                                       {t("appearance.edit")}
                                     </Text>
                                   </View>
@@ -415,7 +415,7 @@ export function AppearanceSection() {
                                   onPress={() => startDuplicateTheme(theme)}
                                   class={`px-1.5 py-0.5 rounded-[4px] cursor-pointer ${p.hoverSurface}`}
                                 >
-                                  <Text class={`text-[11px] ${p.textSecondary}`}>
+                                  <Text class={`text-[12px] ${p.textSecondary}`}>
                                     {t("appearance.duplicate")}
                                   </Text>
                                 </View>
@@ -424,7 +424,7 @@ export function AppearanceSection() {
                                     onPress={() => void handleExportTheme(theme)}
                                     class={`px-1.5 py-0.5 rounded-[4px] cursor-pointer ${p.hoverSurface}`}
                                   >
-                                    <Text class={`text-[11px] ${p.textSecondary}`}>
+                                    <Text class={`text-[12px] ${p.textSecondary}`}>
                                       {t("appearance.export")}
                                     </Text>
                                   </View>
@@ -434,7 +434,7 @@ export function AppearanceSection() {
                                     onPress={() => confirmDeleteId.set(theme.id)}
                                     class={`px-1.5 py-0.5 rounded-[4px] cursor-pointer ${p.hoverSurface}`}
                                   >
-                                    <Text class={`text-[11px] ${p.dangerText}`}>
+                                    <Text class={`text-[12px] ${p.dangerText}`}>
                                       {t("appearance.delete")}
                                     </Text>
                                   </View>
@@ -522,7 +522,7 @@ export function AppearanceSection() {
                     <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
                       {() => `${t("appearance.zoom")} (${Math.round(zoomFactor() * 100)}%)`}
                     </Text>
-                    <Text class={`text-[11px] ${palette().textMuted}`}>
+                    <Text class={`text-[12px] ${palette().textMuted}`}>
                       {() => t("appearance.zoomHelp")}
                     </Text>
                   </View>
@@ -554,7 +554,7 @@ export function AppearanceSection() {
                     <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
                       {() => t("appearance.motion")}
                     </Text>
-                    <Text class={`text-[11px] ${palette().textMuted}`}>
+                    <Text class={`text-[12px] ${palette().textMuted}`}>
                       {() => t("appearance.motionHelp")}
                     </Text>
                   </View>
@@ -590,7 +590,7 @@ export function AppearanceSection() {
                 class={`p-3 rounded-[${previewRadius()}px] border border-dashed ${palette().borderStrong} ${palette().canvas} flex-col gap-2`}
               >
                 <View class="flex-row items-center justify-between">
-                  <Text class={`text-[11px] font-medium ${palette().textMuted}`}>
+                  <Text class={`text-[12px] font-medium ${palette().textMuted}`}>
                     {() => t("appearance.stylePreview")}
                   </Text>
                   <View class="flex-row items-center gap-1.5">
@@ -637,7 +637,7 @@ export function AppearanceSection() {
                       <View
                         class={`px-1.5 py-[1px] rounded-[${Math.max(0, previewRadius() - 2)}px] border ${palette().accentBorder} ${palette().accentSoftBg}`}
                       >
-                        <Text class={`text-[11px] font-mono ${palette().accentStrongText}`}>
+                        <Text class={`text-[12px] font-mono ${palette().accentStrongText}`}>
                           {refLabel}
                         </Text>
                       </View>
@@ -756,7 +756,7 @@ export function AppearanceSection() {
                   >
                     {() => t("appearance.previewUi")}
                   </Text>
-                  <Text class={`text-[11px] font-mono ${palette().textMuted}`}>
+                  <Text class={`text-[12px] font-mono ${palette().textMuted}`}>
                     {() =>
                       `UI ${effectiveTypography().uiFontSize}px · Code ${effectiveTypography().codeFontSize}px`
                     }

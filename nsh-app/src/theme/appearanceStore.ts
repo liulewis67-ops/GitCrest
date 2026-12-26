@@ -4,13 +4,15 @@
 
 import { effect, host, signal } from "nsh";
 import { GitCrest } from "../api/native";
-import { t } from "../domain/i18n";
+import { getLocale, t } from "../domain/i18n";
+import { mix } from "./color";
 import {
   BUILT_IN_THEMES,
   DEFAULT_STYLE,
   DEFAULT_THEME_ID,
   DEFAULT_TYPOGRAPHY,
   GRAPH_ROW_HEIGHT,
+  RADIUS_SCALE,
   parseCustomTheme,
   parseStyle,
   parseTypography,
@@ -123,6 +125,16 @@ function parsePreferences(raw: unknown): AppearancePreferences {
 export const appearancePreferences = signal<AppearancePreferences>({ ...DEFAULT_PREFERENCES });
 export const previewedTheme = signal<ThemeDefinition | null>(null);
 export const systemAppearanceBase = signal<ThemeBase>("dark");
+export const zoomFactor = signal(1.0);
+
+export function adjustZoom(delta: number) {
+  const next = Math.min(1.5, Math.max(0.8, Number((zoomFactor() + delta).toFixed(2))));
+  zoomFactor.set(next);
+}
+
+export function resetZoom() {
+  zoomFactor.set(1.0);
+}
 
 let initialized = false;
 let lastSyncedPayload = "";
@@ -280,12 +292,18 @@ function buildNativeSyncPayload(): string {
   const theme = activeTheme();
   const style = effectiveStyle();
   const typo = effectiveTypography();
+  const zoom = zoomFactor();
   const p = theme.palette;
+  const dark = theme.base === "dark";
   return JSON.stringify({
-    isDark: theme.base === "dark",
+    isDark: dark,
+    locale: getLocale(),
     graphColorLanes: style.graphColors === "lanes",
-    graphRowHeight: GRAPH_ROW_HEIGHT[style.density],
-    codeFontSize: typo.codeFontSize,
+    graphRowHeight: Math.round(GRAPH_ROW_HEIGHT[style.density] * zoom),
+    uiFontSize: Math.max(12, Math.min(18, Math.round(typo.uiFontSize * zoom))),
+    codeFontSize: Math.max(10, Math.min(22, Math.round(typo.codeFontSize * zoom))),
+    codeFontFamily: typo.codeFontFamily ?? "",
+    radiusScale: RADIUS_SCALE[style.radius],
     palette: {
       canvas: p.canvas,
       surface: p.surface,
@@ -310,8 +328,8 @@ function buildNativeSyncPayload(): string {
       syntaxComment: p.syntaxComment,
       syntaxFunction: p.accentStrong,
       syntaxType: p.syntaxType,
-      syntaxProperty: p.gitConflicted,
-      syntaxConstant: p.amber,
+      syntaxProperty: mix(p.syntaxKeyword, p.text, dark ? 0.28 : 0.15),
+      syntaxConstant: mix(p.gitConflicted, p.amber, 0.35),
       syntaxTag: p.syntaxTag,
       graphLane1: p.graphLane1,
       graphLane2: p.graphLane2,

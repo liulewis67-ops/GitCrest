@@ -355,12 +355,12 @@ export function TaskCenterDialog() {
         return (
           <View class="absolute inset-0 z-50 items-center justify-center p-5">
             {/* Click-outside backdrop */}
-            <View onPress={closeTaskCenter} class="absolute inset-0 bg-black/52" />
+            <View onPress={closeTaskCenter} class={`absolute inset-0 ${p.scrimBg}`} />
 
             {/* Modal shell matching v0.1.13 `.taskCenter` */}
             <View
               style={{ maxHeight: maxDialogH, height: maxDialogH }}
-              class={`relative w-[780px] max-w-full rounded-[12px] border ${p.borderStrong} ${p.surfaceRaised} shadow-2xl flex-col overflow-hidden`}
+              class={`relative w-[780px] max-w-full ${p.radiusDialog} border ${p.borderStrong} ${p.surfaceRaised} ${p.shadowOverlay} flex-col overflow-hidden`}
             >
               {/* Header (`.taskCenterHeader`) */}
               <View
@@ -372,14 +372,14 @@ export function TaskCenterDialog() {
                   </Text>
                   {runningCount > 0 ? (
                     <View class={`px-2 py-[2px] rounded-full ${p.accentSoftBg}`}>
-                      <Text class={`text-[11px] font-medium leading-none ${p.accentStrongText}`}>
+                      <Text class={`text-[12px] font-medium leading-none ${p.accentStrongText}`}>
                         {`${runningCount} ${t("tk.status.running")}`}
                       </Text>
                     </View>
                   ) : null}
                   {waitingCount > 0 ? (
                     <View class={`px-2 py-[2px] rounded-full ${p.warningBg}`}>
-                      <Text class={`text-[11px] font-medium leading-none ${p.warningText}`}>
+                      <Text class={`text-[12px] font-medium leading-none ${p.warningText}`}>
                         {`${waitingCount} ${t("tk.status.waitingForInput")}`}
                       </Text>
                     </View>
@@ -414,7 +414,7 @@ export function TaskCenterDialog() {
                   >
                     <Icon name="search" size={14} tone="muted" />
                     <Input
-                      class={`flex-1 min-w-0 h-[26px] bg-transparent border-0 text-[12px] ${p.text}`}
+                      class={`flex-1 min-w-0 h-[26px] bg-transparent border-0 text-[12px] ${p.text} placeholder:text-[${p.hex.textMuted}]`}
                       placeholder={t("tk.searchPlaceholder")}
                       value={currentQuery}
                       onChange={({ value }: { value: string }) => query.set(value)}
@@ -579,7 +579,7 @@ export function TaskCenterDialog() {
                               {group.name}
                             </Text>
                             <View class={`px-1.5 py-[1px] rounded-full ${p.mutedChipBg}`}>
-                              <Text class={`text-[11px] font-medium leading-none ${p.textMuted}`}>
+                              <Text class={`text-[12px] font-medium leading-none ${p.textMuted}`}>
                                 {String(group.tasks.length)}
                               </Text>
                             </View>
@@ -628,16 +628,26 @@ export function TaskCenterDialog() {
                                       ? mix(p.fullHex.surfaceRaised, p.fullHex.accent, 0.045)
                                       : p.fullHex.surfaceRaised;
 
-                              const statusPillClass =
+                              const statusPillBg =
                                 task.status === "succeeded"
-                                  ? `${p.successBg} ${p.successText}`
+                                  ? p.successBg
                                   : task.status === "failed"
-                                    ? `${p.dangerBg} ${p.dangerText}`
+                                    ? p.dangerBg
                                     : task.status === "running"
-                                      ? `${p.accentSoftBg} ${p.accentStrongText}`
+                                      ? p.accentSoftBg
                                       : task.status === "waitingForInput"
-                                        ? `${p.warningBg} ${p.warningText}`
-                                        : `${p.mutedChipBg} ${p.textMuted}`;
+                                        ? p.warningBg
+                                        : p.mutedChipBg;
+                              const statusPillText =
+                                task.status === "succeeded"
+                                  ? p.successText
+                                  : task.status === "failed"
+                                    ? p.dangerText
+                                    : task.status === "running"
+                                      ? p.accentStrongText
+                                      : task.status === "waitingForInput"
+                                        ? p.warningText
+                                        : p.textMuted;
 
                               const metaItems: string[] = [];
                               if (showPhase) metaItems.push(taskPhaseLabel(task.phase));
@@ -667,7 +677,7 @@ export function TaskCenterDialog() {
                                           class={`px-1.5 py-[1px] rounded-[4px] border ${p.dangerBorder} ${p.dangerBg}`}
                                         >
                                           <Text
-                                            class={`text-[11px] font-mono leading-tight ${p.dangerText}`}
+                                            class={`text-[12px] font-mono leading-tight ${p.dangerText}`}
                                           >
                                             {`exit ${task.commandExitCode}`}
                                           </Text>
@@ -676,8 +686,8 @@ export function TaskCenterDialog() {
                                     </View>
 
                                     <View class="flex-row items-center gap-2 flex-none">
-                                      <View class={`px-2 py-[2px] rounded-full ${statusPillClass}`}>
-                                        <Text class="text-[11px] font-medium leading-none">
+                                      <View class={`px-2 py-[2px] rounded-full ${statusPillBg}`}>
+                                        <Text class={`text-[12px] font-medium leading-none ${statusPillText}`}>
                                           {taskStatusLabel(task.status)}
                                         </Text>
                                       </View>
@@ -875,7 +885,7 @@ export function TaskCenterDialog() {
                                               <View class="flex-col gap-0.5 w-full min-w-0">
                                                 {rec.snapshot.conflictedPaths.map((path) => (
                                                   <Text
-                                                    class={`text-[11px] font-mono truncate ${p.textSecondary}`}
+                                                    class={`text-[12px] font-mono truncate ${p.textSecondary}`}
                                                   >
                                                     {`• ${path}`}
                                                   </Text>
@@ -1026,7 +1036,7 @@ export function TaskCenterDialog() {
                                               <View
                                                 class={`px-1.5 py-[1px] rounded-full border ${p.border} ${p.surfaceRaised}`}
                                               >
-                                                <Text class={`text-[11px] leading-tight ${p.textMuted}`}>
+                                                <Text class={`text-[12px] leading-tight ${p.textMuted}`}>
                                                   {() => t("tk.logSanitized")}
                                                 </Text>
                                               </View>
@@ -1035,7 +1045,7 @@ export function TaskCenterDialog() {
                                                   class={`px-1.5 py-[1px] rounded-full border ${p.warningBorder} ${p.warningBg}`}
                                                 >
                                                   <Text
-                                                    class={`text-[11px] leading-tight ${p.warningText}`}
+                                                    class={`text-[12px] leading-tight ${p.warningText}`}
                                                   >
                                                     {() => t("tk.logTruncated")}
                                                   </Text>
@@ -1110,7 +1120,7 @@ export function TaskCenterDialog() {
                                                       <View class="w-[36px] flex-none pr-2 items-end">
                                                         <Text
                                                           style={{ color: numColor }}
-                                                          class="text-[11px] font-mono leading-[18px]"
+                                                          class="text-[12px] font-mono leading-[18px]"
                                                         >
                                                           {String(lineIndex + 1)}
                                                         </Text>

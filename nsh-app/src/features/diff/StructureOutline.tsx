@@ -10,15 +10,17 @@ export interface StructureOutlineProps {
   items: () => readonly StructureOutlineItemDto[];
   onSelectLine: (line: number) => void;
   onClose?: () => void;
+  side?: "left" | "right";
 }
 
 export function StructureOutline(props: StructureOutlineProps) {
+  const borderEdge = props.side === "right" ? "border-l" : "border-r";
   return (
     <View
-      class={`w-[260px] border-r ${palette().border} ${palette().surfaceRaised} flex-col min-h-0`}
+      class={`w-[260px] ${borderEdge} ${palette().border} ${palette().surfaceRaised} flex-col min-h-0`}
     >
       <View
-        class={`h-[34px] flex-row items-center justify-between px-3 border-b ${palette().border}`}
+        class={`h-[36px] flex-row items-center justify-between px-3 border-b ${palette().border}`}
       >
         <View class="flex-row items-center gap-2">
           <Text class={`text-[12px] font-semibold ${palette().text}`}>

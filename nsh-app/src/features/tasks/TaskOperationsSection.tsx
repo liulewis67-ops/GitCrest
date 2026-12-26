@@ -53,7 +53,7 @@ function classifyActionGroup(kind: string): RecoveryGroup {
   return "other";
 }
 
-function actionLabel(kind: string): string {
+export function operationActionLabel(kind: string): string {
   if (Object.prototype.hasOwnProperty.call(OP_KIND_KEYS, kind)) {
     return t(OP_KIND_KEYS[kind]);
   }
@@ -68,17 +68,28 @@ function actionLabel(kind: string): string {
   return t(groupKey[group]);
 }
 
+function actionLabel(kind: string): string {
+  return operationActionLabel(kind);
+}
+
+export function describeOperationStatus(status: string, hasChoices = false): string {
+  if (status === "running" && hasChoices) return t("op.status.awaitingChoice");
+  return Object.prototype.hasOwnProperty.call(OP_STATUS_KEYS, status)
+    ? t(OP_STATUS_KEYS[status])
+    : status;
+}
+
+export function describeOperationWaitReason(waitReason?: string): string {
+  if (!waitReason) return "";
+  return Object.prototype.hasOwnProperty.call(OP_WAIT_KEYS, waitReason)
+    ? t(OP_WAIT_KEYS[waitReason])
+    : waitReason;
+}
+
 function describeOperationState(op: DurableOperationDto, hasChoices: boolean): string {
-  const status =
-    op.status === "running" && hasChoices
-      ? t("op.status.awaitingChoice")
-      : Object.prototype.hasOwnProperty.call(OP_STATUS_KEYS, op.status)
-        ? t(OP_STATUS_KEYS[op.status])
-        : op.status;
-  if (op.waitReason && Object.prototype.hasOwnProperty.call(OP_WAIT_KEYS, op.waitReason)) {
-    return `${status} (${t(OP_WAIT_KEYS[op.waitReason])})`;
-  }
-  return op.waitReason ? `${status} (${op.waitReason})` : status;
+  const status = describeOperationStatus(op.status, hasChoices);
+  const reason = describeOperationWaitReason(op.waitReason);
+  return reason ? `${status} (${reason})` : status;
 }
 
 function isConflictWait(op: DurableOperationDto): boolean {

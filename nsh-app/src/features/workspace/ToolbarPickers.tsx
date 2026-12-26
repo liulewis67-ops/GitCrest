@@ -18,6 +18,7 @@ import {
   switchWorktree,
   toolbarPicker,
   upsertTask,
+  windowBounds,
   type PointerPositionEvent,
 } from "../../stores";
 import { palette } from "../../theme/tokens";
@@ -515,16 +516,20 @@ function BranchPickerPanel(props: { repoId: string }) {
           >
             {branch.name}
           </Text>
-          {branch.isCurrent ? <Badge label="HEAD" tone="accent" /> : null}
+          {branch.isCurrent ? (
+            <View class={`px-1.5 py-[1px] rounded-[4px] border ${p.border} ${p.surfaceSoft}`}>
+              <Text class={`text-[12px] leading-tight font-semibold ${p.textSecondary}`}>HEAD</Text>
+            </View>
+          ) : null}
           {!branch.isCurrent && (branch.ahead > 0 || branch.behind > 0) ? (
             <View class="flex-row items-center gap-1 shrink-0">
               {branch.ahead > 0 ? (
-                <Text class={`text-[11px] font-mono ${p.accentStrongText}`}>
+                <Text class={`text-[12px] font-mono ${p.accentStrongText}`}>
                   {`↑${branch.ahead}`}
                 </Text>
               ) : null}
               {branch.behind > 0 ? (
-                <Text class={`text-[11px] font-mono ${p.warningText}`}>
+                <Text class={`text-[12px] font-mono ${p.warningText}`}>
                   {`↓${branch.behind}`}
                 </Text>
               ) : null}
@@ -532,7 +537,7 @@ function BranchPickerPanel(props: { repoId: string }) {
           ) : null}
           {isRemote ? (
             <View class={`px-1.5 py-0.5 rounded-[4px] border ${p.border} ${p.surfaceSoft}`}>
-              <Text class={`text-[10.5px] ${p.textMuted}`}>
+              <Text class={`text-[12px] ${p.textMuted}`}>
                 {localTracked ? t("bs.remoteTracked", { name: localTracked }) : t("bs.remoteNew")}
               </Text>
             </View>
@@ -579,15 +584,19 @@ function BranchPickerPanel(props: { repoId: string }) {
 
   return (
     <View
-      style={{ left: 120, top: 86, width: 520 }}
-      class={`absolute z-50 rounded-[8px] border ${palette().borderStrong} ${palette().surfaceRaised} shadow-2xl flex-col overflow-hidden`}
+      style={{
+        left: Math.min(120, Math.max(8, windowBounds().width - 528)),
+        top: 86,
+        width: Math.min(520, Math.max(300, windowBounds().width - 16)),
+      }}
+      class={`absolute z-50 ${palette().radiusDialog} border ${palette().borderStrong} ${palette().surfaceRaised} ${palette().shadowOverlay} flex-col overflow-hidden`}
     >
       {/* Header */}
       <View
         class={`px-3.5 py-2.5 border-b ${palette().border} ${palette().surface} flex-row items-center justify-between gap-2`}
       >
         <View class="flex-col gap-0.5 min-w-0 flex-1">
-          <Text class={`text-[13.5px] font-semibold ${palette().text}`}>
+          <Text class={`text-[14px] font-semibold ${palette().text}`}>
             {() => t("bs.title")}
           </Text>
           <View class="flex-row items-center gap-1.5 min-w-0">
@@ -709,7 +718,7 @@ function BranchPickerPanel(props: { repoId: string }) {
                   onPress={selectAllVisible}
                 />
               </View>
-              <Text class={`text-[11px] ${p.textMuted}`}>
+              <Text class={`text-[12px] ${p.textMuted}`}>
                 {`${locals.length} / ${remotes.length}`}
               </Text>
             </View>
@@ -774,7 +783,7 @@ function BranchPickerPanel(props: { repoId: string }) {
 
               {locals.length > 0 ? (
                 <>
-                  <Text class={`text-[11.5px] font-semibold px-2 pt-1 pb-0.5 ${p.textMuted}`}>
+                  <Text class={`text-[12px] font-semibold px-2 pt-1 pb-0.5 ${p.textMuted}`}>
                     {() => `${t("bs.localBranches")} (${locals.length})`}
                   </Text>
                   {locals.slice(0, 120).map(renderBranchRow)}
@@ -783,7 +792,7 @@ function BranchPickerPanel(props: { repoId: string }) {
 
               {remotes.length > 0 ? (
                 <>
-                  <Text class={`text-[11.5px] font-semibold px-2 pt-2.5 pb-0.5 ${p.textMuted}`}>
+                  <Text class={`text-[12px] font-semibold px-2 pt-2.5 pb-0.5 ${p.textMuted}`}>
                     {() => `${t("bs.remoteBranches")} (${remotes.length})`}
                   </Text>
                   {remotes.slice(0, 120).map(renderBranchRow)}
@@ -804,7 +813,7 @@ function BranchPickerPanel(props: { repoId: string }) {
 
       {/* Footer Hint */}
       <View class={`px-3 py-1.5 border-t ${palette().border} ${palette().surfaceSoft}`}>
-        <Text class={`text-[11px] ${palette().textMuted}`}>{() => t("picker.switchSingle")}</Text>
+        <Text class={`text-[12px] ${palette().textMuted}`}>{() => t("picker.switchSingle")}</Text>
       </View>
     </View>
   );
@@ -1068,7 +1077,7 @@ function WorktreePickerPanel(props: { repoId: string }) {
               ) : null}
               {wt.locked ? <Icon name="lock" size={11} tone="muted" /> : null}
             </View>
-            <Text class={`text-[11px] truncate ${p.textMuted}`}>{wt.path}</Text>
+            <Text class={`text-[12px] truncate ${p.textMuted}`}>{wt.path}</Text>
           </View>
         </View>
 
@@ -1080,7 +1089,7 @@ function WorktreePickerPanel(props: { repoId: string }) {
               }`}
             >
               <Text
-                class={`text-[11px] font-mono ${
+                class={`text-[12px] font-mono ${
                   wt.prunable ? p.dangerText : p.textSecondary
                 }`}
               >
@@ -1102,15 +1111,19 @@ function WorktreePickerPanel(props: { repoId: string }) {
 
   return (
     <View
-      style={{ left: 12, top: 86, width: 480 }}
-      class={`absolute z-50 rounded-[8px] border ${palette().borderStrong} ${palette().surfaceRaised} shadow-2xl flex-col overflow-hidden`}
+      style={{
+        left: 12,
+        top: 86,
+        width: Math.min(480, Math.max(300, windowBounds().width - 24)),
+      }}
+      class={`absolute z-50 ${palette().radiusDialog} border ${palette().borderStrong} ${palette().surfaceRaised} ${palette().shadowOverlay} flex-col overflow-hidden`}
     >
       {/* Header */}
       <View
         class={`px-3.5 py-2.5 border-b ${palette().border} ${palette().surface} flex-row items-center justify-between gap-2`}
       >
         <View class="flex-row items-center gap-2">
-          <Text class={`text-[13.5px] font-semibold ${palette().text}`}>
+          <Text class={`text-[14px] font-semibold ${palette().text}`}>
             {() => t("wt.title")}
           </Text>
           <Badge label={() => String(allWorktrees().length)} />
@@ -1191,7 +1204,7 @@ function WorktreePickerPanel(props: { repoId: string }) {
                 disabled={() => matches().length === 0}
                 onPress={selectAllVisible}
               />
-              <Text class={`text-[11px] ${p.textMuted}`}>
+              <Text class={`text-[12px] ${p.textMuted}`}>
                 {`${mainTrees().length} / ${linkedTrees().length}`}
               </Text>
             </View>
@@ -1212,7 +1225,7 @@ function WorktreePickerPanel(props: { repoId: string }) {
             <View class="flex-col gap-0.5">
               {mains.length > 0 ? (
                 <>
-                  <Text class={`text-[11.5px] font-semibold px-2 pt-1 pb-0.5 ${p.textMuted}`}>
+                  <Text class={`text-[12px] font-semibold px-2 pt-1 pb-0.5 ${p.textMuted}`}>
                     {() => t("wts.main")}
                   </Text>
                   {mains.map(renderWorktreeRow)}
@@ -1221,7 +1234,7 @@ function WorktreePickerPanel(props: { repoId: string }) {
 
               {linked.length > 0 ? (
                 <>
-                  <Text class={`text-[11.5px] font-semibold px-2 pt-2.5 pb-0.5 ${p.textMuted}`}>
+                  <Text class={`text-[12px] font-semibold px-2 pt-2.5 pb-0.5 ${p.textMuted}`}>
                     {() => `${t("wts.linked")} (${linked.length})`}
                   </Text>
                   {linked.map(renderWorktreeRow)}
@@ -1246,7 +1259,7 @@ function WorktreePickerPanel(props: { repoId: string }) {
 
       {/* Footer Hint */}
       <View class={`px-3 py-1.5 border-t ${palette().border} ${palette().surfaceSoft}`}>
-        <Text class={`text-[11px] ${palette().textMuted}`}>{() => t("picker.switchSingle")}</Text>
+        <Text class={`text-[12px] ${palette().textMuted}`}>{() => t("picker.switchSingle")}</Text>
       </View>
     </View>
   );

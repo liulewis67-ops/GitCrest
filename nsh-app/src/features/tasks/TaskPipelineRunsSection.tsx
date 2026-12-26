@@ -196,7 +196,7 @@ export function TaskPipelineRunsSection(props: TaskPipelineRunsSectionProps) {
                   {() => t("pl.runs.title")}
                 </Text>
                 <View class={`px-1.5 py-[1px] rounded-full ${p.mutedChipBg}`}>
-                  <Text class={`text-[11px] font-medium leading-none ${p.textMuted}`}>
+                  <Text class={`text-[12px] font-medium leading-none ${p.textMuted}`}>
                     {String(list.length)}
                   </Text>
                 </View>
@@ -257,16 +257,26 @@ export function TaskPipelineRunsSection(props: TaskPipelineRunsSectionProps) {
                         ? mix(p.fullHex.surfaceRaised, p.fullHex.accent, 0.045)
                         : p.fullHex.surfaceRaised;
 
-                const statusChipClass =
+                const statusChipBg =
                   run.status === "succeeded"
-                    ? `${p.successBg} ${p.successText}`
+                    ? p.successBg
                     : run.status === "failed"
-                      ? `${p.dangerBg} ${p.dangerText}`
+                      ? p.dangerBg
                       : run.status === "running"
-                        ? `${p.accentSoftBg} ${p.accentStrongText}`
+                        ? p.accentSoftBg
                         : run.status === "cancelled" || run.status === "stopped"
-                          ? `${p.mutedChipBg} ${p.textMuted}`
-                          : `${p.warningBg} ${p.warningText}`;
+                          ? p.mutedChipBg
+                          : p.warningBg;
+                const statusChipText =
+                  run.status === "succeeded"
+                    ? p.successText
+                    : run.status === "failed"
+                      ? p.dangerText
+                      : run.status === "running"
+                        ? p.accentStrongText
+                        : run.status === "cancelled" || run.status === "stopped"
+                          ? p.textMuted
+                          : p.warningText;
 
                 const metaParts = [
                   run.executionMode === "temporaryWorktree"
@@ -289,8 +299,8 @@ export function TaskPipelineRunsSection(props: TaskPipelineRunsSectionProps) {
                         <Text class={`text-[12px] ${p.textMuted}`}>{metaParts.join(" · ")}</Text>
                       </View>
                       <View class="flex-row items-center gap-2 flex-none">
-                        <View class={`px-2 py-[2px] rounded-full ${statusChipClass}`}>
-                          <Text class="text-[11px] font-medium leading-none">
+                        <View class={`px-2 py-[2px] rounded-full ${statusChipBg}`}>
+                          <Text class={`text-[12px] font-medium leading-none ${statusChipText}`}>
                             {runStatusLabel(run.status)}
                           </Text>
                         </View>
@@ -321,7 +331,7 @@ export function TaskPipelineRunsSection(props: TaskPipelineRunsSectionProps) {
                                   tooltip={makeTooltip(stepStateLabel(step.state))}
                                   class={`flex-row items-center gap-1 px-1.5 py-[2px] rounded-[4px] border ${p.border} ${p.surfaceSoft}`}
                                 >
-                                  <Text class={`text-[11px] font-mono ${p.textSecondary}`}>
+                                  <Text class={`text-[12px] font-mono ${p.textSecondary}`}>
                                     {step.targetBranch}
                                   </Text>
                                   <Icon name={sg.name} size={11} tone={sg.tone} />
@@ -376,7 +386,7 @@ export function TaskPipelineRunsSection(props: TaskPipelineRunsSectionProps) {
                           {() => t("pl.runs.steps", { count: run.steps.length })}
                         </Text>
                         {run.steps.length > 0 ? (
-                          <Text class={`text-[11px] ${p.textMuted}`}>
+                          <Text class={`text-[12px] ${p.textMuted}`}>
                             {() =>
                               t("pl.runs.stepProgress", {
                                 done: doneCount,
@@ -407,17 +417,17 @@ export function TaskPipelineRunsSection(props: TaskPipelineRunsSectionProps) {
                                       {step.targetBranch}
                                     </Text>
                                     {mergeSha ? (
-                                      <Text class={`text-[11px] font-mono ${p.textMuted}`}>
+                                      <Text class={`text-[12px] font-mono ${p.textMuted}`}>
                                         {mergeSha}
                                       </Text>
                                     ) : null}
                                   </View>
-                                  <Text class={`text-[11px] ${p.textMuted}`}>
+                                  <Text class={`text-[12px] ${p.textMuted}`}>
                                     {stepStateLabel(step.state)}
                                   </Text>
                                 </View>
                                 {step.message ? (
-                                  <Text class={`text-[11px] pl-4 ${p.textSecondary}`}>
+                                  <Text class={`text-[12px] pl-4 ${p.textSecondary}`}>
                                     {step.message}
                                   </Text>
                                 ) : null}

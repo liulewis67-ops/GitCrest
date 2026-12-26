@@ -11,25 +11,10 @@ use serde_json::{Value, json};
 
 use crate::{
     sessions::{DiffRenderRow, SESSIONS, UnifiedDiffRowKind},
-    theme::{NativeThemePalette, current_palette},
+    theme::{NativeThemePalette, current_code_font_family, current_palette, ui_text},
 };
 
 pub const NAME: &str = "gitcrest.diffView";
-
-fn diff_monospace_family() -> &'static str {
-    #[cfg(target_os = "macos")]
-    {
-        "SF Mono"
-    }
-    #[cfg(target_os = "windows")]
-    {
-        "Consolas"
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        "monospace"
-    }
-}
 
 pub struct NativeDiffView {
     context: ComponentContext,
@@ -56,7 +41,7 @@ impl NativeDiffView {
             focus: None,
             state_entity: None,
             window_role: "main".to_owned(),
-            hunk_action_label: "Stage hunk".to_owned(),
+            hunk_action_label: String::new(),
         })
     }
 
@@ -89,8 +74,7 @@ impl NativeComponent for NativeDiffView {
                 let next = value
                     .and_then(Value::as_str)
                     .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or("Stage hunk");
+                    .unwrap_or("");
                 if self.hunk_action_label != next {
                     self.hunk_action_label = next.to_owned();
                     self.bump_state(cx);
@@ -154,7 +138,6 @@ impl NativeComponent for NativeDiffView {
             .clone();
         let pal = current_palette();
         let bg = rgb(pal.surface);
-        let canvas_sep = rgb(pal.canvas);
         let header_bg = NativeThemePalette::with_alpha(pal.accent, if pal.is_dark { 0x26 } else { 0x1c });
         let header_fg = rgb(pal.accent_strong);
         let border_col = rgb(pal.line);
@@ -170,13 +153,13 @@ impl NativeComponent for NativeDiffView {
                 div()
                     .id("native-diff-empty")
                     .size_full()
-                    .bg(canvas_sep)
-                    .text_size(px(13.0))
+                    .bg(bg)
+                    .text_size(px(pal.ui_font_size.clamp(12.0, 16.0)))
                     .text_color(muted)
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child("Select a file to inspect diff")
+                    .child(ui_text("选择一个文件以查看差异", "Select a file to inspect diff"))
                     .into_any_element(),
             );
         };
@@ -194,7 +177,11 @@ impl NativeComponent for NativeDiffView {
         let context = self.context.clone();
         let session_for_list = Arc::clone(&session_arc);
         let role_for_list = self.window_role.clone();
-        let hunk_label_for_list = SharedString::from(self.hunk_action_label.clone());
+        let hunk_label_for_list = SharedString::from(if self.hunk_action_label.is_empty() {
+            ui_text("暂存块", "Stage hunk").to_owned()
+        } else {
+            self.hunk_action_label.clone()
+        });
         let hunk_btn_bg = rgb(pal.surface_raised);
         let hunk_btn_border = rgb(pal.line_strong);
         let hunk_btn_fg = rgb(pal.accent_strong);
@@ -290,7 +277,6 @@ impl NativeComponent for NativeDiffView {
                             fg,
                             muted,
                             border_col,
-                            canvas_sep,
                         )
                     } else {
                         render_unified_row(
@@ -357,7 +343,7 @@ impl NativeComponent for NativeDiffView {
                 .track_focus(&focus)
                 .size_full()
                 .bg(bg)
-                .font_family(diff_monospace_family())
+                .font_family(SharedString::from(current_code_font_family()))
                 .text_size(px(code_size))
                 .child(list)
                 .into_any_element(),
@@ -373,7 +359,6 @@ fn render_split_row(
     fg: gpui_kit::Rgba,
     muted: gpui_kit::Rgba,
     border_col: gpui_kit::Rgba,
-    canvas_sep: gpui_kit::Rgba,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     let del_bg = NativeThemePalette::with_alpha(pal.git_deleted, if pal.is_dark { 0x2e } else { 0x22 });
     let add_bg = NativeThemePalette::with_alpha(pal.git_added, if pal.is_dark { 0x2e } else { 0x22 });
@@ -491,12 +476,10 @@ fn render_split_row(
         )
         .child(
             div()
-                .w(px(6.0))
+                .w(px(1.0))
                 .flex_shrink_0()
                 .h_full()
-                .bg(canvas_sep)
-                .border_x_1()
-                .border_color(border_col),
+                .bg(border_col),
         )
         .child(
             div()

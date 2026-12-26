@@ -3,6 +3,7 @@
 import { computed, signal } from "nsh";
 import { GitCrest, type TaskDto } from "../api/native";
 import { uiText } from "../domain/i18n";
+import { taskOperationLabel } from "../features/tasks/taskPresentation";
 import { pushNotice } from "./dialogStore";
 import { notificationsEnabled } from "./settingsStore";
 
@@ -74,9 +75,10 @@ function notifyTaskTransitions(nextList: TaskDto[], isInitialSeed: boolean) {
         // Non-fatal if secondary window cannot open; Task Center retains recovery entry.
       }
     } else if (task.status === "failed") {
+      const opLabel = taskOperationLabel(task.operation);
       pushNotice(
         "error",
-        uiText(`任务失败：${task.operation}`, `Task failed: ${task.operation}`),
+        uiText(`任务失败：${opLabel}`, `Task failed: ${opLabel}`),
         task.message || undefined,
       );
     } else if (
@@ -84,9 +86,10 @@ function notifyTaskTransitions(nextList: TaskDto[], isInitialSeed: boolean) {
       notificationsEnabled() &&
       ["push", "pull", "rebase", "merge", "clone", "cherryPick", "revert"].includes(task.operation)
     ) {
+      const opLabel = taskOperationLabel(task.operation);
       pushNotice(
         "success",
-        uiText(`后台任务已完成：${task.operation}`, `Task completed: ${task.operation}`),
+        uiText(`后台任务已完成：${opLabel}`, `Task completed: ${opLabel}`),
         task.message || undefined,
       );
     }

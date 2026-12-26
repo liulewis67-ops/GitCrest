@@ -11,8 +11,10 @@ import {
   focusMode,
   inspectorVisible,
   openDialog,
+  sidebarVisible,
   toggleBranchPicker,
   toggleInspector,
+  toggleSidebar,
   toggleWorktreePicker,
   toolbarPicker,
   windowBounds,
@@ -149,8 +151,8 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
                   </Text>
                   {behind > 0 ? (
                     <View class="flex-row items-center gap-0.5">
-                      <Icon name="arrowDown" size={11} tone="accentStrong" />
-                      <Text class={`text-[12px] font-semibold ${palette().accentStrongText}`}>
+                      <Icon name="arrowDown" size={11} tone="warning" />
+                      <Text class={`text-[12px] font-semibold ${palette().warningText}`}>
                         {String(behind)}
                       </Text>
                     </View>
@@ -266,12 +268,20 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
               </View>
             </View>
 
-            {/* Right: Panel Toggle (Inspector in History view; drops equal-column squeeze below 1400px per DESIGN.md) */}
+            {/* Right: Panel Toggles (Sidebar in both views, Inspector in History view) */}
             <View
               class={`${
                 windowBounds().width >= 1400 ? "flex-1 min-w-[72px]" : "shrink-0"
-              } flex-row items-center justify-end gap-1.5`}
+              } flex-row items-center justify-end gap-1`}
             >
+              <IconButton
+                svgIcon={() => (sidebarVisible() ? "sidebarActive" : "sidebar")}
+                iconSize={16}
+                size="sm"
+                tooltip={() => t("sc.toggleSidebar")}
+                active={() => sidebarVisible()}
+                onPress={toggleSidebar}
+              />
               {mode === "history" ? (
                 <IconButton
                   svgIcon={() => (inspectorVisible() ? "inspectorActive" : "inspector")}

@@ -1,7 +1,7 @@
 // GitCrest semantic color & surface tokens dynamically derived from the active theme
 // (`nsh-app/src/theme/appearanceStore.ts`). Supports all 10 built-in themes + unlimited custom themes.
 
-import { activeTheme, effectiveStyle, effectiveTypography } from "./appearanceStore";
+import { activeTheme, effectiveStyle, effectiveTypography, zoomFactor } from "./appearanceStore";
 import { mix } from "./color";
 import {
   RADIUS_SCALE,
@@ -82,8 +82,15 @@ export interface ThemePalette {
   captionHover: string;
   mutedChipBg: string;
   radiusSm: string;
+  radiusControl: string;
   radiusMd: string;
+  radiusDialog: string;
   radiusLg: string;
+  shadowOverlay: string;
+  scrimBg: string;
+  textBody: string;
+  textCaption: string;
+  rowDensityPy: string;
   inputClass: string;
   resizeHandleClass: string;
   resizeThumbClass: string;
@@ -100,6 +107,7 @@ function buildThemePalette(): ThemePalette {
   const theme = activeTheme();
   const style = effectiveStyle();
   const typography = effectiveTypography();
+  const zoom = zoomFactor();
   const p = theme.palette;
   const dark = theme.base === "dark";
 
@@ -133,6 +141,7 @@ function buildThemePalette(): ThemePalette {
     style.graphColors,
     typography.uiFontSize,
     typography.codeFontSize,
+    zoom,
   ].join("|");
 
   if (cachedPalette && cachedKey === key) {
@@ -141,8 +150,26 @@ function buildThemePalette(): ThemePalette {
 
   const rSm = scaledRadius(4, style.radius);
   const rMd = scaledRadius(6, style.radius);
+  const rDialog = scaledRadius(8, style.radius);
   const rLg = scaledRadius(10, style.radius);
   const controlRadius = scaledRadius(5, style.radius);
+  const uiBodyPx = Math.max(12, Math.min(18, Math.round(typography.uiFontSize * zoom)));
+  const uiCaptionPx = Math.max(12, uiBodyPx - 1);
+  const shadowOverlay =
+    style.shadow === "none"
+      ? ""
+      : style.shadow === "subtle"
+        ? "shadow-md"
+        : style.shadow === "strong"
+          ? "shadow-2xl"
+          : "shadow-xl";
+  const scrimBg = dark ? "bg-black/52" : "bg-[#0f172a]/28";
+  const rowDensityPy =
+    style.density === "compact"
+      ? "py-0.5"
+      : style.density === "comfortable"
+        ? "py-1.5"
+        : "py-1";
   const focusBorder = mix(p.accent, p.lineStrong, dark ? 0.25 : 0.2);
   const hoverRowHex = dark ? p.surfaceRaised : mix(p.surfaceSoft, p.accent, 0.06);
   const hoverRaisedHex = dark ? mix(p.surfaceRaised, p.text, 0.07) : mix(p.surfaceRaised, p.canvas, 0.45);
@@ -219,9 +246,16 @@ function buildThemePalette(): ThemePalette {
     captionHover: dark ? "hover:bg-[#ffffff]/10" : "hover:bg-[#000000]/8",
     mutedChipBg: dark ? `bg-[${p.surfaceRaised}]` : `bg-[${p.canvas}]`,
     radiusSm: `rounded-[${rSm}px]`,
+    radiusControl: `rounded-[${controlRadius}px]`,
     radiusMd: `rounded-[${rMd}px]`,
+    radiusDialog: `rounded-[${rDialog}px]`,
     radiusLg: `rounded-[${rLg}px]`,
-    inputClass: `rounded-[${controlRadius}px] border border-[${p.lineStrong}] bg-[${dark ? p.canvas : p.surfaceRaised}] text-[${typography.uiFontSize}px] text-[${p.text}] placeholder:text-[${p.textMuted}] focus:border-[${focusBorder}] focus:bg-[${p.surfaceRaised}]`,
+    shadowOverlay,
+    scrimBg,
+    textBody: `text-[${uiBodyPx}px]`,
+    textCaption: `text-[${uiCaptionPx}px]`,
+    rowDensityPy,
+    inputClass: `rounded-[${controlRadius}px] border border-[${p.lineStrong}] bg-[${dark ? p.canvas : p.surfaceRaised}] text-[${uiBodyPx}px] text-[${p.text}] placeholder:text-[${p.textMuted}] focus:border-[${focusBorder}] focus:bg-[${p.surfaceRaised}]`,
     resizeHandleClass: `bg-[${p.line}] group-hover:bg-[${p.accent}] group-active:bg-[${p.accentStrong}]`,
     resizeThumbClass: `h-6 w-[3px] rounded-full bg-[${p.accent}] opacity-0 group-hover:opacity-80 group-active:opacity-100`,
   };

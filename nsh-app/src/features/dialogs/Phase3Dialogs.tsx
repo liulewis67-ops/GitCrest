@@ -227,8 +227,7 @@ export function Phase3Dialogs() {
         }
       >
         <Input
-          class={`w-full px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
-          }
+          class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
           placeholder="E:\path\to\repository"
           value={openPath()}
           onChange={({ value }: { value: string }) => openPath.set(value)}
@@ -354,7 +353,7 @@ export function Phase3Dialogs() {
               </View>
               {ignorePreview() ? (
                 <View class={`p-2.5 rounded border ${palette().border} ${palette().canvas}`}>
-                  <Text class={`text-[11px] ${palette().textMuted}`}>
+                  <Text class={`text-[12px] ${palette().textMuted}`}>
                     Target: {ignorePreview()!.file}
                     {ignorePreview()!.alreadyPresent ? " (already present)" : ""}
                   </Text>
@@ -440,8 +439,7 @@ export function Phase3Dialogs() {
         }
       >
         <Input
-          class={`w-full px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
-          }
+          class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
           placeholder="Shelf name..."
           value={shelfName()}
           onChange={({ value }: { value: string }) => shelfName.set(value)}
@@ -491,8 +489,7 @@ export function Phase3Dialogs() {
       >
         <View class="flex-col gap-2">
           <Input
-            class={`w-full px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
-            }
+            class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
             placeholder="feature/my-branch"
             value={branchName()}
             onChange={({ value }: { value: string }) => branchName.set(value)}
@@ -558,15 +555,13 @@ export function Phase3Dialogs() {
       >
         <View class="flex-col gap-2">
           <Input
-            class={`w-full px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
-            }
+            class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
             placeholder="v0.2.0"
             value={tagName()}
             onChange={({ value }: { value: string }) => tagName.set(value)}
           />
           <Input
-            class={`w-full px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
-            }
+            class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
             placeholder="Annotation message (optional)..."
             value={tagMessage()}
             onChange={({ value }: { value: string }) => tagMessage.set(value)}
@@ -820,8 +815,7 @@ export function Phase3Dialogs() {
         <View class="flex-col gap-2">
           <View class="flex-row items-center gap-1.5">
             <Input
-              class={`flex-1 px-2.5 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
-              }
+              class={`flex-1 h-[30px] px-2.5 ${palette().inputClass}`}
               placeholder="HEAD or refs/heads/main"
               value={reflogRef()}
               onChange={({ value }: { value: string }) => reflogRef.set(value)}
@@ -868,7 +862,7 @@ export function Phase3Dialogs() {
                 <View class="flex-col">
                   {page.backups.length > 0 ? (
                     <View class="mb-2">
-                      <Text class={`text-[11px] font-semibold mb-1 ${palette().warningText}`}>
+                      <Text class={`text-[12px] font-semibold mb-1 ${palette().warningText}`}>
                         GitCrest Safety Backups ({page.backups.length})
                       </Text>
                       {page.backups.map((b) => (
@@ -880,7 +874,7 @@ export function Phase3Dialogs() {
                             <Text class={`text-xs font-mono ${palette().text}`}>
                               {b.shortOid} · {b.kind}
                             </Text>
-                            <Text class={`text-[11px] ${palette().textMuted}`}>
+                            <Text class={`text-[12px] ${palette().textMuted}`}>
                               {b.subject}
                             </Text>
                           </View>
@@ -963,8 +957,7 @@ export function Phase3Dialogs() {
             <View class="flex-col gap-2.5">
               <View class="flex-row items-center gap-1.5">
                 <Input
-                  class={`flex-1 px-2.5 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
-                  }
+                  class={`flex-1 h-[30px] px-2.5 ${palette().inputClass}`}
                   placeholder="Base (e.g. main)"
                   value={compareBase()}
                   onChange={({ value }: { value: string }) => compareBase.set(value)}
@@ -975,8 +968,7 @@ export function Phase3Dialogs() {
                   onPress={() => compareTwoDot.set(!compareTwoDot())}
                 />
                 <Input
-                  class={`flex-1 px-2.5 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
-                  }
+                  class={`flex-1 h-[30px] px-2.5 ${palette().inputClass}`}
                   placeholder="Head (leave blank for Worktree)"
                   value={compareHead()}
                   onChange={({ value }: { value: string }) => compareHead.set(value)}
@@ -1128,7 +1120,7 @@ export function Phase3Dialogs() {
               >
                 <View class="flex-col gap-0.5 flex-1">
                   <Text class={`text-xs font-medium ${palette().text}`}>{sub.path}</Text>
-                  <Text class={`text-[11px] font-mono ${palette().textMuted}`}>
+                  <Text class={`text-[12px] font-mono ${palette().textMuted}`}>
                     {sub.url || sub.name} · {sub.recordedOid.slice(0, 7)}
                   </Text>
                 </View>

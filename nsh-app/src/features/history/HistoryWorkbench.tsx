@@ -82,15 +82,15 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
 
         {/* Center Column: Compact Search/Filter Bar + 120Hz Commit Graph + Selected Commit Diff */}
         <ResizablePanel minSize={320} class={`flex-col min-h-0 ${palette().canvas}`}>
-        {/* Compact Single-Row Search Bar + Advanced Filter Popover (DESIGN.md) */}
+        {/* Compact Single-Row Search Bar + Advanced Filter Popover (aligned to 36px sidebar/inspector headers) */}
         <View
-          class={`flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surface} gap-2`}
+          class={`h-[36px] flex-row items-center justify-between px-3 border-b ${palette().border} ${palette().surface} gap-2`}
         >
           <View class="flex-row items-center gap-1.5 flex-1 min-w-0">
             <View class="flex-row items-center gap-1.5 flex-1 max-w-[360px]">
               <Icon name="search" size={14} tone="muted" />
               <Input
-                class={`flex-1 h-[28px] px-2 ${palette().inputClass}`}
+                class={`flex-1 h-[26px] px-2 ${palette().inputClass}`}
                 placeholder={uiText("搜索提交信息、SHA…", "Search commits, SHA, or message…")}
                 value={props.scope.historySearchQuery()}
                 onChange={({ value }: { value: string }) =>

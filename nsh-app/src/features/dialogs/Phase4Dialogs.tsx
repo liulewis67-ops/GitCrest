@@ -577,8 +577,7 @@ export function Phase4Dialogs() {
                       </View>
                       {item.action === "reword" ? (
                         <Input
-                          class={`px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
-                          }
+                          class={`h-[30px] px-2 ${palette().inputClass}`}
                           placeholder="New commit message..."
                           value={item.message}
                           onChange={({ value }: { value: string }) =>
@@ -908,15 +907,13 @@ export function Phase4Dialogs() {
             <View class="flex-col gap-3">
               <View class="flex-row items-center gap-2">
                 <Input
-                  class={`w-32 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
-                  }
+                  class={`w-32 h-[30px] px-2 ${palette().inputClass}`}
                   placeholder="Remote (origin)"
                   value={pushRemoteName()}
                   onChange={({ value }: { value: string }) => pushRemoteName.set(value)}
                 />
                 <Input
-                  class={`flex-1 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
-                  }
+                  class={`flex-1 h-[30px] px-2 ${palette().inputClass}`}
                   placeholder="Remote branch"
                   value={pushRemoteBranch()}
                   onChange={({ value }: { value: string }) => pushRemoteBranch.set(value)}
@@ -1097,8 +1094,7 @@ export function Phase4Dialogs() {
                       {editingRemote() === r.name ? (
                         <View class="flex-row items-center gap-1.5 pt-1">
                           <Input
-                            class={`flex-1 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
-                            }
+                            class={`flex-1 h-[30px] px-2 ${palette().inputClass}`}
                             value={editRemoteUrl()}
                             onChange={({ value }: { value: string }) => editRemoteUrl.set(value)}
                           />
@@ -1126,24 +1122,24 @@ export function Phase4Dialogs() {
 
               {/* Add Remote Form */}
               <View class={`pt-2 border-t ${palette().border} flex-col gap-1.5`}>
-                <Text class={`text-xs font-semibold ${palette().text}`}>Add New Remote</Text>
+                <Text class={`text-[12px] font-semibold ${palette().text}`}>
+                  {() => uiText("添加远程仓库", "Add New Remote")}
+                </Text>
                 <View class="flex-row items-center gap-1.5">
                   <Input
-                    class={`w-28 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
-                    }
+                    class={`w-28 h-[30px] px-2 ${palette().inputClass}`}
                     placeholder="upstream"
                     value={newRemoteName()}
                     onChange={({ value }: { value: string }) => newRemoteName.set(value)}
                   />
                   <Input
-                    class={`flex-1 px-2 py-1 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
-                    }
+                    class={`flex-1 h-[30px] px-2 ${palette().inputClass}`}
                     placeholder="https://github.com/org/repo.git"
                     value={newRemoteUrl()}
                     onChange={({ value }: { value: string }) => newRemoteUrl.set(value)}
                   />
                   <Button
-                    label="Add"
+                    label={() => uiText("添加", "Add")}
                     size="xs"
                     variant="primary"
                     disabled={() => !newRemoteName().trim() || !newRemoteUrl().trim()}
@@ -1152,10 +1148,10 @@ export function Phase4Dialogs() {
                         await GitCrest.addRemote(d.repoId, newRemoteName().trim(), newRemoteUrl().trim());
                         newRemoteName.set("");
                         newRemoteUrl.set("");
-                        pushNotice("success", "Remote added");
+                        pushNotice("success", uiText("已添加远程仓库", "Remote added"));
                         await loadRemotes(d.repoId);
                       } catch (err) {
-                        pushNotice("error", "Add remote failed", formatCoreError(err));
+                        pushNotice("error", uiText("添加远程仓库失败", "Add remote failed"), formatCoreError(err));
                       }
                     }}
                   />
@@ -1169,15 +1165,24 @@ export function Phase4Dialogs() {
       {/* 7. CloneDialog */}
       <Dialog
         open={() => activeDialog()?.kind === "clone"}
-        title="Clone Remote Repository"
-        subtitle="Clone via HTTPS or SSH directly into a local folder and add it to GitCrest"
+        title={() => uiText("克隆远程仓库", "Clone Remote Repository")}
+        subtitle={() =>
+          uiText(
+            "通过 HTTPS 或 SSH 克隆到本地目录并自动添加到 GitCrest",
+            "Clone via HTTPS or SSH directly into a local folder and add it to GitCrest",
+          )
+        }
         widthClass="w-[520px]"
         onClose={closeDialog}
         footer={
           <View class="flex-row items-center gap-2">
-            <Button label="Cancel" variant="ghost" onPress={closeDialog} />
+            <Button label={() => uiText("取消", "Cancel")} variant="ghost" onPress={closeDialog} />
             <Button
-              label={() => (cloneBusy() ? "Cloning..." : "Clone Repository")}
+              label={() =>
+                cloneBusy()
+                  ? uiText("正在克隆…", "Cloning...")
+                  : uiText("克隆仓库", "Clone Repository")
+              }
               variant="primary"
               disabled={() =>
                 cloneBusy() || !cloneUrl().trim() || !cloneParent().trim() || !cloneDir().trim()
@@ -1191,11 +1196,11 @@ export function Phase4Dialogs() {
                     cloneDir().trim(),
                   );
                   closeDialog();
-                  pushNotice("success", "Clone queued", cloneDir().trim());
+                  pushNotice("success", uiText("克隆任务已入队", "Clone queued"), cloneDir().trim());
                   void refreshTasks();
                   openTaskCenterForTask(task.taskId);
                 } catch (err) {
-                  pushNotice("error", "Clone failed", formatCoreError(err));
+                  pushNotice("error", uiText("克隆失败", "Clone failed"), formatCoreError(err));
                 } finally {
                   cloneBusy.set(false);
                 }
@@ -1206,10 +1211,11 @@ export function Phase4Dialogs() {
       >
         <View class="flex-col gap-3">
           <View class="flex-col gap-1">
-            <Text class={`text-xs ${palette().textSecondary}`}>Remote URL</Text>
+            <Text class={`text-[12px] ${palette().textSecondary}`}>
+              {() => uiText("远程仓库地址 (URL)", "Remote URL")}
+            </Text>
             <Input
-              class={`px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
-              }
+              class={`h-[32px] px-2.5 ${palette().inputClass}`}
               placeholder="https://github.com/owner/repository.git"
               value={cloneUrl()}
               onChange={({ value }: { value: string }) => {
@@ -1220,30 +1226,34 @@ export function Phase4Dialogs() {
             />
           </View>
           <View class="flex-col gap-1">
-            <Text class={`text-xs ${palette().textSecondary}`}>Parent Folder</Text>
+            <Text class={`text-[12px] ${palette().textSecondary}`}>
+              {() => uiText("目标父目录", "Parent Folder")}
+            </Text>
             <View class="flex-row items-center gap-1.5">
               <Input
-                class={`flex-1 px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
-                }
-                placeholder="Choose destination parent folder..."
+                class={`flex-1 h-[32px] px-2.5 ${palette().inputClass}`}
+                placeholder={uiText("选择克隆目标父目录…", "Choose destination parent folder...")}
                 value={cloneParent()}
                 onChange={({ value }: { value: string }) => cloneParent.set(value)}
               />
               <Button
-                label="Browse..."
+                label={() => uiText("浏览…", "Browse...")}
                 size="sm"
                 onPress={async () => {
-                  const chosen = await GitCrest.chooseFolder("Select Parent Folder for Clone");
+                  const chosen = await GitCrest.chooseFolder(
+                    uiText("选择克隆目标父目录", "Select Parent Folder for Clone"),
+                  );
                   if (chosen) cloneParent.set(chosen);
                 }}
               />
             </View>
           </View>
           <View class="flex-col gap-1">
-            <Text class={`text-xs ${palette().textSecondary}`}>Directory Name</Text>
+            <Text class={`text-[12px] ${palette().textSecondary}`}>
+              {() => uiText("目录名称", "Directory Name")}
+            </Text>
             <Input
-              class={`px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`
-              }
+              class={`h-[32px] px-2.5 ${palette().inputClass}`}
               placeholder="repository-name"
               value={cloneDir()}
               onChange={({ value }: { value: string }) => cloneDir.set(value)}
@@ -1343,7 +1353,7 @@ export function Phase4Dialogs() {
                   {() => uiText("储藏说明（可选）", "Message (optional)")}
                 </Text>
                 <Input
-                  class={`px-2.5 py-1.5 rounded border ${palette().border} ${palette().canvas} text-xs ${palette().text}`}
+                  class={`h-[32px] px-2.5 ${palette().inputClass}`}
                   placeholder={uiText("WIP: 说明本次储藏内容…", "WIP: description...")}
                   value={stashMsg()}
                   onChange={({ value }: { value: string }) => stashMsg.set(value)}
@@ -1426,7 +1436,7 @@ export function Phase4Dialogs() {
                             class={`w-[18px] h-[18px] rounded-[4px] items-center justify-center shrink-0 ${gitStatusChipClasses(code)}`}
                           >
                             <Text
-                              class={`text-[11px] leading-none font-bold ${gitStatusTextColor(code)}`}
+                              class={`text-[12px] leading-none font-bold ${gitStatusTextColor(code)}`}
                             >
                               {code}
                             </Text>
@@ -1447,7 +1457,7 @@ export function Phase4Dialogs() {
               )}
 
               {hasSelectedUntracked ? (
-                <Text class={`text-[11px] ${palette().textMuted}`}>
+                <Text class={`text-[12px] ${palette().textMuted}`}>
                   {() =>
                     uiText(
                       "已包含未跟踪文件，将自动启用 --include-untracked (-u) 保存它们。",
@@ -1700,7 +1710,7 @@ export function Phase4Dialogs() {
                 </Scroll>
 
                 {p.omittedPathCount > 0 ? (
-                  <Text class={`text-[11px] ${palette().textMuted}`}>
+                  <Text class={`text-[12px] ${palette().textMuted}`}>
                     {() =>
                       uiText(
                         `另有 ${p.omittedPathCount} 个文件未在此列出；若需恢复全部文件，请直接使用储藏卡片上的「应用」或「弹出」。`,
@@ -1765,7 +1775,7 @@ export function Phase4Dialogs() {
                 </View>
               </View>
 
-              <Text class={`text-[11px] ${palette().textMuted}`}>
+              <Text class={`text-[12px] ${palette().textMuted}`}>
                 {() =>
                   uiText(
                     "部分文件恢复只会将所选文件应用到工作区，原储藏记录仍会保留在列表中。",

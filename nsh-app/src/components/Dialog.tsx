@@ -35,12 +35,12 @@ export function Dialog(props: DialogProps) {
         props.open() ? (
           <View class="absolute inset-0 z-50 items-center justify-center p-6">
             {/* Click-outside backdrop sibling (never intercepts clicks inside the dialog card) */}
-            <View onPress={tryClose} class="absolute inset-0 bg-black/52" />
+            <View onPress={tryClose} class={`absolute inset-0 ${palette().scrimBg}`} />
             <View
               style={{ maxHeight: Math.max(320, windowBounds().height - 48) }}
               class={(() => {
                 const p = palette();
-                return `relative ${props.widthClass ?? "w-[480px]"} max-w-full rounded-[8px] border ${p.borderStrong} ${p.surfaceRaised} shadow-2xl flex-col overflow-hidden`;
+                return `relative ${props.widthClass ?? "w-[480px]"} max-w-full ${p.radiusDialog} border ${p.borderStrong} ${p.surfaceRaised} ${p.shadowOverlay} flex-col overflow-hidden`;
               })()}
             >
               {/* DialogHeader */}

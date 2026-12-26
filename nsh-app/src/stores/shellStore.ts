@@ -3,6 +3,7 @@
 import { signal, untracked } from "nsh";
 import { GitCrest, type DesktopState } from "../api/native";
 import type { MenuActionItem } from "../components/Overlays";
+export { adjustZoom, resetZoom, zoomFactor } from "../theme/appearanceStore";
 
 export type ShellPage = "welcome" | "workspace" | "settings";
 
@@ -47,7 +48,6 @@ function clampSize(value: number, min: number, max: number, fallback: number): n
   return Math.round(Math.min(max, Math.max(min, value)));
 }
 
-export const zoomFactor = signal(1.0);
 export const leftRailWidth = signal<number>(SIDEBAR_WIDTH.fallback);
 export const inspectorWidth = signal<number>(INSPECTOR_WIDTH.fallback);
 export const commitDescriptionOpen = signal<boolean>(false);
@@ -262,13 +262,4 @@ export function toggleFocusMode() {
   focusMode.set(next);
   sidebarVisible.set(!next);
   inspectorVisible.set(!next);
-}
-
-export function adjustZoom(delta: number) {
-  const next = Math.min(1.5, Math.max(0.8, Number((zoomFactor() + delta).toFixed(2))));
-  zoomFactor.set(next);
-}
-
-export function resetZoom() {
-  zoomFactor.set(1.0);
 }

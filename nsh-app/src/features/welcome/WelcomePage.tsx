@@ -144,7 +144,7 @@ export function WelcomePage(props: WelcomePageProps) {
                   >
                     <Icon name="search" size={14} tone="muted" />
                     <Input
-                      class={`flex-1 h-[30px] bg-transparent border-0 text-[13px] ${palette().text}`}
+                      class={`flex-1 h-[30px] bg-transparent border-0 text-[13px] ${palette().text} placeholder:text-[${palette().hex.textMuted}]`}
                       placeholder={t("welcome.searchRecent")}
                       value={searchQuery()}
                       onChange={({ value }: { value: string }) => searchQuery.set(value)}
@@ -245,7 +245,7 @@ export function WelcomePage(props: WelcomePageProps) {
                             >
                               {!missing && !repo.detached && repo.head ? (
                                 <Text
-                                  class={`text-[11px] font-semibold ${palette().accentStrongText}`}
+                                  class={`text-[12px] font-semibold ${palette().accentStrongText}`}
                                 >
                                   HEAD
                                 </Text>

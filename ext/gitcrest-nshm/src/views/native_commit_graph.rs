@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use crate::{
     sessions::SESSIONS,
-    theme::{NativeThemePalette, current_palette},
+    theme::{NativeThemePalette, current_code_font_family, current_palette, ui_text},
 };
 
 pub const NAME: &str = "gitcrest.commitGraph";
@@ -113,11 +113,16 @@ impl NativeComponent for NativeCommitGraph {
         let remote_badge_bg = rgb(pal.surface_soft);
         let remote_badge_border = rgb(pal.line);
         let accent_strong = rgb(pal.accent_strong);
-        let head_badge_bg = NativeThemePalette::with_alpha(pal.accent, if pal.is_dark { 0x34 } else { 0x22 });
-        let head_badge_border = rgb(pal.accent);
+        // `DESIGN.md`: HEAD badges use a neutral surface with clear boundary and accent label.
+        let head_badge_bg = rgb(pal.surface_raised);
+        let head_badge_border = rgb(pal.line_strong);
         let tag_badge_bg = NativeThemePalette::with_alpha(pal.amber, if pal.is_dark { 0x26 } else { 0x1c });
         let tag_badge_border = NativeThemePalette::with_alpha(pal.amber, if pal.is_dark { 0x88 } else { 0x77 });
         let amber = rgb(pal.amber);
+        let subject_size = pal.ui_font_size.clamp(12.0, 16.0);
+        let meta_size = (pal.ui_font_size - 1.0).clamp(12.0, 15.0);
+        let badge_radius = (4.0 * pal.radius_scale).round().clamp(0.0, 8.0);
+        let mono_font = SharedString::from(current_code_font_family());
 
         let Some(graph) = SESSIONS.get_graph(&self.graph_id) else {
             return Some(
@@ -125,11 +130,12 @@ impl NativeComponent for NativeCommitGraph {
                     .id("native-graph-empty")
                     .size_full()
                     .bg(bg)
+                    .text_size(px(subject_size))
                     .text_color(muted)
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child("No commit graph loaded")
+                    .child(ui_text("尚未加载提交图", "No commit graph loaded"))
                     .into_any_element(),
             );
         };
@@ -377,11 +383,11 @@ impl NativeComponent for NativeCommitGraph {
                             div()
                                 .px(px(6.0))
                                 .py(px(1.5))
-                                .rounded(px(4.0))
+                                .rounded(px(badge_radius))
                                 .border_1()
                                 .border_color(b_border)
                                 .bg(b_bg)
-                                .text_size(px(12.0))
+                                .text_size(px(meta_size))
                                 .text_color(b_fg)
                                 .child(SharedString::from(r.clone())),
                         );
@@ -393,7 +399,7 @@ impl NativeComponent for NativeCommitGraph {
                                 .flex_1()
                                 .overflow_hidden()
                                 .whitespace_nowrap()
-                                .text_size(px(13.0))
+                                .text_size(px(subject_size))
                                 .text_color(fg)
                                 .child(SharedString::from(node.subject.clone())),
                         )
@@ -402,22 +408,22 @@ impl NativeComponent for NativeCommitGraph {
                                 .w(px(108.0))
                                 .overflow_hidden()
                                 .whitespace_nowrap()
-                                .text_size(px(12.0))
+                                .text_size(px(meta_size))
                                 .text_color(meta_color)
                                 .child(SharedString::from(node.author.clone())),
                         )
                         .child(
                             div()
                                 .w(px(68.0))
-                                .text_size(px(12.0))
+                                .text_size(px(meta_size))
                                 .text_color(meta_color)
                                 .child(SharedString::from(node.time_ago.clone())),
                         )
                         .child(
                             div()
                                 .w(px(64.0))
-                                .font_family("Consolas")
-                                .text_size(px(12.0))
+                                .font_family(mono_font.clone())
+                                .text_size(px(meta_size))
                                 .text_color(meta_color)
                                 .child(SharedString::from(node.short_oid.clone())),
                         )

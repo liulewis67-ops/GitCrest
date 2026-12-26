@@ -5,7 +5,7 @@
 
 import { computed, effect, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import { Button } from "../../components";
+import { Button, Icon } from "../../components";
 import { t, uiText, type MessageKey } from "../../domain/i18n";
 import {
   appearancePreferences,
@@ -289,7 +289,7 @@ export function ThemeEditorView(props: ThemeEditorViewProps) {
               </View>
             ))}
           </View>
-          <Text class={`text-[11px] ${palette().textMuted}`}>{() => t("editor.baseHelp")}</Text>
+          <Text class={`text-[12px] ${palette().textMuted}`}>{() => t("editor.baseHelp")}</Text>
         </View>
       </View>
 
@@ -382,9 +382,11 @@ export function ThemeEditorView(props: ThemeEditorViewProps) {
           class={`px-4 py-3 flex-row items-center justify-between cursor-pointer rounded-[8px] ${palette().hoverSoft}`}
         >
           <View class="flex-row items-center gap-2">
-            <Text class={`text-[12px] font-mono ${palette().textMuted}`}>
-              {() => (advancedOpen() ? "▾" : "▸")}
-            </Text>
+            <Icon
+              name={() => (advancedOpen() ? "chevronDown" : "chevronRight")}
+              size={13}
+              tone="muted"
+            />
             <Text class={`text-[13px] font-semibold ${palette().text}`}>
               {() => t("editor.advanced", { count: pinnedCount() })}
             </Text>
@@ -402,7 +404,7 @@ export function ThemeEditorView(props: ThemeEditorViewProps) {
                       {() => t(`editor.group.${group.id}` as MessageKey)}
                     </Text>
                     {group.id === "graph" ? (
-                      <Text class={`text-[11px] ${palette().textMuted}`}>
+                      <Text class={`text-[12px] ${palette().textMuted}`}>
                         {() => t("editor.group.graphHelp")}
                       </Text>
                     ) : null}
@@ -543,7 +545,7 @@ export function ThemeEditorView(props: ThemeEditorViewProps) {
                     }`}
                   >
                     <Text
-                      class={`text-[11px] ${
+                      class={`text-[12px] ${
                         draft().style?.[field] === undefined
                           ? `font-semibold ${palette().text}`
                           : palette().textMuted
@@ -562,7 +564,7 @@ export function ThemeEditorView(props: ThemeEditorViewProps) {
                       }`}
                     >
                       <Text
-                        class={`text-[11px] ${
+                        class={`text-[12px] ${
                           draft().style?.[field] === opt
                             ? `font-semibold ${palette().text}`
                             : palette().textMuted
@@ -740,7 +742,7 @@ export function ThemeEditorView(props: ThemeEditorViewProps) {
                     {t(`editor.check.${check.id}` as MessageKey)}
                   </Text>
                   <Text
-                    class={`text-[11px] font-mono ${
+                    class={`text-[12px] font-mono ${
                       check.passes ? palette().successText : palette().warningText
                     }`}
                   >

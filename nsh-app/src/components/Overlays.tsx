@@ -190,7 +190,7 @@ export function ContextMenu(props: ContextMenuProps) {
               {item.label}
             </Text>
             {item.disabled && item.hint ? (
-              <Text class={`text-[11px] ${p.textMuted}`}>{item.hint}</Text>
+              <Text class={`text-[12px] ${p.textMuted}`}>{item.hint}</Text>
             ) : null}
           </View>
         </View>

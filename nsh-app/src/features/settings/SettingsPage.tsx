@@ -16,7 +16,7 @@ import {
   type SigningDto,
   type SigningTestDto,
 } from "../../api/native";
-import { Badge, Button, Icon, IconButton, ShortcutRecorder } from "../../components";
+import { Badge, Button, Icon, IconButton, Kbd, ShortcutRecorder } from "../../components";
 import { formatCoreError, localeSignal, setLocale, t, uiText, type MessageKey } from "../../domain/i18n";
 import { displayShortcut, shortcutActions, shortcutGroups } from "../../domain/shortcuts";
 import {
@@ -396,11 +396,8 @@ export function SettingsPage() {
           </Text>
         </View>
         <View class="flex-row items-center gap-2">
-          <View
-            onPress={closeSettings}
-            class={`px-1.5 py-[2px] rounded-[4px] border cursor-pointer ${palette().borderStrong} ${palette().canvas}`}
-          >
-            <Text class={`text-[11px] leading-none font-mono ${palette().textMuted}`}>Esc</Text>
+          <View onPress={closeSettings} class="cursor-pointer">
+            <Kbd label="Esc" />
           </View>
           <IconButton
             svgIcon="close"
@@ -774,40 +771,6 @@ export function SettingsPage() {
                           size="xs"
                           active={() => fullFileDiffMode()}
                           onPress={toggleFullFileDiffMode}
-                        />
-                      </View>
-
-                      <View class={`pt-3 border-t ${palette().border} flex-row items-center justify-between`}>
-                        <View class="flex-col gap-0.5">
-                          <Text class={`text-[13px] font-medium ${palette().text}`}>
-                            {() => uiText("忽略空白字符变化", "Ignore whitespace changes")}
-                          </Text>
-                          <Text class={`text-[12px] ${palette().textMuted}`}>
-                            {() => uiText("减少缩进或行尾空格调整带来的视觉干扰。", "Reduce visual noise from indentation or trailing space edits.")}
-                          </Text>
-                        </View>
-                        <Button
-                          label={() => (ignoreWhitespace() ? uiText("已开启", "On") : uiText("已关闭", "Off"))}
-                          size="xs"
-                          active={() => ignoreWhitespace()}
-                          onPress={toggleIgnoreWhitespace}
-                        />
-                      </View>
-
-                      <View class={`pt-3 border-t ${palette().border} flex-row items-center justify-between`}>
-                        <View class="flex-col gap-0.5">
-                          <Text class={`text-[13px] font-medium ${palette().text}`}>
-                            {() => uiText("折叠未改动区域", "Collapse unchanged regions")}
-                          </Text>
-                          <Text class={`text-[12px] ${palette().textMuted}`}>
-                            {() => uiText("大文件中自动折叠无关代码段以聚焦审查。", "Fold unmodified sections in large files to focus review.")}
-                          </Text>
-                        </View>
-                        <Button
-                          label={() => (collapseUnchanged() ? uiText("已开启", "On") : uiText("已关闭", "Off"))}
-                          size="xs"
-                          active={() => collapseUnchanged()}
-                          onPress={toggleCollapseUnchanged}
                         />
                       </View>
                     </View>
@@ -1632,11 +1595,11 @@ export function SettingsPage() {
 
                         {/* Search Shortcuts Input (magnifying glass integrated inside input border) */}
                         <View
-                          class={`flex-row items-center gap-2 w-[260px] h-[30px] px-2.5 rounded-[5px] border ${palette().borderStrong} ${palette().canvas}`}
+                          class={`flex-row items-center gap-2 w-[260px] h-[30px] px-2.5 ${palette().radiusControl} border ${palette().borderStrong} ${palette().surfaceRaised}`}
                         >
                           <Icon name="search" size={14} tone="muted" />
                           <Input
-                            class={`flex-1 bg-transparent text-[13px] ${palette().text} placeholder:text-[#8693a2]`}
+                            class={`flex-1 bg-transparent text-[13px] ${palette().text} placeholder:text-[${palette().hex.textMuted}]`}
                             placeholder={t("settings.searchShortcuts")}
                             value={shortcutQuery()}
                             onChange={({ value }: { value: string }) => shortcutQuery.set(value)}

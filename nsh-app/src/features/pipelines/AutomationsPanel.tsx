@@ -11,7 +11,7 @@ import {
   type PipelineRunDto,
 } from "../../api/native";
 import { Badge, Button, IconButton } from "../../components";
-import { formatCoreError, uiText } from "../../domain/i18n";
+import { formatCoreError, t, uiText } from "../../domain/i18n";
 import { activeRepository, getOrCreateRepoScope, openDialog, pushNotice } from "../../stores";
 import { palette } from "../../theme/tokens";
 
@@ -664,7 +664,10 @@ export function AutomationsPanel() {
                       {run.ruleName} · {run.sourceBranch}
                     </Text>
                     <Text class={`text-[12px] ${palette().textMuted}`}>
-                      {run.steps.length} {uiText("步", "step(s)")} · {run.executionMode}
+                      {run.steps.length} {uiText("步", "step(s)")} ·{" "}
+                      {run.executionMode === "temporaryWorktree"
+                        ? t("pl.runs.worktree")
+                        : t("pl.runs.inPlace")}
                       {run.recovery ? ` · ${run.recovery}` : ""}
                     </Text>
                   </View>
@@ -709,7 +712,25 @@ export function AutomationsPanel() {
                       </>
                     ) : null}
                     <Badge
-                      label={run.status}
+                      label={
+                        run.status === "succeeded"
+                          ? uiText("成功", "Succeeded")
+                          : run.status === "failed"
+                            ? uiText("失败", "Failed")
+                            : run.status === "running"
+                              ? uiText("运行中", "Running")
+                              : run.status === "waitingForConflicts"
+                                ? uiText("等待解决冲突", "Waiting for conflicts")
+                                : run.status === "interrupted"
+                                  ? uiText("已中断", "Interrupted")
+                                  : run.status === "pendingConfirmation"
+                                    ? uiText("待确认", "Pending confirmation")
+                                    : run.status === "stopped"
+                                      ? uiText("已停止", "Stopped")
+                                      : run.status === "cancelled"
+                                        ? uiText("已取消", "Cancelled")
+                                        : run.status
+                      }
                       tone={
                         run.status === "succeeded"
                           ? "success"

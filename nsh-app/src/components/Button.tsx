@@ -14,7 +14,7 @@ export function makeTooltip(
     <Tooltip
       placement={placement}
       delay={420}
-      class={`px-2 py-1 rounded-[5px] border ${palette().borderStrong} ${palette().surfaceRaised} shadow-lg`}
+      class={`px-2 py-1 ${palette().radiusControl} border ${palette().borderStrong} ${palette().surfaceRaised} ${palette().shadowOverlay}`}
     >
       <Text class={`text-[12px] ${palette().text}`}>
         {() => (typeof label === "function" ? label() : label)}
@@ -51,7 +51,7 @@ function readString(value: string | (() => string)): string {
 export function Kbd(props: { label: string | (() => string) }) {
   return (
     <View
-      class={`px-1.5 py-[2px] rounded-[4px] border ${palette().borderStrong} ${palette().canvas}`}
+      class={`px-1.5 py-[2px] ${palette().radiusSm} border ${palette().borderStrong} ${palette().canvas}`}
     >
       <Text class={`text-[12px] leading-none font-mono ${palette().textMuted}`}>
         {() => readString(props.label)}
@@ -64,14 +64,6 @@ export function Button(props: ButtonProps) {
   const variant = props.variant ?? "secondary";
   const size = props.size ?? "sm";
 
-  const sizeClass =
-    size === "xs"
-      ? "h-[26px] px-2 rounded-[5px] gap-1.5"
-      : size === "md"
-        ? "h-[34px] px-3 rounded-[6px] gap-2"
-        : "h-[30px] px-2.5 rounded-[5px] gap-1.5";
-
-  const textSize = size === "xs" ? "text-[12px]" : "text-[13px]";
   const iconSize = size === "xs" ? 13 : 15;
 
   const iconTone = (): IconTone => {
@@ -89,6 +81,12 @@ export function Button(props: ButtonProps) {
       }}
       class={(() => {
         const p = palette();
+        const sizeClass =
+          size === "xs"
+            ? `h-[26px] px-2 ${p.radiusControl} gap-1.5`
+            : size === "md"
+              ? `h-[34px] px-3 ${p.radiusMd} gap-2`
+              : `h-[30px] px-2.5 ${p.radiusControl} gap-1.5`;
         const isDisabled = readBool(props.disabled);
         const isActive = readBool(props.active);
         const interact = isDisabled ? "opacity-55" : "cursor-pointer";
@@ -118,6 +116,7 @@ export function Button(props: ButtonProps) {
       <Text
         class={(() => {
           const p = palette();
+          const textSize = size === "xs" ? p.textCaption : p.textBody;
           const isDisabled = readBool(props.disabled);
           const isActive = readBool(props.active);
           const weight =
@@ -191,10 +190,10 @@ export function IconButton(props: IconButtonProps) {
             : isActive
               ? `${p.accentSoftBg} ${p.accentBorder}`
               : `${p.surfaceRaised} ${p.border} ${p.hoverSoft}`;
-          return `${box} items-center justify-center rounded-[5px] border ${bg} ${interact}`;
+          return `${box} items-center justify-center ${p.radiusControl} border ${bg} ${interact}`;
         }
         const bg = isActive && !isDisabled ? p.accentSoftBg : isDisabled ? "" : p.hoverSurface;
-        return `${box} items-center justify-center rounded-[5px] ${bg} ${interact}`;
+        return `${box} items-center justify-center ${p.radiusControl} ${bg} ${interact}`;
       })()}
     >
       {props.svgIcon ? (

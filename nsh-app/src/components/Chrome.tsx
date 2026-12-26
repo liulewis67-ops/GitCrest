@@ -21,6 +21,7 @@ import {
   toggleQuickSettings,
   toggleTaskDrawer,
   updateShortcutBinding,
+  windowBounds,
 } from "../stores";
 import {
   activeTheme,
@@ -461,10 +462,16 @@ export function TitlebarOverlays(props: TitlebarOverlaysProps) {
             {/* Click-outside backdrop sibling (never intercepts clicks inside the popover cards) */}
             <View onPress={closeTitlebarMenus} class="absolute inset-0" />
 
-            {/* Quick Settings Popover (anchored under Settings gear) */}
+            {/* Quick Settings Popover (anchored under Settings gear, platform & viewport aware) */}
             {showQuick ? (
               <View
-                class={`absolute top-[44px] right-[188px] w-[296px] rounded-[8px] border ${palette().borderStrong} ${palette().surfaceRaised} shadow-2xl p-3 flex-col gap-3`}
+                style={{
+                  right: Math.min(
+                    isMacPlatform() ? 12 : 150,
+                    Math.max(12, windowBounds().width - 308),
+                  ),
+                }}
+                class={`absolute top-[44px] w-[296px] ${palette().radiusDialog} border ${palette().borderStrong} ${palette().surfaceRaised} ${palette().shadowOverlay} p-3 flex-col gap-3`}
               >
                 {/* Theme Switcher (System / Dark / Light + active theme indicator) */}
                 <View class="flex-col gap-1.5">
@@ -472,7 +479,7 @@ export function TitlebarOverlays(props: TitlebarOverlaysProps) {
                     <Text class={`text-[12px] font-semibold ${palette().textMuted}`}>
                       {() => t("titlebar.theme")}
                     </Text>
-                    <Text class={`text-[11px] truncate ${palette().accentStrongText}`}>
+                    <Text class={`text-[12px] truncate ${palette().accentStrongText}`}>
                       {() => themeLabel(activeTheme())}
                     </Text>
                   </View>
@@ -570,8 +577,13 @@ export function TitlebarOverlays(props: TitlebarOverlaysProps) {
             {/* "+" New Repository Tab Popover */}
             {showNewRepo ? (
               <View
-                style={{ left: Math.min(116 + openRepositories().length * 144, 520) }}
-                class={`absolute top-[44px] w-[296px] rounded-[8px] border ${palette().borderStrong} ${palette().surfaceRaised} shadow-2xl p-1 flex-col gap-0.5`}
+                style={{
+                  left: Math.min(
+                    Math.max(12, (isMacPlatform() ? 176 : 116) + openRepositories().length * 144),
+                    Math.max(12, windowBounds().width - 312),
+                  ),
+                }}
+                class={`absolute top-[44px] w-[296px] ${palette().radiusDialog} border ${palette().borderStrong} ${palette().surfaceRaised} ${palette().shadowOverlay} p-1 flex-col gap-0.5`}
               >
                 <View
                   onPress={() => {

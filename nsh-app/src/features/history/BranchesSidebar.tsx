@@ -464,15 +464,15 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                     <View class="flex-row items-center gap-1">
                       {branch.isCurrent ? (
                         <View
-                          class={`px-1.5 py-0.5 rounded-full border ${palette().accentBorderSoft} ${palette().accentSoftBg}`}
+                          class={`px-1.5 py-[1px] rounded-[4px] border ${palette().border} ${palette().surfaceSoft}`}
                         >
-                          <Text class={`text-[11px] leading-none font-semibold ${palette().accentStrongText}`}>
+                          <Text class={`text-[12px] leading-tight font-semibold ${palette().textSecondary}`}>
                             HEAD
                           </Text>
                         </View>
                       ) : null}
                       {branch.ahead > 0 ? (
-                        <Text class={`text-[12px] font-mono ${palette().successText}`}>
+                        <Text class={`text-[12px] font-mono ${palette().accentStrongText}`}>
                           ↑{branch.ahead}
                         </Text>
                       ) : null}
@@ -748,7 +748,7 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                         ) : null}
                         {wt.locked ? <Icon name="lock" size={11} tone="muted" /> : null}
                       </View>
-                      <Text class={`text-[11px] truncate pl-4 ${palette().textMuted}`}>
+                      <Text class={`text-[12px] truncate pl-4 ${palette().textMuted}`}>
                         {wtName}
                       </Text>
                     </View>

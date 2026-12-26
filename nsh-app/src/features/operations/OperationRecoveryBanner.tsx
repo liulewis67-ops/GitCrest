@@ -6,6 +6,12 @@ import { GitCrest, type DurableOperationDto, type PipelineRunDto } from "../../a
 import { Badge, Button } from "../../components";
 import { formatCoreError, uiText } from "../../domain/i18n";
 import {
+  describeOperationStatus,
+  describeOperationWaitReason,
+  operationActionLabel,
+} from "../tasks/TaskOperationsSection";
+import { taskPhaseLabel } from "../tasks/taskPresentation";
+import {
   activeRepoId,
   activeRepository,
   pushNotice,
@@ -150,56 +156,64 @@ export function OperationRecoveryBanner() {
             ) : null}
 
             {/* Durable SQLite 0020-0023 Operations Recovery */}
-            {activeOps.map((op) => (
-              <View class="flex-row items-center justify-between gap-2">
-                <View class="flex-row items-center gap-2 flex-1 min-w-0">
-                  <Badge label={op.status} tone="warning" />
-                  <Text class={`text-[13px] font-medium ${palette().text}`}>
-                    {op.commandLabel}
-                  </Text>
-                  <Text class={`text-[12px] truncate ${palette().textSecondary}`}>
-                    {op.phase}
-                    {op.waitReason ? ` · ${op.waitReason}` : ""}
-                  </Text>
+            {activeOps.map((op) => {
+              const statusText = describeOperationStatus(op.status, op.allowedActions.length > 0);
+              const phaseText = taskPhaseLabel(op.phase);
+              const waitText = describeOperationWaitReason(op.waitReason);
+              return (
+                <View class="flex-row items-center justify-between gap-2">
+                  <View class="flex-row items-center gap-2 flex-1 min-w-0">
+                    <Badge label={statusText} tone="warning" />
+                    <Text class={`text-[13px] font-medium ${palette().text}`}>
+                      {op.commandLabel}
+                    </Text>
+                    <Text class={`text-[12px] truncate ${palette().textSecondary}`}>
+                      {phaseText}
+                      {waitText ? ` · ${waitText}` : ""}
+                    </Text>
+                  </View>
+                  <View class="flex-row items-center gap-1.5">
+                    {op.allowedActions.slice(0, 4).map((act) => {
+                      const label = operationActionLabel(act);
+                      return (
+                        <Button
+                          label={label}
+                          size="xs"
+                          variant="secondary"
+                          disabled={() => busy()}
+                          onPress={async () => {
+                            busy.set(true);
+                            try {
+                              await GitCrest.submitOperationAction(
+                                repoId,
+                                op.operationId,
+                                op.version,
+                                act,
+                              );
+                              pushNotice(
+                                "success",
+                                uiText("已提交恢复操作", "Submitted recovery action"),
+                                label,
+                              );
+                              void refreshTasks();
+                              await refreshOperations(repoId);
+                            } catch (err) {
+                              pushNotice(
+                                "error",
+                                uiText("恢复操作失败", "Recovery action failed"),
+                                formatCoreError(err),
+                              );
+                            } finally {
+                              busy.set(false);
+                            }
+                          }}
+                        />
+                      );
+                    })}
+                  </View>
                 </View>
-                <View class="flex-row items-center gap-1.5">
-                  {op.allowedActions.slice(0, 4).map((act) => (
-                    <Button
-                      label={act}
-                      size="xs"
-                      variant="secondary"
-                      disabled={() => busy()}
-                      onPress={async () => {
-                        busy.set(true);
-                        try {
-                          await GitCrest.submitOperationAction(
-                            repoId,
-                            op.operationId,
-                            op.version,
-                            act,
-                          );
-                          pushNotice(
-                            "success",
-                            uiText("已提交恢复操作", "Submitted recovery action"),
-                            act,
-                          );
-                          void refreshTasks();
-                          await refreshOperations(repoId);
-                        } catch (err) {
-                          pushNotice(
-                            "error",
-                            uiText("恢复操作失败", "Recovery action failed"),
-                            formatCoreError(err),
-                          );
-                        } finally {
-                          busy.set(false);
-                        }
-                      }}
-                    />
-                  ))}
-                </View>
-              </View>
-            ))}
+              );
+            })}
 
             {/* In-place / Recovery-required Pipeline Runs */}
             {activeRuns.map((run) => {

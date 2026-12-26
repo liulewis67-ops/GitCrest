@@ -511,7 +511,7 @@ function MainWindowApp() {
                   {item.label}
                 </Text>
                 {item.disabled && item.hint ? (
-                  <Text class={`text-[11px] ${p.textMuted}`}>{item.hint}</Text>
+                  <Text class={`text-[12px] ${p.textMuted}`}>{item.hint}</Text>
                 ) : null}
               </View>
             </View>
@@ -531,13 +531,13 @@ function MainWindowApp() {
                 top: clampedTop,
                 width: menuWidth,
               }}
-              class={`absolute z-50 rounded-[7px] border ${p.borderStrong} ${p.surfaceRaised} shadow-2xl flex-col overflow-hidden`}
+              class={`absolute z-50 rounded-[7px] border ${p.borderStrong} ${p.surfaceRaised} ${p.shadowOverlay} flex-col overflow-hidden`}
             >
               <View
                 class={`shrink-0 px-2.5 py-1.5 border-b ${p.border} ${p.surfaceSoft} flex-row items-center justify-between gap-2`}
               >
                 <View class="flex-row items-center gap-1.5 flex-1 min-w-0">
-                  <Text class={`text-[11px] font-mono font-semibold ${p.accentStrongText}`}>
+                  <Text class={`text-[12px] font-mono font-semibold ${p.accentStrongText}`}>
                     {target.oid.slice(0, 7)}
                   </Text>
                   <Text class={`text-[12px] truncate flex-1 ${p.textSecondary}`}>
@@ -670,7 +670,7 @@ function MainWindowApp() {
                   {item.label}
                 </Text>
                 {item.disabled && item.hint ? (
-                  <Text class={`text-[11px] ${p.textMuted}`}>{item.hint}</Text>
+                  <Text class={`text-[12px] ${p.textMuted}`}>{item.hint}</Text>
                 ) : null}
               </View>
             </View>
@@ -686,7 +686,7 @@ function MainWindowApp() {
             />
             <View
               style={{ left: clampedLeft, top: clampedTop, width: menuWidth }}
-              class={`absolute z-50 rounded-[7px] border ${p.borderStrong} ${p.surfaceRaised} shadow-2xl p-1 flex-col overflow-hidden`}
+              class={`absolute z-50 rounded-[7px] border ${p.borderStrong} ${p.surfaceRaised} ${p.shadowOverlay} p-1 flex-col overflow-hidden`}
             >
               <Scroll style={{ maxHeight: maxMenuHeight }}>
                 <View class="flex-col gap-0.5">

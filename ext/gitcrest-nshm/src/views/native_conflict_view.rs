@@ -21,25 +21,10 @@ use serde_json::{Value, json};
 use crate::{
     bridge::notify_conflict_changed,
     sessions::SESSIONS,
-    theme::{NativeThemePalette, current_palette},
+    theme::{NativeThemePalette, current_code_font_family, current_palette, ui_text},
 };
 
 pub const NAME: &str = "gitcrest.conflictView";
-
-fn monospace_family() -> &'static str {
-    #[cfg(target_os = "macos")]
-    {
-        "SF Mono"
-    }
-    #[cfg(target_os = "windows")]
-    {
-        "Consolas"
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        "monospace"
-    }
-}
 
 pub struct NativeConflictView {
     context: ComponentContext,
@@ -187,7 +172,8 @@ impl NativeComponent for NativeConflictView {
         let theirs_tint =
             NativeThemePalette::with_alpha(pal.green, if pal.is_dark { 0x24 } else { 0x18 });
         let code_size = pal.code_font_size.clamp(11.0, 20.0);
-        let row_h = (code_size + 7.0).clamp(20.0, 32.0);
+        let row_h = (code_size * 1.7).round().clamp(20.0, 34.0);
+        let mono_font = SharedString::from(current_code_font_family());
 
         let Some(session_arc) = SESSIONS.get_conflict(&self.session_id) else {
             return Some(
@@ -195,11 +181,12 @@ impl NativeComponent for NativeConflictView {
                     .id("native-conflict-empty")
                     .size_full()
                     .bg(bg)
+                    .text_size(px(pal.ui_font_size.clamp(12.0, 16.0)))
                     .text_color(muted)
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child("No active conflict session")
+                    .child(ui_text("当前无活动冲突会话", "No active conflict session"))
                     .into_any_element(),
             );
         };
@@ -335,7 +322,7 @@ impl NativeComponent for NativeConflictView {
 
         let left_pane = render_virtual_readonly_pane(
             "conflict-ours-list",
-            "Current (Ours)",
+            ui_text("当前版本 (Ours)", "Current (Ours)"),
             Arc::clone(&ours_lines),
             Arc::clone(&ours_hl),
             self.ours_scroll.clone(),
@@ -344,12 +331,13 @@ impl NativeComponent for NativeConflictView {
             fg,
             muted,
             ours_tint,
+            mono_font.clone(),
             code_size,
             row_h,
         );
         let right_pane = render_virtual_readonly_pane(
             "conflict-theirs-list",
-            "Incoming (Theirs)",
+            ui_text("传入版本 (Theirs)", "Incoming (Theirs)"),
             Arc::clone(&theirs_lines),
             Arc::clone(&theirs_hl),
             self.theirs_scroll.clone(),
@@ -358,15 +346,16 @@ impl NativeComponent for NativeConflictView {
             fg,
             muted,
             theirs_tint,
+            mono_font.clone(),
             code_size,
             row_h,
         );
 
         let left_gutter = div()
-            .w(px(52.0))
+            .w(px(54.0))
             .h_full()
             .bg(gutter_bg)
-            .border_r_1()
+            .border_x_1()
             .border_color(border_col)
             .flex()
             .flex_col()
@@ -376,7 +365,7 @@ impl NativeComponent for NativeConflictView {
             .when(blocks_count > 0, |d| {
                 d.child(make_action_btn(
                     SharedString::from("conflict-accept-ours"),
-                    "Ours",
+                    ui_text("当前", "Ours"),
                     "ours",
                     active_block_idx,
                     Arc::clone(&session_arc),
@@ -388,7 +377,7 @@ impl NativeComponent for NativeConflictView {
                 ))
                 .child(make_action_btn(
                     SharedString::from("conflict-accept-both"),
-                    "Both",
+                    ui_text("双方", "Both"),
                     "both",
                     active_block_idx,
                     Arc::clone(&session_arc),
@@ -401,10 +390,10 @@ impl NativeComponent for NativeConflictView {
             });
 
         let right_gutter = div()
-            .w(px(52.0))
+            .w(px(54.0))
             .h_full()
             .bg(gutter_bg)
-            .border_l_1()
+            .border_x_1()
             .border_color(border_col)
             .flex()
             .flex_col()
@@ -414,7 +403,7 @@ impl NativeComponent for NativeConflictView {
             .when(blocks_count > 0, |d| {
                 d.child(make_action_btn(
                     SharedString::from("conflict-accept-theirs"),
-                    "Theirs",
+                    ui_text("传入", "Theirs"),
                     "theirs",
                     active_block_idx,
                     Arc::clone(&session_arc),
@@ -426,7 +415,7 @@ impl NativeComponent for NativeConflictView {
                 ))
                 .child(make_action_btn(
                     SharedString::from("conflict-smart-merge"),
-                    "Auto",
+                    ui_text("智能", "Auto"),
                     "smart",
                     active_block_idx,
                     Arc::clone(&session_arc),
@@ -454,9 +443,12 @@ impl NativeComponent for NativeConflictView {
         let ui_rev_compact = ui_rev.clone();
 
         let header_title = if blocks_count > 0 {
-            format!("Result · #{active_block_idx}/{blocks_count} (L{active_line})")
+            format!(
+                "{} · #{active_block_idx}/{blocks_count} (L{active_line})",
+                ui_text("合并结果", "Result")
+            )
         } else {
-            "Result · 0 conflicts".to_owned()
+            ui_text("合并结果 · 0 处冲突", "Result · 0 conflicts").to_owned()
         };
 
         let center_pane = div()
@@ -468,7 +460,7 @@ impl NativeComponent for NativeConflictView {
             .overflow_hidden()
             .child(
                 div()
-                    .h(px(28.0))
+                    .h(px(36.0))
                     .px(px(10.0))
                     .bg(pane_hdr)
                     .border_b_1()
@@ -496,9 +488,9 @@ impl NativeComponent for NativeConflictView {
                                         .xsmall()
                                         .ghost()
                                         .label(if show_theirs_compact {
-                                            "Show Ours"
+                                            ui_text("显示当前", "Show Ours")
                                         } else {
-                                            "Show Theirs"
+                                            ui_text("显示传入", "Show Theirs")
                                         })
                                         .on_click(move |_, _, cx| {
                                             let mut flag = compact_toggle_ref
@@ -518,7 +510,7 @@ impl NativeComponent for NativeConflictView {
                                     Button::new("conflict-prev-block")
                                         .xsmall()
                                         .ghost()
-                                        .label("Prev")
+                                        .label(ui_text("上一处", "Prev"))
                                         .on_click(move |_, _, cx| {
                                             let next_idx = {
                                                 let mut cur = active_prev_ref
@@ -549,7 +541,7 @@ impl NativeComponent for NativeConflictView {
                                     Button::new("conflict-next-block")
                                         .xsmall()
                                         .ghost()
-                                        .label("Next")
+                                        .label(ui_text("下一处", "Next"))
                                         .on_click(move |_, _, cx| {
                                             let next_idx = {
                                                 let mut cur = active_next_ref
@@ -576,7 +568,7 @@ impl NativeComponent for NativeConflictView {
                             .when(can_undo, |d| {
                                 d.child(make_action_btn(
                                     SharedString::from("conflict-undo"),
-                                    "Undo",
+                                    ui_text("撤销", "Undo"),
                                     "undo",
                                     active_block_idx,
                                     Arc::clone(&session_arc),
@@ -590,7 +582,7 @@ impl NativeComponent for NativeConflictView {
                             .when(can_redo, |d| {
                                 d.child(make_action_btn(
                                     SharedString::from("conflict-redo"),
-                                    "Redo",
+                                    ui_text("重做", "Redo"),
                                     "redo",
                                     active_block_idx,
                                     Arc::clone(&session_arc),
@@ -607,6 +599,10 @@ impl NativeComponent for NativeConflictView {
                 div()
                     .flex_1()
                     .size_full()
+                    .bg(rgb(pal.surface))
+                    .text_color(fg)
+                    .font_family(mono_font.clone())
+                    .text_size(px(code_size))
                     .p(px(4.0))
                     .child(Editor::new(&editor_entity).h_full().w_full().appearance(false)),
             );
@@ -651,6 +647,7 @@ fn render_virtual_readonly_pane(
     fg: gpui_kit::Rgba,
     muted: gpui_kit::Rgba,
     accent_tint: gpui_kit::Rgba,
+    mono_font: SharedString,
     code_size: f32,
     row_h: f32,
 ) -> gpui_kit::Div {
@@ -704,14 +701,12 @@ fn render_virtual_readonly_pane(
         .flex_1()
         .min_w(px(160.0))
         .h_full()
-        .border_x_1()
-        .border_color(border_col)
         .flex()
         .flex_col()
         .overflow_hidden()
         .child(
             div()
-                .h(px(28.0))
+                .h(px(36.0))
                 .px(px(10.0))
                 .bg(hdr_bg)
                 .border_b_1()
@@ -726,7 +721,7 @@ fn render_virtual_readonly_pane(
             div()
                 .flex_1()
                 .size_full()
-                .font_family(monospace_family())
+                .font_family(mono_font)
                 .text_size(px(code_size))
                 .child(list),
         )

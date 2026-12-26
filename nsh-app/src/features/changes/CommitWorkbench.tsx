@@ -237,7 +237,7 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
             class={`shrink-0 px-2.5 py-1 rounded-[5px] border ${palette().accentBorder} ${palette().accentSoftBg} flex-row items-center gap-1.5`}
           >
             <Icon name="info" size={12} tone="accentStrong" />
-            <Text class={`text-[11.5px] flex-1 truncate ${palette().textSecondary}`}>
+            <Text class={`text-[12px] flex-1 truncate ${palette().textSecondary}`}>
               {() =>
                 uiText(
                   "将替换最近一次提交；随后推送会使用 --force-with-lease。",
@@ -457,7 +457,7 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
               onChange={({ value }: { value: string }) => props.scope.commitDescription.set(value)}
             />
             <View class="shrink-0 flex-row items-center gap-1 flex-wrap">
-              <Text class={`text-[11px] mr-0.5 ${palette().textMuted}`}>
+              <Text class={`text-[12px] mr-0.5 ${palette().textMuted}`}>
                 {() => uiText("模板:", "Prefix:")}
               </Text>
               {COMMIT_TEMPLATES.map((tpl) => {
@@ -475,7 +475,7 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
                     }`}
                   >
                     <Text
-                      class={`text-[11px] font-mono ${
+                      class={`text-[12px] font-mono ${
                         active() ? palette().accentStrongText : palette().textMuted
                       }`}
                     >
@@ -513,14 +513,14 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
         }
         return (
           <View class="shrink-0 flex-row items-center justify-between gap-2">
-            <Text class={`text-[11px] font-mono truncate ${palette().textMuted}`}>
+            <Text class={`text-[12px] font-mono truncate ${palette().textMuted}`}>
               {`→ ${targetLabel}`}
             </Text>
             <View class="flex-row items-center gap-1.5 shrink-0">
               {hint ? (
-                <Text class={`text-[11px] ${palette().textMuted}`}>{hint}</Text>
+                <Text class={`text-[12px] ${palette().textMuted}`}>{hint}</Text>
               ) : (
-                <Text class={`text-[11px] ${palette().textMuted}`}>
+                <Text class={`text-[12px] ${palette().textMuted}`}>
                   {uiText(
                     `已选 ${summary.selectedCount} 个文件`,
                     `${summary.selectedCount} selected`,
@@ -532,7 +532,7 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
                   onPress={() => props.scope.selectAllForCommit(true)}
                   class="cursor-pointer"
                 >
-                  <Text class={`text-[11px] font-medium ${palette().accentStrongText}`}>
+                  <Text class={`text-[12px] font-medium ${palette().accentStrongText}`}>
                     {() => uiText("全选", "Select all")}
                   </Text>
                 </View>

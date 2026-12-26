@@ -6,7 +6,10 @@ use gpui_kit::{
 use nsh_platform_gpui::{ComponentContext, NativeComponent};
 use serde_json::Value;
 
-use crate::{sessions::SESSIONS, theme::current_palette};
+use crate::{
+    sessions::SESSIONS,
+    theme::{current_code_font_family, current_palette, ui_text},
+};
 
 pub const NAME: &str = "gitcrest.logConsole";
 
@@ -86,6 +89,10 @@ impl NativeComponent for NativeLogConsole {
         let fg_warn = rgb(pal.amber);
         let fg_ok = rgb(pal.green);
         let fg_cmd = rgb(pal.text);
+        let code_size = pal.code_font_size.clamp(12.0, 20.0);
+        let row_h = (code_size * 1.65).round().clamp(20.0, 32.0);
+        let container_radius = (6.0 * pal.radius_scale).round().clamp(0.0, 12.0);
+        let mono_font = SharedString::from(current_code_font_family());
 
         let Some(console_arc) = SESSIONS.get_log_console(&self.console_id) else {
             return Some(
@@ -97,8 +104,8 @@ impl NativeComponent for NativeLogConsole {
                 .justify_center()
                 .bg(bg)
                 .text_color(fg_muted)
-                .text_xs()
-                .child("No execution log output yet.")
+                .text_size(px(12.0))
+                .child(ui_text("暂无执行日志输出。", "No execution log output yet."))
                 .into_any_element(),
             );
         };
@@ -138,14 +145,15 @@ impl NativeComponent for NativeLogConsole {
 
                     items.push(
                         div()
-                            .h(px(20.0))
+                            .h(px(row_h))
                             .w_full()
                             .flex()
                             .flex_row()
                             .items_center()
                             .px(px(10.0))
                             .gap(px(10.0))
-                            .text_xs()
+                            .font_family(mono_font.clone())
+                            .text_size(px(code_size))
                             .child(
                                 div()
                                     .w(px(36.0))
@@ -178,7 +186,7 @@ impl NativeComponent for NativeLogConsole {
                 .bg(bg)
                 .border_1()
                 .border_color(border)
-                .rounded(px(6.0))
+                .rounded(px(container_radius))
                 .overflow_hidden()
             .child(
                 div()
@@ -192,12 +200,12 @@ impl NativeComponent for NativeLogConsole {
                     .bg(header_bg)
                     .border_b_1()
                     .border_color(border)
-                    .text_xs()
+                    .text_size(px(12.0))
                     .child(
                         div()
                             .text_color(fg_text)
                             .child(SharedString::from(if title.is_empty() {
-                                "Execution Log".to_owned()
+                                ui_text("执行日志", "Execution Log").to_owned()
                             } else {
                                 title
                             })),
@@ -205,7 +213,10 @@ impl NativeComponent for NativeLogConsole {
                     .child(
                         div()
                             .text_color(fg_muted)
-                            .child(SharedString::from(format!("{line_count} lines"))),
+                            .child(SharedString::from(format!(
+                                "{line_count} {}",
+                                ui_text("行", "lines")
+                            ))),
                     ),
             )
             .child(if line_count == 0 {
@@ -214,9 +225,9 @@ impl NativeComponent for NativeLogConsole {
                     .flex_1()
                     .items_center()
                     .justify_center()
-                    .text_xs()
+                    .text_size(px(12.0))
                     .text_color(fg_muted)
-                    .child("Waiting for output…")
+                    .child(ui_text("等待输出…", "Waiting for output…"))
                     .into_any_element()
             } else {
                 list.into_any_element()
