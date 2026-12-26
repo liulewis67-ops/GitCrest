@@ -349,19 +349,21 @@ export interface WindowControlsProps {
 export function WindowControls(props: WindowControlsProps) {
   return (
     <View desktop={{ windowDrag: false }} class="flex-row items-center h-full gap-1">
-      {/* Search commands button */}
+      {/* Search commands pill — soft borderless trigger with quiet inline shortcut */}
       <View
         onPress={() => {
           closeTitlebarMenus();
           toggleCommandPalette();
         }}
-        class={`flex-row items-center gap-2 h-[28px] px-2.5 rounded-[5px] border cursor-pointer ${palette().border} ${palette().surface} ${palette().hoverSurface}`}
+        class={`flex-row items-center gap-2 h-[26px] px-3 rounded-full cursor-pointer ${palette().surfaceSoft} ${palette().hoverSurface}`}
       >
-        <Icon name="search" size={14} tone="secondary" />
-        <Text class={`text-[13px] ${palette().textSecondary}`}>
+        <Icon name="search" size={13} tone="muted" />
+        <Text class={`text-[12px] ${palette().textSecondary}`}>
           {() => t("titlebar.searchCommands")}
         </Text>
-        <Kbd label={() => displayShortcut(shortcutPreferences().commandPalette)} />
+        <Text class={`text-[12px] font-mono opacity-75 ${palette().textMuted}`}>
+          {() => displayShortcut(shortcutPreferences().commandPalette)}
+        </Text>
       </View>
 
       {/* Tasks button */}

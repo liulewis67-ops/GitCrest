@@ -626,10 +626,10 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                           <View
                             style={{ paddingLeft: indentPx }}
                             onContextMenu={(event?: PointerPositionEvent) => openFileMenuAt(event)}
-                            class={`flex-row items-center gap-1 pr-1.5 min-h-[28px] my-[1px] rounded-[5px] border ${
+                            class={`flex-row items-center gap-1 pr-1.5 min-h-[28px] my-[1px] rounded-[6px] ${
                               isSelectedFile()
-                                ? `${palette().accentSoftBg} ${palette().accentBorderSoft}`
-                                : `border-transparent ${palette().fileRowBg} ${palette().hoverAccentSoft}`
+                                ? palette().accentSoftBg
+                                : palette().hoverSoft
                             }`}
                           >
                             {/* 22x22 Comfortable Tap Target around 14x14 Commit Selection Checkbox */}
@@ -840,24 +840,26 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                     }}
                   </View>
 
-                  {/* Segmented Unstaged | Staged Scope Switch */}
+                  {/* Borderless Soft Pill Switch: Unstaged | Staged */}
                   <View
-                    class={`flex-row items-stretch rounded-[5px] border overflow-hidden ${palette().border}`}
+                    class={`flex-row items-center gap-0.5 p-[2px] rounded-full ${
+                      palette().mode === "dark" ? palette().canvas : palette().surfaceSoft
+                    }`}
                   >
                     <View
                       onPress={() =>
                         void props.scope.openFileDiff(props.scope.selectedFilePath(), "workingTree")
                       }
-                      class={`px-2 py-0.5 cursor-pointer ${
+                      class={`px-2.5 h-[22px] justify-center rounded-full cursor-pointer ${
                         props.scope.diffScope() === "workingTree"
-                          ? palette().accentSoftBg
-                          : palette().hoverSoft
+                          ? `${palette().surfaceRaised} shadow-sm`
+                          : palette().hoverSurface
                       }`}
                     >
                       <Text
                         class={`text-[12px] ${
                           props.scope.diffScope() === "workingTree"
-                            ? `font-medium ${palette().accentStrongText}`
+                            ? `font-medium ${palette().text}`
                             : palette().textMuted
                         }`}
                       >
@@ -868,16 +870,16 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                       onPress={() =>
                         void props.scope.openFileDiff(props.scope.selectedFilePath(), "index")
                       }
-                      class={`px-2 py-0.5 border-l cursor-pointer ${palette().border} ${
+                      class={`px-2.5 h-[22px] justify-center rounded-full cursor-pointer ${
                         props.scope.diffScope() === "index"
-                          ? palette().accentSoftBg
-                          : palette().hoverSoft
+                          ? `${palette().surfaceRaised} shadow-sm`
+                          : palette().hoverSurface
                       }`}
                     >
                       <Text
                         class={`text-[12px] ${
                           props.scope.diffScope() === "index"
-                            ? `font-medium ${palette().accentStrongText}`
+                            ? `font-medium ${palette().text}`
                             : palette().textMuted
                         }`}
                       >
@@ -925,20 +927,24 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                     ) : null
                   }
 
-                  {/* Segmented Split | Unified Toggle */}
+                  {/* Borderless Soft Pill Toggle: Split | Unified */}
                   <View
-                    class={`flex-row items-stretch rounded-[5px] border overflow-hidden ${palette().border}`}
+                    class={`flex-row items-center gap-0.5 p-[2px] rounded-full ${
+                      palette().mode === "dark" ? palette().canvas : palette().surfaceSoft
+                    }`}
                   >
                     <View
                       onPress={() => setDiffLayout("split")}
-                      class={`px-2 py-0.5 cursor-pointer ${
-                        diffLayout() === "split" ? palette().accentSoftBg : palette().hoverSoft
+                      class={`px-2.5 h-[22px] justify-center rounded-full cursor-pointer ${
+                        diffLayout() === "split"
+                          ? `${palette().surfaceRaised} shadow-sm`
+                          : palette().hoverSurface
                       }`}
                     >
                       <Text
                         class={`text-[12px] ${
                           diffLayout() === "split"
-                            ? `font-medium ${palette().accentStrongText}`
+                            ? `font-medium ${palette().text}`
                             : palette().textMuted
                         }`}
                       >
@@ -947,14 +953,16 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                     </View>
                     <View
                       onPress={() => setDiffLayout("unified")}
-                      class={`px-2 py-0.5 border-l cursor-pointer ${palette().border} ${
-                        diffLayout() === "unified" ? palette().accentSoftBg : palette().hoverSoft
+                      class={`px-2.5 h-[22px] justify-center rounded-full cursor-pointer ${
+                        diffLayout() === "unified"
+                          ? `${palette().surfaceRaised} shadow-sm`
+                          : palette().hoverSurface
                       }`}
                     >
                       <Text
                         class={`text-[12px] ${
                           diffLayout() === "unified"
-                            ? `font-medium ${palette().accentStrongText}`
+                            ? `font-medium ${palette().text}`
                             : palette().textMuted
                         }`}
                       >

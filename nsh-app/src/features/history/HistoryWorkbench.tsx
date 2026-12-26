@@ -385,18 +385,22 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
                       </View>
                       <View class="flex-row items-center gap-1.5">
                         <View
-                          class={`flex-row items-stretch rounded-[5px] border overflow-hidden ${palette().border}`}
+                          class={`flex-row items-center gap-0.5 p-[2px] rounded-full ${
+                            palette().mode === "dark" ? palette().canvas : palette().surfaceSoft
+                          }`}
                         >
                           <View
                             onPress={() => setDiffLayout("split")}
-                            class={`px-2 py-0.5 cursor-pointer ${
-                              diffLayout() === "split" ? palette().accentSoftBg : palette().hoverSoft
+                            class={`px-2.5 h-[22px] justify-center rounded-full cursor-pointer ${
+                              diffLayout() === "split"
+                                ? `${palette().surfaceRaised} shadow-sm`
+                                : palette().hoverSurface
                             }`}
                           >
                             <Text
                               class={`text-[12px] ${
                                 diffLayout() === "split"
-                                  ? `font-medium ${palette().accentStrongText}`
+                                  ? `font-medium ${palette().text}`
                                   : palette().textMuted
                               }`}
                             >
@@ -405,14 +409,16 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
                           </View>
                           <View
                             onPress={() => setDiffLayout("unified")}
-                            class={`px-2 py-0.5 border-l cursor-pointer ${palette().border} ${
-                              diffLayout() === "unified" ? palette().accentSoftBg : palette().hoverSoft
+                            class={`px-2.5 h-[22px] justify-center rounded-full cursor-pointer ${
+                              diffLayout() === "unified"
+                                ? `${palette().surfaceRaised} shadow-sm`
+                                : palette().hoverSurface
                             }`}
                           >
                             <Text
                               class={`text-[12px] ${
                                 diffLayout() === "unified"
-                                  ? `font-medium ${palette().accentStrongText}`
+                                  ? `font-medium ${palette().text}`
                                   : palette().textMuted
                               }`}
                             >

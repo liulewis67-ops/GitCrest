@@ -284,10 +284,10 @@ export function CommitInspector(props: CommitInspectorProps) {
                 const parts = splitFilePath(file.path);
                 return (
                   <View
-                    class={`flex-row items-center justify-between px-2 py-1.5 my-[1px] rounded-[5px] border gap-1.5 cursor-pointer ${
+                    class={`flex-row items-center justify-between px-2 py-1.5 my-[1px] rounded-[6px] gap-1.5 cursor-pointer ${
                       isSelected()
-                        ? `${palette().accentSoftBg} ${palette().accentBorderSoft}`
-                        : `border-transparent ${palette().fileRowBg} ${palette().hoverAccentSoft}`
+                        ? palette().accentSoftBg
+                        : palette().hoverSoft
                     }`}
                   >
                     <View

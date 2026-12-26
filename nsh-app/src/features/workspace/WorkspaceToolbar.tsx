@@ -153,38 +153,38 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
           <View
             class={`h-[44px] flex-row items-center justify-between px-3 border-b ${palette().border} ${palette().surface} gap-3`}
           >
-            {/* Left: Repository Context (Worktree Switcher + Branch Switcher) | Sync Group (Fetch / Pull / Push) + Fetch All */}
-            <View class="flex-row items-center gap-2 flex-1 min-w-0">
-              {/* Context group matching v0.1.13 (`WorktreeSwitcher` + `BranchSelector`) */}
-              <View class={`flex-row items-center gap-1 pr-2 border-r ${palette().border} min-w-0`}>
-                {/* Worktree Switcher Trigger (always shown like v0.1.13) */}
+            {/* Left: Borderless Context Breadcrumb (Worktree / Branch) · Hairline · Borderless Sync Actions */}
+            <View class="flex-row items-center gap-1.5 flex-1 min-w-0">
+              {/* Context group: quiet borderless breadcrumb instead of nested boxes */}
+              <View class="flex-row items-center gap-0.5 min-w-0">
                 {wtName ? (
-                  <View
-                    tooltip={makeTooltip(() => t("wts.title", { path: wtPath }))}
-                    onPress={() => toggleWorktreePicker(repo.repoId)}
-                    class={`flex-row items-center gap-1.5 h-[30px] px-2 rounded-[5px] border cursor-pointer max-w-[160px] ${
-                      wtPickerOpen
-                        ? `${palette().accentSoftBg} ${palette().accentBorder}`
-                        : `border-transparent ${palette().hoverSurface}`
-                    }`}
-                  >
-                    <Icon
-                      name="folder"
-                      size={14}
-                      tone={wtPickerOpen ? "accentStrong" : "muted"}
-                    />
-                    <Text
-                      class={`text-[13px] truncate ${
-                        wtPickerOpen ? `font-medium ${palette().text}` : palette().textSecondary
+                  <>
+                    <View
+                      tooltip={makeTooltip(() => t("wts.title", { path: wtPath }))}
+                      onPress={() => toggleWorktreePicker(repo.repoId)}
+                      class={`flex-row items-center gap-1.5 h-[28px] px-2 rounded-[6px] cursor-pointer max-w-[156px] ${
+                        wtPickerOpen ? palette().accentSoftBg : palette().hoverSoft
                       }`}
                     >
-                      {wtName}
-                    </Text>
-                    <Icon name="chevronDown" size={11} tone="muted" />
-                  </View>
+                      <Icon
+                        name="folder"
+                        size={14}
+                        tone={wtPickerOpen ? "accentStrong" : "muted"}
+                      />
+                      <Text
+                        class={`text-[13px] truncate ${
+                          wtPickerOpen ? `font-medium ${palette().text}` : palette().textSecondary
+                        }`}
+                      >
+                        {wtName}
+                      </Text>
+                      <Icon name="chevronDown" size={11} tone="muted" />
+                    </View>
+                    <Text class={`text-[13px] px-0.5 opacity-45 ${palette().textMuted}`}>/</Text>
+                  </>
                 ) : null}
 
-                {/* Branch Selector Dropdown Trigger */}
+                {/* Branch Selector: borderless quiet trigger (tint only when active or detached) */}
                 <View
                   tooltip={makeTooltip(() =>
                     repo.detached
@@ -192,12 +192,12 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
                       : `${t("picker.branch")}: ${repo.branch || t("page.unbornBranch")}`,
                   )}
                   onPress={() => toggleBranchPicker(repo.repoId)}
-                  class={`flex-row items-center gap-1.5 h-[30px] px-2.5 rounded-[5px] border cursor-pointer max-w-[230px] ${
+                  class={`flex-row items-center gap-1.5 h-[28px] px-2 rounded-[6px] cursor-pointer max-w-[230px] ${
                     repo.detached
-                      ? `${palette().warningBorder} ${palette().warningBg}`
+                      ? palette().warningBg
                       : branchPickerOpen
-                        ? `${palette().accentSoftBg} ${palette().accentBorder}`
-                        : `${palette().surfaceRaised} ${palette().border} ${palette().hoverSurface}`
+                        ? palette().accentSoftBg
+                        : palette().hoverSoft
                   }`}
                 >
                   <Icon
@@ -215,100 +215,115 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
                       : repo.branch || t("page.unbornBranch")}
                   </Text>
                   {!repo.detached && repo.head ? (
-                    <View class={`px-1.5 py-[1px] rounded-[4px] border ${palette().border} ${palette().surfaceSoft}`}>
-                      <Text class={`text-[12px] leading-tight font-semibold ${palette().textSecondary}`}>
+                    <View class={`px-1.5 py-[2px] rounded-[4px] ${palette().surfaceSoft}`}>
+                      <Text class={`text-[12px] leading-none font-medium ${palette().textMuted}`}>
                         HEAD
                       </Text>
                     </View>
                   ) : null}
-                  <Icon name="chevronDown" size={12} tone="muted" />
+                  <Icon name="chevronDown" size={11} tone="muted" />
                 </View>
               </View>
 
-              {/* Segmented Sync Group: Fetch | Pull | Push */}
-              <View
-                class={`flex-row items-stretch h-[30px] rounded-[5px] border overflow-hidden ${palette().borderStrong} ${palette().surfaceRaised}`}
-              >
+              {/* Delicate 16px vertical hairline divider */}
+              <View class={`h-[16px] w-[1px] mx-1 ${palette().mode === "dark" ? "bg-[#ffffff]/10" : "bg-[#000000]/10"}`} />
+
+              {/* Flat Icon + Label Sync Actions (no heavy bordered rectangle; highlights only when ahead/behind > 0) */}
+              <View class="flex-row items-center gap-0.5">
                 <View
                   onPress={() => void scope.fetchRepo(false)}
-                  class={`flex-row items-center px-2.5 cursor-pointer ${palette().hoverSurface}`}
+                  class={`flex-row items-center gap-1.5 h-[28px] px-2.5 rounded-[6px] cursor-pointer ${palette().hoverSoft}`}
                 >
-                  <Text class={`text-[13px] font-medium ${palette().text}`}>
+                  <Icon name="download" size={13} tone="secondary" />
+                  <Text class={`text-[13px] font-medium ${palette().textSecondary}`}>
                     {() => t("page.fetch")}
                   </Text>
                 </View>
 
                 <View
                   onPress={() => void runQuietPull()}
-                  class={`flex-row items-center gap-1 px-2.5 border-l cursor-pointer ${palette().border} ${palette().hoverSurface}`}
+                  class={`flex-row items-center gap-1.5 h-[28px] px-2.5 rounded-[6px] cursor-pointer ${
+                    behind > 0 ? palette().warningBg : palette().hoverSoft
+                  }`}
                 >
-                  <Text class={`text-[13px] font-medium ${palette().text}`}>
+                  <Icon
+                    name="arrowDown"
+                    size={13}
+                    tone={behind > 0 ? "warning" : "secondary"}
+                  />
+                  <Text
+                    class={`text-[13px] ${
+                      behind > 0
+                        ? `font-semibold ${palette().warningText}`
+                        : `font-medium ${palette().textSecondary}`
+                    }`}
+                  >
                     {() => t("page.pull")}
                   </Text>
                   {behind > 0 ? (
-                    <View class="flex-row items-center gap-0.5">
-                      <Icon name="arrowDown" size={11} tone="warning" />
-                      <Text class={`text-[12px] font-semibold ${palette().warningText}`}>
-                        {String(behind)}
-                      </Text>
-                    </View>
+                    <Text class={`text-[12px] font-mono font-semibold ${palette().warningText}`}>
+                      {String(behind)}
+                    </Text>
                   ) : null}
                 </View>
 
                 <View
                   onPress={() => void runQuietPush()}
-                  class={`flex-row items-center gap-1 px-2.5 border-l cursor-pointer ${palette().border} ${
-                    ahead > 0 ? palette().accentSoftBg : palette().hoverSurface
+                  class={`flex-row items-center gap-1.5 h-[28px] px-2.5 rounded-[6px] cursor-pointer ${
+                    ahead > 0 ? palette().accentSoftBg : palette().hoverSoft
                   }`}
                 >
+                  <Icon
+                    name="arrowUp"
+                    size={13}
+                    tone={ahead > 0 ? "accentStrong" : "secondary"}
+                  />
                   <Text
                     class={`text-[13px] ${
                       ahead > 0
                         ? `font-semibold ${palette().accentStrongText}`
-                        : `font-medium ${palette().text}`
+                        : `font-medium ${palette().textSecondary}`
                     }`}
                   >
                     {() => t("page.push")}
                   </Text>
                   {ahead > 0 ? (
-                    <View class="flex-row items-center gap-0.5">
-                      <Icon name="arrowUp" size={11} tone="accentStrong" />
-                      <Text class={`text-[12px] font-semibold ${palette().accentStrongText}`}>
-                        {String(ahead)}
-                      </Text>
-                    </View>
+                    <Text class={`text-[12px] font-mono font-semibold ${palette().accentStrongText}`}>
+                      {String(ahead)}
+                    </Text>
                   ) : null}
                 </View>
-              </View>
 
-              {/* Fetch All compact button right after Push */}
-              <View
-                tooltip={makeTooltip(() => uiText("从所有远程仓库获取更新", "Fetch updates from all remotes"))}
-                onPress={() => void scope.fetchRepo(true)}
-                class={`flex-row items-center gap-1.5 h-[30px] px-2 rounded-[5px] cursor-pointer ${palette().hoverSurface}`}
-              >
-                <Icon name="refresh" size={14} tone="secondary" />
-                <Text class={`text-[13px] ${palette().textSecondary}`}>
-                  {() => t("page.fetchAllShort")}
-                </Text>
+                <View
+                  tooltip={makeTooltip(() => uiText("从所有远程仓库获取更新", "Fetch updates from all remotes"))}
+                  onPress={() => void scope.fetchRepo(true)}
+                  class={`flex-row items-center gap-1.5 h-[28px] px-2 rounded-[6px] cursor-pointer ${palette().hoverSoft}`}
+                >
+                  <Icon name="refresh" size={13} tone="muted" />
+                  <Text class={`text-[13px] ${palette().textMuted}`}>
+                    {() => t("page.fetchAllShort")}
+                  </Text>
+                </View>
               </View>
             </View>
 
-            {/* Center: Segmented Two-View Switcher (Changes | History) */}
+            {/* Center: Borderless Soft Pill Switcher (Changes | History) — eliminates triple nested boxes */}
             <View
-              class={`shrink-0 flex-row items-center gap-0.5 p-[2px] rounded-[6px] border ${palette().borderStrong} ${palette().canvas}`}
+              class={`shrink-0 flex-row items-center gap-0.5 p-[3px] rounded-full ${
+                palette().mode === "dark" ? palette().canvas : palette().surfaceSoft
+              }`}
             >
               <View
                 onPress={() => props.onChangeMode("changes")}
-                class={`flex-row items-center gap-1.5 h-[26px] px-3 rounded-[4px] cursor-pointer ${
+                class={`flex-row items-center gap-1.5 h-[24px] px-3 rounded-full cursor-pointer ${
                   mode === "changes"
-                    ? `${palette().surfaceRaised} border ${palette().borderStrong}`
-                    : palette().hoverSoft
+                    ? `${palette().surfaceRaised} shadow-sm`
+                    : palette().hoverSurface
                 }`}
               >
                 <Icon
                   name="changes"
-                  size={14}
+                  size={13}
                   tone={() => (mode === "changes" ? "accentStrong" : "muted")}
                 />
                 <Text
@@ -321,35 +336,31 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
                   {() => t("view.changes")}
                 </Text>
                 {changedCount > 0 ? (
-                  <View
-                    class={`px-1.5 py-0.5 rounded-full ${
-                      conflictCount > 0 ? palette().conflictedBg : palette().accentSoftBg
+                  <Text
+                    class={`text-[12px] font-mono font-semibold ${
+                      conflictCount > 0
+                        ? palette().conflictedText
+                        : mode === "changes"
+                          ? palette().accentStrongText
+                          : palette().textMuted
                     }`}
                   >
-                    <Text
-                      class={`text-[12px] leading-none font-semibold ${
-                        conflictCount > 0
-                          ? palette().conflictedText
-                          : palette().accentStrongText
-                      }`}
-                    >
-                      {String(changedCount)}
-                    </Text>
-                  </View>
+                    {String(changedCount)}
+                  </Text>
                 ) : null}
               </View>
 
               <View
                 onPress={() => props.onChangeMode("history")}
-                class={`flex-row items-center gap-1.5 h-[26px] px-3 rounded-[4px] cursor-pointer ${
+                class={`flex-row items-center gap-1.5 h-[24px] px-3 rounded-full cursor-pointer ${
                   mode === "history"
-                    ? `${palette().surfaceRaised} border ${palette().borderStrong}`
-                    : palette().hoverSoft
+                    ? `${palette().surfaceRaised} shadow-sm`
+                    : palette().hoverSurface
                 }`}
               >
                 <Icon
                   name="history"
-                  size={14}
+                  size={13}
                   tone={() => (mode === "history" ? "accentStrong" : "muted")}
                 />
                 <Text
@@ -364,27 +375,30 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
               </View>
             </View>
 
-            {/* Right: Panel Toggles (Sidebar in both views, Inspector in History view) */}
+            {/* Right: Quiet Borderless Panel Toggles (filled icon indicates open state; no heavy colored square) */}
             <View
               class={`${
                 windowBounds().width >= 1400 ? "flex-1 min-w-[72px]" : "shrink-0"
               } flex-row items-center justify-end gap-1`}
             >
+              {windowBounds().width < 1400 ? (
+                <View class={`h-[16px] w-[1px] mr-1 ${palette().mode === "dark" ? "bg-[#ffffff]/10" : "bg-[#000000]/10"}`} />
+              ) : null}
               <IconButton
                 svgIcon={() => (sidebarVisible() ? "sidebarActive" : "sidebar")}
+                tone={() => (sidebarVisible() ? "text" : "muted")}
                 iconSize={16}
                 size="sm"
                 tooltip={() => t("sc.toggleSidebar")}
-                active={() => sidebarVisible()}
                 onPress={toggleSidebar}
               />
               {mode === "history" ? (
                 <IconButton
                   svgIcon={() => (inspectorVisible() ? "inspectorActive" : "inspector")}
+                  tone={() => (inspectorVisible() ? "text" : "muted")}
                   iconSize={16}
                   size="sm"
                   tooltip={() => t("sc.toggleInspector")}
-                  active={() => inspectorVisible()}
                   onPress={toggleInspector}
                 />
               ) : null}
