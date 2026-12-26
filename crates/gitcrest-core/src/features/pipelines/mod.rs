@@ -17,7 +17,7 @@ pub(crate) mod routes;
 pub(crate) mod service;
 #[cfg(test)]
 mod service_tests;
-mod sharing;
+pub(crate) mod sharing;
 mod shutdown;
 #[cfg(test)]
 mod shutdown_tests;

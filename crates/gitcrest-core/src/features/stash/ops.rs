@@ -6,7 +6,7 @@ use super::{dto::StashEntry, service::StashError};
 
 const GIT_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
-pub(super) const MAX_LISTED_PATHS: usize = 200;
+pub(crate) const MAX_LISTED_PATHS: usize = 200;
 
 async fn git_output(
     repository_path: &Path,
@@ -54,7 +54,7 @@ pub(super) async fn index_of(repository_path: &Path, oid: &str) -> Result<usize,
     Ok(entry_for(repository_path, oid).await?.index)
 }
 
-pub(super) async fn entry_for(repository_path: &Path, oid: &str) -> Result<StashEntry, StashError> {
+pub(crate) async fn entry_for(repository_path: &Path, oid: &str) -> Result<StashEntry, StashError> {
     if !matches!(oid.len(), 40 | 64) || !oid.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(StashError::Invalid);
     }
@@ -102,7 +102,7 @@ pub(super) async fn changed_paths(
     read_changed_paths(repository_path, entry, false).await
 }
 
-pub(super) async fn restore_paths(
+pub(crate) async fn restore_paths(
     repository_path: &Path,
     entry: &StashEntry,
 ) -> Result<Vec<String>, StashError> {
@@ -162,7 +162,7 @@ pub(super) async fn untracked_overlaps_index(
 }
 
 /// One patch with the tracked changes and, for a `-u` stash, the untracked files as additions.
-pub(super) async fn import_patch(
+pub(crate) async fn import_patch(
     repository_path: &Path,
     entry: &StashEntry,
 ) -> Result<Vec<u8>, StashError> {

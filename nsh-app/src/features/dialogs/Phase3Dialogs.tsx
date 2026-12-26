@@ -7,6 +7,7 @@ import {
   GitCrest,
   type CompareResultDto,
   type IgnoreRuleDto,
+  type PipelineImportDto,
   type ReflogPageDto,
   type SubmoduleDto,
 } from "../../api/native";
@@ -27,6 +28,12 @@ import {
 import { palette } from "../../theme/tokens";
 
 export function Phase3Dialogs() {
+  // Pipeline Import dialog state
+  const importJsonText = signal("");
+  const importPreview = signal<PipelineImportDto | null>(null);
+  const importSourceJson = signal("");
+  const importBusy = signal(false);
+
   // Confirm Action dialog state
   const confirmActionBusy = signal(false);
 
@@ -38,6 +45,11 @@ export function Phase3Dialogs() {
     const dlg = activeDialog();
     if (dlg?.kind === "renameBranch") {
       renameBranchNewName.set(dlg.currentName);
+    } else if (dlg?.kind === "pipelineImport") {
+      importJsonText.set("");
+      importPreview.set(null);
+      importSourceJson.set("");
+      importBusy.set(false);
     }
   });
 
@@ -177,8 +189,13 @@ export function Phase3Dialogs() {
       {/* 1. Open Repository by Path */}
       <Dialog
         open={() => activeDialog()?.kind === "openRepo"}
-        title="Open Local Repository"
-        subtitle="Enter a repository path or browse using the native folder picker"
+        title={() => uiText("打开本地仓库", "Open Local Repository")}
+        subtitle={() =>
+          uiText(
+            "输入本地仓库路径，或使用系统文件夹选择器浏览",
+            "Enter a repository path or browse using the native folder picker",
+          )
+        }
         widthClass="w-[480px]"
         onClose={closeDialog}
         footer={
@@ -221,8 +238,13 @@ export function Phase3Dialogs() {
       {/* 2. Confirm Remove Repository from Catalog */}
       <Dialog
         open={() => activeDialog()?.kind === "confirmRemoveRepo"}
-        title="Remove Repository from List"
-        subtitle="Files on disk are never deleted — this only removes the bookmark from GitCrest."
+        title={() => uiText("从列表移除仓库", "Remove Repository from List")}
+        subtitle={() =>
+          uiText(
+            "磁盘上的文件不会被删除，仅从 GitCrest 书签列表中移除。",
+            "Files on disk are never deleted — this only removes the bookmark from GitCrest.",
+          )
+        }
         widthClass="w-[440px]"
         onClose={closeDialog}
         footer={
@@ -255,8 +277,13 @@ export function Phase3Dialogs() {
       {/* 3. Ignore Rule Dialog */}
       <Dialog
         open={() => activeDialog()?.kind === "ignoreRule"}
-        title="Add Ignore Rule"
-        subtitle="Add a pattern to .gitignore (shared) or .git/info/exclude (private)"
+        title={() => uiText("添加忽略规则", "Add Ignore Rule")}
+        subtitle={() =>
+          uiText(
+            "将匹配规则添加到 .gitignore（团队共享）或 .git/info/exclude（仅本地私有）",
+            "Add a pattern to .gitignore (shared) or .git/info/exclude (private)",
+          )
+        }
         widthClass="w-[480px]"
         onClose={closeDialog}
         footer={
@@ -344,8 +371,13 @@ export function Phase3Dialogs() {
       {/* 4. Discard Working-Tree File Changes Confirmation */}
       <Dialog
         open={() => activeDialog()?.kind === "discardFile"}
-        title="Discard File Changes"
-        subtitle="Tracked modifications can be undone via Undo; deleted untracked files are permanent."
+        title={() => uiText("丢弃文件更改", "Discard File Changes")}
+        subtitle={() =>
+          uiText(
+            "已跟踪文件的修改可通过撤销恢复；删除未跟踪文件后无法恢复。",
+            "Tracked modifications can be undone via Undo; deleted untracked files are permanent.",
+          )
+        }
         widthClass="w-[440px]"
         onClose={closeDialog}
         footer={
@@ -376,8 +408,13 @@ export function Phase3Dialogs() {
       {/* 5. Quick Shelve Dialog */}
       <Dialog
         open={() => activeDialog()?.kind === "quickShelve"}
-        title="Shelve Changes"
-        subtitle="Save selected changes as a reusable GitCrest shelf patch"
+        title={() => uiText("搁置更改", "Shelve Changes")}
+        subtitle={() =>
+          uiText(
+            "将选中的更改保存为可重复应用的本地 GitCrest 搁置补丁",
+            "Save selected changes as a reusable GitCrest shelf patch",
+          )
+        }
         widthClass="w-[440px]"
         onClose={closeDialog}
         footer={
@@ -414,8 +451,13 @@ export function Phase3Dialogs() {
       {/* 6. Create Branch Dialog */}
       <Dialog
         open={() => activeDialog()?.kind === "createBranch"}
-        title="Create Branch"
-        subtitle="Create a new local branch at HEAD or the chosen commit"
+        title={() => uiText("新建分支", "Create Branch")}
+        subtitle={() =>
+          uiText(
+            "在 HEAD 或选中提交处创建新的本地分支",
+            "Create a new local branch at HEAD or the chosen commit",
+          )
+        }
         widthClass="w-[440px]"
         onClose={closeDialog}
         footer={
@@ -475,8 +517,13 @@ export function Phase3Dialogs() {
       {/* 7. Create Tag Dialog */}
       <Dialog
         open={() => activeDialog()?.kind === "createTag"}
-        title="Create Tag"
-        subtitle="Leave message blank for a lightweight tag, or fill in for an annotated tag"
+        title={() => uiText("创建标签", "Create Tag")}
+        subtitle={() =>
+          uiText(
+            "留空备注将创建轻量标签，填写备注将创建附注标签",
+            "Leave message blank for a lightweight tag, or fill in for an annotated tag",
+          )
+        }
         widthClass="w-[440px]"
         onClose={closeDialog}
         footer={
@@ -760,8 +807,13 @@ export function Phase3Dialogs() {
       {/* 9. Reflog & Safety Backups Dialog */}
       <Dialog
         open={() => activeDialog()?.kind === "reflog"}
-        title="Reflog & Safety Backups"
-        subtitle="Inspect HEAD movements and GitCrest safety backup refs"
+        title={() => uiText("Reflog 与安全备份", "Reflog & Safety Backups")}
+        subtitle={() =>
+          uiText(
+            "查看 HEAD 移动记录与 GitCrest 自动创建的安全备份引用",
+            "Inspect HEAD movements and GitCrest safety backup refs",
+          )
+        }
         widthClass="w-[640px]"
         onClose={closeDialog}
       >
@@ -894,8 +946,13 @@ export function Phase3Dialogs() {
       {/* 10. Compare Revisions Dialog */}
       <Dialog
         open={() => activeDialog()?.kind === "compare"}
-        title="Compare Revisions / Branches"
-        subtitle="Compare any two commits, branches, tags, or working tree and open files in DiffWindow"
+        title={() => uiText("比较提交 / 分支", "Compare Revisions / Branches")}
+        subtitle={() =>
+          uiText(
+            "比较任意两个提交、分支、标签或工作区，并在 Diff 窗口中查看差异",
+            "Compare any two commits, branches, tags, or working tree and open files in DiffWindow",
+          )
+        }
         widthClass="w-[680px]"
         onClose={closeDialog}
       >
@@ -998,8 +1055,13 @@ export function Phase3Dialogs() {
       {/* 11. Submodules Management Dialog */}
       <Dialog
         open={() => activeDialog()?.kind === "submodules"}
-        title="Submodules"
-        subtitle="Inspect submodule checkouts and run recursive init/update tasks"
+        title={() => uiText("子模块 (Submodules)", "Submodules")}
+        subtitle={() =>
+          uiText(
+            "查看子模块检出状态并执行递归初始化与更新",
+            "Inspect submodule checkouts and run recursive init/update tasks",
+          )
+        }
         widthClass="w-[560px]"
         onClose={closeDialog}
         footer={
@@ -1177,6 +1239,7 @@ export function Phase3Dialogs() {
           return d?.kind === "confirmAction" ? (d.subtitle ?? "") : "";
         }}
         widthClass="w-[460px]"
+        preventClose={() => confirmActionBusy()}
         onClose={() => {
           if (!confirmActionBusy()) closeDialog();
         }}
@@ -1235,6 +1298,284 @@ export function Phase3Dialogs() {
                     ))}
                   </View>
                 </Scroll>
+              ) : null}
+            </View>
+          );
+        }}
+      </Dialog>
+      {/* 15. Shelf / Stash Patch Diff Preview */}
+      <Dialog
+        open={() => activeDialog()?.kind === "patchPreview"}
+        title={() => {
+          const d = activeDialog();
+          return d?.kind === "patchPreview" ? d.title : uiText("补丁差异预览", "Patch Preview");
+        }}
+        subtitle={() => {
+          const d = activeDialog();
+          return d?.kind === "patchPreview" ? (d.subtitle ?? "") : "";
+        }}
+        widthClass="w-[680px]"
+        onClose={closeDialog}
+        footer={
+          <Button label={() => uiText("关闭", "Close")} variant="secondary" onPress={closeDialog} />
+        }
+      >
+        {() => {
+          const d = activeDialog();
+          if (d?.kind !== "patchPreview") return null;
+          const allLines = d.patch ? d.patch.split(/\r?\n/) : [];
+          const maxLines = 450;
+          const visibleLines = allLines.slice(0, maxLines);
+          const truncated = allLines.length > maxLines;
+          return (
+            <View class="flex-col gap-3">
+              {d.warning ? (
+                <View
+                  class={`p-2.5 rounded-[6px] border ${palette().warningBorder} ${palette().warningBg}`}
+                >
+                  <Text class={`text-[12px] ${palette().warningText}`}>{d.warning}</Text>
+                </View>
+              ) : null}
+              {d.paths.length > 0 ? (
+                <View class="flex-col gap-1">
+                  <Text class={`text-[12px] font-semibold ${palette().textSecondary}`}>
+                    {() => uiText(`涉及文件 (${d.paths.length})`, `Affected files (${d.paths.length})`)}
+                  </Text>
+                  <View class="flex-row flex-wrap gap-1">
+                    {d.paths.slice(0, 24).map((p) => (
+                      <Badge label={p} tone="neutral" />
+                    ))}
+                    {d.paths.length > 24 ? (
+                      <Badge
+                        label={uiText(`+${d.paths.length - 24} 个文件`, `+${d.paths.length - 24} more`)}
+                        tone="accent"
+                      />
+                    ) : null}
+                  </View>
+                </View>
+              ) : null}
+              <View
+                class={`rounded-[6px] border ${palette().border} ${palette().canvas} p-2.5 flex-col gap-0.5`}
+              >
+                {visibleLines.length === 0 ? (
+                  <Text class={`text-[12px] ${palette().textMuted}`}>
+                    {() => uiText("该条目没有可展示的文本差异内容。", "No textual diff content available.")}
+                  </Text>
+                ) : (
+                  visibleLines.map((line) => {
+                    const colorClass = line.startsWith("+++") || line.startsWith("---") || line.startsWith("diff --git")
+                      ? `font-semibold ${palette().text}`
+                      : line.startsWith("@@")
+                        ? palette().accentStrongText
+                        : line.startsWith("+")
+                          ? palette().successText
+                          : line.startsWith("-")
+                            ? palette().dangerText
+                            : palette().textSecondary;
+                    return (
+                      <Text class={`text-[12px] font-mono leading-[18px] ${colorClass}`}>
+                        {line || " "}
+                      </Text>
+                    );
+                  })
+                )}
+                {truncated ? (
+                  <Text class={`text-[12px] pt-2 ${palette().textMuted}`}>
+                    {() =>
+                      uiText(
+                        `已截断显示前 ${maxLines} 行（共 ${allLines.length} 行）。`,
+                        `Showing first ${maxLines} of ${allLines.length} patch lines.`,
+                      )
+                    }
+                  </Text>
+                ) : null}
+              </View>
+            </View>
+          );
+        }}
+      </Dialog>
+
+      {/* 16. Import Pipeline Rules (.gitcrest/pipelines.json or pasted JSON) */}
+      <Dialog
+        open={() => activeDialog()?.kind === "pipelineImport"}
+        title={() => uiText("导入项目自动化规则", "Import Project Automation Rules")}
+        subtitle={() =>
+          uiText(
+            "从仓库内的 .gitcrest/pipelines.json 或粘贴的 JSON 预览并导入规则。",
+            "Preview and import rules from .gitcrest/pipelines.json or pasted JSON.",
+          )
+        }
+        widthClass="w-[560px]"
+        preventClose={() => importBusy()}
+        onClose={() => {
+          if (!importBusy()) closeDialog();
+        }}
+        footer={
+          <View class="flex-row items-center gap-2">
+            <Button
+              label={() => t("common.cancel")}
+              variant="ghost"
+              disabled={() => importBusy()}
+              onPress={closeDialog}
+            />
+            <Button
+              label={() =>
+                importBusy()
+                  ? uiText("正在导入…", "Importing…")
+                  : uiText("确认导入", "Confirm Import")
+              }
+              variant="primary"
+              disabled={() =>
+                importBusy() || !importPreview() || (importPreview()?.imported.length ?? 0) === 0
+              }
+              onPress={async () => {
+                const d = activeDialog();
+                if (d?.kind !== "pipelineImport") return;
+                importBusy.set(true);
+                try {
+                  const res = await GitCrest.importPipelineRules(
+                    d.repoId,
+                    importSourceJson(),
+                    true,
+                  );
+                  pushNotice(
+                    "success",
+                    uiText("已导入自动化规则", "Imported automation rules"),
+                    uiText(
+                      `新增 ${res.imported.length} 条规则（默认运行前询问）`,
+                      `Added ${res.imported.length} rule(s) (all set to ask before running)`,
+                    ),
+                  );
+                  d.onImported?.();
+                  closeDialog();
+                } catch (err) {
+                  pushNotice("error", uiText("导入规则失败", "Import failed"), formatCoreError(err));
+                } finally {
+                  importBusy.set(false);
+                }
+              }}
+            />
+          </View>
+        }
+      >
+        {() => {
+          const d = activeDialog();
+          if (d?.kind !== "pipelineImport") return null;
+          const preview = importPreview();
+          return (
+            <View class="flex-col gap-3">
+              <View
+                class={`p-2.5 rounded-[6px] border ${palette().warningBorder} ${palette().warningBg}`}
+              >
+                <Text class={`text-[12px] ${palette().warningText}`}>
+                  {() =>
+                    uiText(
+                      "安全说明：无论导出的文件如何设置，所有导入的规则都会强制默认设置为「运行前询问」，绝不会在后台静默自动推送。",
+                      "Safety note: regardless of the source file, every imported rule starts with 'Ask before running' and will never push silently.",
+                    )
+                  }
+                </Text>
+              </View>
+
+              <View class="flex-row items-center gap-2">
+                <Button
+                  label={() =>
+                    uiText("读取 .gitcrest/pipelines.json", "Load .gitcrest/pipelines.json")
+                  }
+                  size="sm"
+                  variant="secondary"
+                  disabled={() => importBusy()}
+                  onPress={async () => {
+                    importBusy.set(true);
+                    try {
+                      const res = await GitCrest.importPipelineRules(d.repoId, "", false);
+                      importSourceJson.set("");
+                      importPreview.set(res);
+                    } catch (err) {
+                      importPreview.set(null);
+                      pushNotice("error", uiText("无法读取规则文件", "Could not read rules file"), formatCoreError(err));
+                    } finally {
+                      importBusy.set(false);
+                    }
+                  }}
+                />
+                <Button
+                  label={() => uiText("预览下方 JSON", "Preview pasted JSON")}
+                  size="sm"
+                  variant="secondary"
+                  disabled={() => importBusy() || !importJsonText().trim()}
+                  onPress={async () => {
+                    importBusy.set(true);
+                    try {
+                      const raw = importJsonText().trim();
+                      const res = await GitCrest.importPipelineRules(d.repoId, raw, false);
+                      importSourceJson.set(raw);
+                      importPreview.set(res);
+                    } catch (err) {
+                      importPreview.set(null);
+                      pushNotice("error", uiText("JSON 校验失败", "Invalid rules JSON"), formatCoreError(err));
+                    } finally {
+                      importBusy.set(false);
+                    }
+                  }}
+                />
+              </View>
+
+              <View class="flex-col gap-1">
+                <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
+                  {() => uiText("或粘贴导出的 JSON 内容：", "Or paste exported rules JSON:")}
+                </Text>
+                <Input
+                  class={`w-full h-[96px] p-2 font-mono text-[12px] ${palette().inputClass}`}
+                  multiline={true}
+                  placeholder='{"schemaVersion": 1, "rules": [...]}'
+                  value={importJsonText()}
+                  onChange={({ value }: { value: string }) => importJsonText.set(value)}
+                />
+              </View>
+
+              {preview ? (
+                <View class="flex-col gap-1.5">
+                  <Text class={`text-[12px] font-semibold ${palette().text}`}>
+                    {() =>
+                      uiText(
+                        `待导入规则预览 (${preview.imported.length})`,
+                        `Rules to import (${preview.imported.length})`,
+                      )
+                    }
+                  </Text>
+                  {preview.imported.length === 0 ? (
+                    <Text class={`text-[12px] ${palette().textMuted}`}>
+                      {() => uiText("该文档中不包含任何规则。", "No rules found in this document.")}
+                    </Text>
+                  ) : (
+                    preview.imported.map((rule) => (
+                      <View
+                        class={`p-2 rounded-[6px] border ${palette().border} ${palette().surfaceSoft} flex-col gap-0.5`}
+                      >
+                        <View class="flex-row items-center gap-1.5 flex-wrap">
+                          <Text class={`text-[12.5px] font-semibold ${palette().text}`}>
+                            {rule.name}
+                          </Text>
+                          <Badge label={rule.branchPattern} tone="neutral" />
+                          <Badge
+                            label={
+                              rule.triggerKind === "afterCommit"
+                                ? uiText("提交后", "After commit")
+                                : uiText("推送后", "After push")
+                            }
+                            tone="accent"
+                          />
+                        </View>
+                        <Text class={`text-[12px] font-mono ${palette().textMuted}`}>
+                          {rule.targets.map((tg) => `${tg.remote}/${tg.branch}`).join(", ") ||
+                            rule.commands.map((c) => c.program).join(", ") ||
+                            "—"}
+                        </Text>
+                      </View>
+                    ))
+                  )}
+                </View>
               ) : null}
             </View>
           );

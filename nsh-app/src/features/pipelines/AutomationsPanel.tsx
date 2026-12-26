@@ -12,7 +12,7 @@ import {
 } from "../../api/native";
 import { Badge, Button, IconButton } from "../../components";
 import { formatCoreError, uiText } from "../../domain/i18n";
-import { activeRepository, getOrCreateRepoScope, pushNotice } from "../../stores";
+import { activeRepository, getOrCreateRepoScope, openDialog, pushNotice } from "../../stores";
 import { palette } from "../../theme/tokens";
 
 export function AutomationsPanel() {
@@ -295,14 +295,63 @@ export function AutomationsPanel() {
       <View
         class={`p-4 rounded-[8px] border ${palette().border} ${palette().surface} flex-col gap-3`}
       >
-        <Text class={`text-[13px] font-semibold ${palette().text}`}>
-          {() =>
-            uiText(
-              `已配置的自动化与合并规则 (${rules().length})`,
-              `Configured hook & merge rules (${rules().length})`,
-            )
-          }
-        </Text>
+        <View class="flex-row items-center justify-between gap-2 flex-wrap">
+          <Text class={`text-[13px] font-semibold ${palette().text}`}>
+            {() =>
+              uiText(
+                `已配置的自动化与合并规则 (${rules().length})`,
+                `Configured hook & merge rules (${rules().length})`,
+              )
+            }
+          </Text>
+          {() => {
+            const rid = currentRepoId();
+            if (scopeTab() !== "project" || !rid) return null;
+            return (
+              <View class="flex-row items-center gap-1.5">
+                <Button
+                  label={() => uiText("导出到仓库", "Export to repo")}
+                  size="xs"
+                  variant="secondary"
+                  tooltip={() =>
+                    uiText(
+                      "将当前项目规则写入 .gitcrest/pipelines.json 以便提交共享",
+                      "Write project rules to .gitcrest/pipelines.json for team sharing",
+                    )
+                  }
+                  onPress={async () => {
+                    try {
+                      const relPath = await GitCrest.writePipelineRulesFile(rid);
+                      pushNotice(
+                        "success",
+                        uiText("已导出规则文件", "Exported rules file"),
+                        relPath,
+                      );
+                    } catch (err) {
+                      pushNotice(
+                        "error",
+                        uiText("导出规则失败", "Export failed"),
+                        formatCoreError(err),
+                      );
+                    }
+                  }}
+                />
+                <Button
+                  label={() => uiText("导入规则…", "Import…")}
+                  size="xs"
+                  variant="secondary"
+                  onPress={() =>
+                    openDialog({
+                      kind: "pipelineImport",
+                      repoId: rid,
+                      onImported: () => void refresh(),
+                    })
+                  }
+                />
+              </View>
+            );
+          }}
+        </View>
 
         {() => {
           const list = rules();

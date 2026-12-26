@@ -1,11 +1,12 @@
 use gitcrest_core::{
     AccountSummaryInfo, AiProviderTestSummary, AiSettingsSummary, BranchSwitchPreflightSummary,
     ConflictSuggestionResult, CredentialStatusSummary, DeviceFlowSummary, DurableOperationSummary,
-    IdentitySummary, PipelineRuleSummary, PipelineRunSummary, PullPreflightSummary,
-    PushPreflightSummary, RebasePreviewSummary, RemoteBranchDeletePreviewSummary,
-    RemoteListSummary, ResetPreviewSummary, ShelfSummary, SigningSummary, SigningTestSummary,
-    StashImportSummary, StashSummary, WorkflowAdoptionSummary, WorkflowPreflightSummary,
-    WorkflowRecoverySummary,
+    IdentitySummary, PipelineImportSummary, PipelineRuleSummary, PipelineRunSummary,
+    PullPreflightSummary, PushPreflightSummary, RebasePreviewSummary,
+    RemoteBranchDeletePreviewSummary, RemoteListSummary, ResetPreviewSummary,
+    ShelfApplyPreviewSummary, ShelfDetailSummary, ShelfSummary, SigningSummary, SigningTestSummary,
+    StashImportSummary, StashPreviewSummary, StashSummary, WorkflowAdoptionSummary,
+    WorkflowPreflightSummary, WorkflowRecoverySummary,
 };
 use nsh_core::prelude::JsObject;
 
@@ -200,6 +201,24 @@ pub struct ShelfItemDto {
 }
 
 #[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct ShelfApplyPreviewDto {
+    pub shelf_id: String,
+    pub expected_head_oid: String,
+    pub preview_revision: String,
+    pub can_apply_cleanly: bool,
+    pub can_apply_with_conflicts: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct ShelfDetailDto {
+    pub shelf_id: String,
+    pub name: String,
+    pub description: String,
+    pub paths: Vec<String>,
+    pub patch: String,
+}
+
+#[derive(Clone, Debug, PartialEq, JsObject)]
 pub struct StashItemDto {
     pub index: u32,
     pub oid: String,
@@ -210,12 +229,32 @@ pub struct StashItemDto {
 }
 
 #[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct StashPreviewDto {
+    pub oid: String,
+    pub index: u32,
+    pub head_oid: String,
+    pub base_oid: String,
+    pub paths: Vec<String>,
+    pub omitted_path_count: u32,
+    pub can_apply: bool,
+    pub overlapping_dirty_paths: Vec<String>,
+    pub operation_in_progress: bool,
+    pub patch: String,
+}
+
+#[derive(Clone, Debug, PartialEq, JsObject)]
 pub struct StashImportDto {
     pub repo_id: String,
     pub shelf_id: String,
     pub name: String,
     pub path_count: u32,
     pub dropped: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct PipelineImportDto {
+    pub imported: Vec<PipelineRuleDto>,
+    pub rules: Vec<PipelineRuleDto>,
 }
 
 #[derive(Clone, Debug, PartialEq, JsObject)]
@@ -547,6 +586,26 @@ pub fn shelf_to_dto(s: ShelfSummary) -> ShelfItemDto {
     }
 }
 
+pub fn shelf_apply_preview_to_dto(p: ShelfApplyPreviewSummary) -> ShelfApplyPreviewDto {
+    ShelfApplyPreviewDto {
+        shelf_id: p.shelf_id,
+        expected_head_oid: p.expected_head_oid.unwrap_or_default(),
+        preview_revision: p.preview_revision,
+        can_apply_cleanly: p.can_apply_cleanly,
+        can_apply_with_conflicts: p.can_apply_with_conflicts,
+    }
+}
+
+pub fn shelf_detail_to_dto(d: ShelfDetailSummary) -> ShelfDetailDto {
+    ShelfDetailDto {
+        shelf_id: d.shelf_id,
+        name: d.name,
+        description: d.description,
+        paths: d.paths,
+        patch: d.patch,
+    }
+}
+
 pub fn stash_to_dto(s: StashSummary) -> StashItemDto {
     StashItemDto {
         index: s.index as u32,
@@ -558,6 +617,21 @@ pub fn stash_to_dto(s: StashSummary) -> StashItemDto {
     }
 }
 
+pub fn stash_preview_to_dto(p: StashPreviewSummary) -> StashPreviewDto {
+    StashPreviewDto {
+        oid: p.oid,
+        index: p.index as u32,
+        head_oid: p.head_oid.unwrap_or_default(),
+        base_oid: p.base_oid.unwrap_or_default(),
+        paths: p.paths,
+        omitted_path_count: p.omitted_path_count as u32,
+        can_apply: p.can_apply,
+        overlapping_dirty_paths: p.overlapping_dirty_paths,
+        operation_in_progress: p.operation_in_progress,
+        patch: p.patch,
+    }
+}
+
 pub fn stash_import_to_dto(s: StashImportSummary) -> StashImportDto {
     StashImportDto {
         repo_id: s.repo_id,
@@ -565,6 +639,13 @@ pub fn stash_import_to_dto(s: StashImportSummary) -> StashImportDto {
         name: s.name,
         path_count: s.path_count as u32,
         dropped: s.dropped,
+    }
+}
+
+pub fn pipeline_import_to_dto(s: PipelineImportSummary) -> PipelineImportDto {
+    PipelineImportDto {
+        imported: s.imported.into_iter().map(pipeline_rule_to_dto).collect(),
+        rules: s.rules.into_iter().map(pipeline_rule_to_dto).collect(),
     }
 }
 

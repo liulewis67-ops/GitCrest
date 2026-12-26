@@ -26,7 +26,10 @@ use crate::{
             dto::{BranchNameQuery, RenameBranchRequest},
         },
         identity,
-        pipelines::service::{PipelineRunDto, PipelineServiceError, RunAction, StartRun},
+        pipelines::{
+            service::{PipelineRunDto, PipelineServiceError, RunAction, StartRun},
+            sharing,
+        },
         remotes::{
             self,
             dto::{
@@ -348,6 +351,38 @@ pub struct ShelfApplyPreviewSummary {
     pub preview_revision: String,
     pub can_apply_cleanly: bool,
     pub can_apply_with_conflicts: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShelfDetailSummary {
+    pub shelf_id: String,
+    pub name: String,
+    pub description: String,
+    pub paths: Vec<String>,
+    pub patch: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StashPreviewSummary {
+    pub oid: String,
+    pub index: usize,
+    pub head_oid: Option<String>,
+    pub base_oid: Option<String>,
+    pub paths: Vec<String>,
+    pub omitted_path_count: usize,
+    pub can_apply: bool,
+    pub overlapping_dirty_paths: Vec<String>,
+    pub operation_in_progress: bool,
+    pub patch: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PipelineImportSummary {
+    pub imported: Vec<PipelineRuleSummary>,
+    pub rules: Vec<PipelineRuleSummary>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -1692,6 +1727,26 @@ impl ScopedCoreHandle {
             .collect())
     }
 
+    pub async fn get_shelf_detail(
+        &self,
+        repo_id: &str,
+        shelf_id: &str,
+    ) -> Result<ShelfDetailSummary, EngineError> {
+        self.require_repo_read(repo_id)?;
+        let Json(detail) = shelves::handlers::get_repository_shelf(
+            State(self.engine.state.clone()),
+            Path((repo_id.to_owned(), shelf_id.to_owned())),
+        )
+        .await?;
+        Ok(ShelfDetailSummary {
+            shelf_id: detail.shelf.shelf_id,
+            name: detail.shelf.name,
+            description: detail.shelf.description,
+            paths: detail.shelf.paths,
+            patch: detail.patch,
+        })
+    }
+
     pub async fn preflight_apply_shelf(
         &self,
         repo_id: &str,
@@ -1719,12 +1774,29 @@ impl ScopedCoreHandle {
     ) -> Result<TaskSnapshot, EngineError> {
         self.require_main_write()?;
         let preview = self.preflight_apply_shelf(repo_id, shelf_id).await?;
+        self.apply_shelf_reviewed(
+            repo_id,
+            shelf_id,
+            preview.expected_head_oid,
+            preview.preview_revision,
+        )
+        .await
+    }
+
+    pub async fn apply_shelf_reviewed(
+        &self,
+        repo_id: &str,
+        shelf_id: &str,
+        expected_head_oid: Option<String>,
+        preview_revision: String,
+    ) -> Result<TaskSnapshot, EngineError> {
+        self.require_main_write()?;
         let (_, Json(task)) = shelves::handlers::apply_repository_shelf(
             State(self.engine.state.clone()),
             Path((repo_id.to_owned(), shelf_id.to_owned())),
             Ok(Json(ShelfApplyRequest {
-                expected_head_oid: preview.expected_head_oid,
-                preview_revision: preview.preview_revision,
+                expected_head_oid,
+                preview_revision,
             })),
         )
         .await?;
@@ -1787,6 +1859,65 @@ impl ScopedCoreHandle {
         )
         .await?;
         Ok(task)
+    }
+
+    pub async fn preview_stash(
+        &self,
+        repo_id: &str,
+        oid: &str,
+    ) -> Result<StashPreviewSummary, EngineError> {
+        self.require_repo_read(repo_id)?;
+        let target = self
+            .engine
+            .state
+            .repository_targets
+            .task_target(repo_id)
+            .await?;
+        let entry = stash::ops::entry_for(&target.repository_path, oid)
+            .await
+            .map_err(|e| EngineError::Api {
+                status: 404,
+                message: format!("Could not read stash entry: {e:?}"),
+            })?;
+        let mut paths = stash::ops::restore_paths(&target.repository_path, &entry)
+            .await
+            .map_err(|e| EngineError::Api {
+                status: 500,
+                message: format!("Could not inspect stash paths: {e:?}"),
+            })?;
+        let patch_bytes = stash::ops::import_patch(&target.repository_path, &entry)
+            .await
+            .unwrap_or_default();
+        let metadata = self
+            .engine
+            .state
+            .repositories
+            .refresh_metadata(repo_id)
+            .await?;
+        let status = self.engine.state.status.snapshot(repo_id).await?;
+        let overlapping_dirty_paths: Vec<String> = status
+            .files
+            .iter()
+            .filter(|file| file.has_unignored_changes() && paths.contains(&file.path))
+            .map(|file| file.path.clone())
+            .collect();
+        let operation_in_progress =
+            metadata.state != "normal" || status.files.iter().any(|f| f.is_conflicted());
+        let omitted_path_count = paths.len().saturating_sub(stash::ops::MAX_LISTED_PATHS);
+        paths.truncate(stash::ops::MAX_LISTED_PATHS);
+        let patch = String::from_utf8_lossy(&patch_bytes).into_owned();
+        Ok(StashPreviewSummary {
+            oid: entry.oid,
+            index: entry.index,
+            head_oid: metadata.head,
+            base_oid: entry.base_oid,
+            paths,
+            omitted_path_count,
+            can_apply: !operation_in_progress,
+            overlapping_dirty_paths,
+            operation_in_progress,
+            patch,
+        })
     }
 
     pub async fn apply_stash(
@@ -2023,6 +2154,143 @@ impl ScopedCoreHandle {
             ExecutionMode::SwitchInPlace => "switchInPlace",
         }
         .to_owned())
+    }
+
+    pub async fn export_pipeline_rules_json(&self, repo_id: &str) -> Result<String, EngineError> {
+        self.require_repo_read(repo_id)?;
+        let rules = self.engine.state.pipelines.list_project_rules(repo_id).await?;
+        Ok(sharing::render_document(&sharing::export_document(&rules)))
+    }
+
+    pub async fn write_pipeline_rules_file(&self, repo_id: &str) -> Result<String, EngineError> {
+        self.require_main_write()?;
+        let target = self
+            .engine
+            .state
+            .repository_targets
+            .read_target(repo_id)
+            .await?;
+        let rules = self.engine.state.pipelines.list_project_rules(repo_id).await?;
+        let text = sharing::render_document(&sharing::export_document(&rules));
+        let folder = target.join(sharing::RULES_FILE_DIRECTORY);
+        let dest = folder.join(sharing::RULES_FILE_NAME);
+        tokio::task::spawn_blocking(move || -> std::io::Result<()> {
+            use std::io::Write;
+            if let Ok(meta) = std::fs::symlink_metadata(&folder) {
+                if meta.file_type().is_symlink() || !meta.is_dir() {
+                    return Err(std::io::Error::other(
+                        "the .gitcrest entry is not a plain folder",
+                    ));
+                }
+            } else {
+                std::fs::create_dir(&folder)?;
+            }
+            let mut tmp = tempfile::NamedTempFile::new_in(&folder)?;
+            tmp.write_all(text.as_bytes())?;
+            tmp.as_file().sync_all()?;
+            tmp.persist(&dest).map_err(|e| e.error)?;
+            Ok(())
+        })
+        .await
+        .map_err(|e| EngineError::Api {
+            status: 500,
+            message: format!("Export worker failed: {e}"),
+        })?
+        .map_err(|e| EngineError::Api {
+            status: 409,
+            message: format!("Could not write .gitcrest/pipelines.json: {e}"),
+        })?;
+        Ok(format!(
+            "{}/{}",
+            sharing::RULES_FILE_DIRECTORY,
+            sharing::RULES_FILE_NAME
+        ))
+    }
+
+    pub async fn import_pipeline_rules(
+        &self,
+        repo_id: &str,
+        document_json: Option<String>,
+        apply: bool,
+    ) -> Result<PipelineImportSummary, EngineError> {
+        if apply {
+            self.require_main_write()?;
+        } else {
+            self.require_repo_read(repo_id)?;
+        }
+        let bytes = match document_json.filter(|s| !s.trim().is_empty()) {
+            Some(text) => text.into_bytes(),
+            None => {
+                let target = self
+                    .engine
+                    .state
+                    .repository_targets
+                    .read_target(repo_id)
+                    .await?;
+                let path = target
+                    .join(sharing::RULES_FILE_DIRECTORY)
+                    .join(sharing::RULES_FILE_NAME);
+                let meta = tokio::fs::symlink_metadata(&path).await.map_err(|_| {
+                    EngineError::Api {
+                        status: 404,
+                        message: "This repository has no .gitcrest/pipelines.json.".to_owned(),
+                    }
+                })?;
+                if !meta.is_file() {
+                    return Err(EngineError::Api {
+                        status: 400,
+                        message: ".gitcrest/pipelines.json is not a regular file.".to_owned(),
+                    });
+                }
+                if meta.len() > sharing::MAX_FILE_BYTES as u64 {
+                    return Err(EngineError::Api {
+                        status: 400,
+                        message: "The rules file is too large (max 256 KiB).".to_owned(),
+                    });
+                }
+                tokio::fs::read(&path).await.map_err(|_| EngineError::Api {
+                    status: 404,
+                    message: "Could not read .gitcrest/pipelines.json.".to_owned(),
+                })?
+            }
+        };
+        let document = sharing::parse_document(&bytes).map_err(|err| EngineError::Api {
+            status: 400,
+            message: match err {
+                sharing::SharingError::TooLarge => "The rules document is too large.".to_owned(),
+                sharing::SharingError::Malformed => {
+                    "The rules document is not valid JSON.".to_owned()
+                }
+                sharing::SharingError::UnsupportedVersion(v) => {
+                    format!("Unsupported rules schemaVersion {v}.")
+                }
+                sharing::SharingError::TooManyRules => {
+                    format!("At most {} rules can be saved.", sharing::MAX_RULES)
+                }
+                sharing::SharingError::InvalidRule(pos, inner) => {
+                    format!("Rule #{pos} is invalid: {inner:?}")
+                }
+            },
+        })?;
+        let existing = self.engine.state.pipelines.list_project_rules(repo_id).await?;
+        let merged = sharing::merge_imported(&existing, &document.rules).map_err(|err| {
+            EngineError::Api {
+                status: 400,
+                message: format!("Could not merge imported rules: {err:?}"),
+            }
+        })?;
+        let imported = merged[existing.len()..].to_vec();
+        if apply {
+            self.engine
+                .state
+                .pipelines
+                .save_project_rules(repo_id, &merged)
+                .await?;
+        }
+        Ok(PipelineImportSummary {
+            imported: imported.into_iter().map(pipeline_rule_to_summary).collect(),
+            rules: merged.into_iter().map(pipeline_rule_to_summary).collect(),
+        })
     }
 
     pub async fn act_pipeline_run(

@@ -10,19 +10,25 @@ export interface DialogProps {
   title: string | (() => string);
   subtitle?: string | (() => string);
   widthClass?: string;
+  preventClose?: () => boolean;
   onClose: () => void;
   children?: unknown;
   footer?: unknown;
 }
 
 export function Dialog(props: DialogProps) {
+  function tryClose() {
+    if (props.preventClose?.()) return;
+    props.onClose();
+  }
+
   return (
     <>
       {() =>
         props.open() ? (
           <View class="absolute inset-0 z-50 items-center justify-center p-6">
             {/* Click-outside backdrop sibling (never intercepts clicks inside the dialog card) */}
-            <View onPress={props.onClose} class="absolute inset-0 bg-black/52" />
+            <View onPress={tryClose} class="absolute inset-0 bg-black/52" />
             <View
               style={{ maxHeight: Math.max(320, windowBounds().height - 48) }}
               class={(() => {
@@ -48,7 +54,13 @@ export function Dialog(props: DialogProps) {
                     </Text>
                   ) : null}
                 </View>
-                <IconButton svgIcon="close" iconSize={15} size="sm" onPress={props.onClose} />
+                <IconButton
+                  svgIcon="close"
+                  iconSize={15}
+                  size="sm"
+                  disabled={props.preventClose}
+                  onPress={tryClose}
+                />
               </View>
 
               {/* DialogBody */}

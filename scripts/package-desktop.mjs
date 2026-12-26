@@ -209,9 +209,24 @@ async function packageWindows(version) {
 
 async function main() {
   const version = await verifyVersionParity();
+  const macosUniversal = platform === "macos" && process.env.GITCREST_MACOS_UNIVERSAL === "1";
   if (!skipBuild) {
-    console.log(`Building gitcrest-desktop v${version} (release)...`);
-    run("cargo", ["build", "--manifest-path", "crates/gitcrest-desktop/Cargo.toml", "--release"]);
+    if (macosUniversal) {
+      for (const target of ["aarch64-apple-darwin", "x86_64-apple-darwin"]) {
+        console.log(`Building gitcrest-desktop v${version} (${target}, release)...`);
+        run("cargo", [
+          "build",
+          "--manifest-path",
+          "crates/gitcrest-desktop/Cargo.toml",
+          "--release",
+          "--target",
+          target,
+        ]);
+      }
+    } else {
+      console.log(`Building gitcrest-desktop v${version} (release)...`);
+      run("cargo", ["build", "--manifest-path", "crates/gitcrest-desktop/Cargo.toml", "--release"]);
+    }
   }
 
   if (platform === "windows") {

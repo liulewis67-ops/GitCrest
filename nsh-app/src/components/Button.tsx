@@ -53,7 +53,7 @@ export function Kbd(props: { label: string | (() => string) }) {
     <View
       class={`px-1.5 py-[2px] rounded-[4px] border ${palette().borderStrong} ${palette().canvas}`}
     >
-      <Text class={`text-[11px] leading-none font-mono ${palette().textMuted}`}>
+      <Text class={`text-[12px] leading-none font-mono ${palette().textMuted}`}>
         {() => readString(props.label)}
       </Text>
     </View>

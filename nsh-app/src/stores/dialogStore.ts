@@ -54,6 +54,19 @@ export type ActiveDialog =
       danger?: boolean;
       onConfirm: () => Promise<void> | void;
     }
+  | {
+      kind: "patchPreview";
+      title: string;
+      subtitle?: string;
+      paths: string[];
+      warning?: string;
+      patch: string;
+    }
+  | {
+      kind: "pipelineImport";
+      repoId: string;
+      onImported?: () => void;
+    }
   | { kind: "quickGuide" }
   | { kind: "shortcuts" }
   | null;

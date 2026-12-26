@@ -3,6 +3,7 @@
 import { Scroll, Text, View } from "nsh";
 import type { StructureOutlineItemDto } from "../../api/native";
 import { Badge, IconButton } from "../../components";
+import { uiText } from "../../domain/i18n";
 import { palette } from "../../theme/tokens";
 
 export interface StructureOutlineProps {
@@ -20,7 +21,9 @@ export function StructureOutline(props: StructureOutlineProps) {
         class={`h-[34px] flex-row items-center justify-between px-3 border-b ${palette().border}`}
       >
         <View class="flex-row items-center gap-2">
-          <Text class={`text-[12px] font-semibold ${palette().text}`}>Code structure</Text>
+          <Text class={`text-[12px] font-semibold ${palette().text}`}>
+            {() => uiText("代码结构", "Code structure")}
+          </Text>
           <Badge label={() => String(props.items().length)} tone="accent" />
         </View>
         {props.onClose ? (
@@ -35,7 +38,7 @@ export function StructureOutline(props: StructureOutlineProps) {
             return (
               <View class="p-3">
                 <Text class={`text-[12px] ${palette().textMuted}`}>
-                  No changed code symbols detected.
+                  {() => uiText("未检测到变更的代码符号。", "No changed code symbols detected.")}
                 </Text>
               </View>
             );

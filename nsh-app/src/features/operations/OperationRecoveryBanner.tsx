@@ -2,7 +2,7 @@
 // Surfaces interrupted durable checkout/pull operations and waiting conflict tasks inline.
 
 import { effect, signal, Text, View } from "nsh";
-import { GitCrest, type DurableOperationDto } from "../../api/native";
+import { GitCrest, type DurableOperationDto, type PipelineRunDto } from "../../api/native";
 import { Badge, Button } from "../../components";
 import { formatCoreError, uiText } from "../../domain/i18n";
 import {
@@ -14,25 +14,55 @@ import {
 } from "../../stores";
 import { palette } from "../../theme/tokens";
 
+function isBannerPipelineRun(run: PipelineRunDto): boolean {
+  if (run.status === "interrupted" || run.status === "waitingForConflict") return true;
+  if (run.status === "running" && run.executionMode === "switchInPlace") return true;
+  return run.steps.some((step) => step.state === "cleanupRequired");
+}
+
 export function OperationRecoveryBanner() {
   const operations = signal<DurableOperationDto[]>([]);
+  const pipelineRuns = signal<PipelineRunDto[]>([]);
   const busy = signal(false);
 
   async function refreshOperations(repoId: string) {
     if (!repoId) {
       operations.set([]);
+      pipelineRuns.set([]);
       return;
     }
     try {
-      operations.set(await GitCrest.listActiveOperations(repoId));
+      const [ops, runs] = await Promise.all([
+        GitCrest.listActiveOperations(repoId).catch(() => [] as DurableOperationDto[]),
+        GitCrest.listPipelineRuns(repoId, 10).catch(() => [] as PipelineRunDto[]),
+      ]);
+      operations.set(ops);
+      pipelineRuns.set(runs.filter(isBannerPipelineRun));
     } catch {
       operations.set([]);
+      pipelineRuns.set([]);
     }
   }
 
   effect(() => {
     const rid = activeRepoId();
     queueMicrotask(() => void refreshOperations(rid));
+    if (!rid) return;
+    const unsub = GitCrest.onGlobalEvent((ev) => {
+      if (
+        (ev.eventType.startsWith("pipeline.") || ev.eventType.startsWith("operations.")) &&
+        (!ev.repoId || ev.repoId === rid)
+      ) {
+        queueMicrotask(() => void refreshOperations(rid));
+      }
+    });
+    return () => {
+      try {
+        unsub?.();
+      } catch {
+        // Ignore cleanup errors
+      }
+    };
   });
 
   return (
@@ -44,9 +74,10 @@ export function OperationRecoveryBanner() {
 
         const waitingTask = waitingConflictTasks().find((t) => t.repoId === repoId);
         const activeOps = operations();
+        const activeRuns = pipelineRuns();
         const hasExternalConflict = repo.state !== "normal" && !waitingTask;
 
-        if (!waitingTask && activeOps.length === 0 && !hasExternalConflict) {
+        if (!waitingTask && activeOps.length === 0 && activeRuns.length === 0 && !hasExternalConflict) {
           return null;
         }
 
@@ -103,10 +134,13 @@ export function OperationRecoveryBanner() {
                       if (res.taskId) {
                         GitCrest.openConflictWindow(repoId, res.taskId, "");
                       } else {
-                        pushNotice("info", "No active Git conflict operation to adopt");
+                        pushNotice(
+                          "info",
+                          uiText("当前没有可接管的 Git 冲突操作", "No active Git conflict operation to adopt"),
+                        );
                       }
                     } catch (err) {
-                      pushNotice("error", "Adopt failed", formatCoreError(err));
+                      pushNotice("error", uiText("接管操作失败", "Adopt failed"), formatCoreError(err));
                     } finally {
                       busy.set(false);
                     }
@@ -144,11 +178,19 @@ export function OperationRecoveryBanner() {
                             op.version,
                             act,
                           );
-                          pushNotice("success", `Submitted recovery action`, act);
+                          pushNotice(
+                            "success",
+                            uiText("已提交恢复操作", "Submitted recovery action"),
+                            act,
+                          );
                           void refreshTasks();
                           await refreshOperations(repoId);
                         } catch (err) {
-                          pushNotice("error", "Recovery action failed", formatCoreError(err));
+                          pushNotice(
+                            "error",
+                            uiText("恢复操作失败", "Recovery action failed"),
+                            formatCoreError(err),
+                          );
                         } finally {
                           busy.set(false);
                         }
@@ -158,6 +200,94 @@ export function OperationRecoveryBanner() {
                 </View>
               </View>
             ))}
+
+            {/* In-place / Recovery-required Pipeline Runs */}
+            {activeRuns.map((run) => {
+              const needsCleanup = run.steps.some((s) => s.state === "cleanupRequired");
+              return (
+                <View class="flex-row items-center justify-between gap-2">
+                  <View class="flex-row items-center gap-2 flex-1 min-w-0">
+                    <Badge
+                      label={
+                        run.executionMode === "switchInPlace"
+                          ? uiText("就地自动化", "In-place hook")
+                          : uiText("自动化恢复", "Hook recovery")
+                      }
+                      tone={needsCleanup ? "danger" : "warning"}
+                    />
+                    <Text class={`text-[13px] font-medium truncate ${palette().text}`}>
+                      {run.ruleName} · {run.sourceBranch}
+                    </Text>
+                    <Text class={`text-[12px] truncate ${palette().textSecondary}`}>
+                      {run.status === "running"
+                        ? uiText("正在当前工作树就地执行，请等待切回原分支…", "Running in place on your working tree; wait before editing…")
+                        : run.recovery || run.status}
+                    </Text>
+                  </View>
+                  <View class="flex-row items-center gap-1.5">
+                    {run.status !== "running" ? (
+                      <>
+                        <Button
+                          label={() => uiText("继续", "Resume")}
+                          size="xs"
+                          variant="primary"
+                          disabled={() => busy()}
+                          onPress={async () => {
+                            busy.set(true);
+                            try {
+                              await GitCrest.actPipelineRun(repoId, run.runId, "resume");
+                              await refreshOperations(repoId);
+                            } catch (err) {
+                              pushNotice("error", uiText("恢复失败", "Resume failed"), formatCoreError(err));
+                            } finally {
+                              busy.set(false);
+                            }
+                          }}
+                        />
+                        <Button
+                          label={() => uiText("跳过", "Skip")}
+                          size="xs"
+                          variant="secondary"
+                          disabled={() => busy()}
+                          onPress={async () => {
+                            busy.set(true);
+                            try {
+                              await GitCrest.actPipelineRun(repoId, run.runId, "skipTarget");
+                              await refreshOperations(repoId);
+                            } catch (err) {
+                              pushNotice("error", uiText("跳过失败", "Skip failed"), formatCoreError(err));
+                            } finally {
+                              busy.set(false);
+                            }
+                          }}
+                        />
+                        <Button
+                          label={() => uiText(needsCleanup ? "放弃并清理" : "停止", needsCleanup ? "Discard" : "Stop")}
+                          size="xs"
+                          variant="danger"
+                          disabled={() => busy()}
+                          onPress={async () => {
+                            busy.set(true);
+                            try {
+                              await GitCrest.actPipelineRun(
+                                repoId,
+                                run.runId,
+                                needsCleanup ? "discard" : "stop",
+                              );
+                              await refreshOperations(repoId);
+                            } catch (err) {
+                              pushNotice("error", uiText("操作失败", "Action failed"), formatCoreError(err));
+                            } finally {
+                              busy.set(false);
+                            }
+                          }}
+                        />
+                      </>
+                    ) : null}
+                  </View>
+                </View>
+              );
+            })}
           </View>
         );
       }}

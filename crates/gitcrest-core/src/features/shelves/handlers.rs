@@ -47,7 +47,7 @@ pub(super) async fn list_repository_shelves(
     Ok(Json(shelves.into_iter().map(Into::into).collect()))
 }
 
-pub(super) async fn get_repository_shelf(
+pub(crate) async fn get_repository_shelf(
     State(state): State<AppState>,
     Path((repo_id, shelf_id)): Path<(String, String)>,
 ) -> Result<Json<ShelfDetailResponse>, ApiError> {

@@ -100,17 +100,80 @@ export function ShelfCenter(props: { scope: RepoWorkspaceScope }) {
                   {shelf.description ? (
                     <Text class={`text-[12px] ${palette().textSecondary}`}>{shelf.description}</Text>
                   ) : null}
-                  <View class="flex-row items-center gap-1.5 pt-1">
+                  <View class="flex-row items-center gap-1.5 pt-1 flex-wrap">
+                    <Button
+                      label={() => uiText("预览", "Preview")}
+                      size="xs"
+                      variant="secondary"
+                      onPress={async () => {
+                        try {
+                          const detail = await GitCrest.getShelfDetail(
+                            props.scope.repoId,
+                            shelf.shelfId,
+                          );
+                          openDialog({
+                            kind: "patchPreview",
+                            title: uiText(`搁置预览：${detail.name}`, `Shelf Preview: ${detail.name}`),
+                            subtitle: detail.description || undefined,
+                            paths: detail.paths,
+                            patch: detail.patch,
+                          });
+                        } catch (err) {
+                          pushNotice(
+                            "error",
+                            uiText("无法读取搁置补丁", "Could not load shelf diff"),
+                            formatCoreError(err),
+                          );
+                        }
+                      }}
+                    />
                     <Button
                       label={() => uiText("应用", "Apply")}
                       size="xs"
                       variant="primary"
                       onPress={async () => {
                         try {
-                          await GitCrest.applyShelf(props.scope.repoId, shelf.shelfId);
-                          pushNotice("success", uiText("已应用搁置", "Shelf applied"), shelf.name);
-                          void refreshTasks();
-                          void props.scope.refreshStatus(true);
+                          const preview = await GitCrest.preflightApplyShelf(
+                            props.scope.repoId,
+                            shelf.shelfId,
+                          );
+                          const executeApply = async () => {
+                            await GitCrest.applyShelfReviewed(
+                              props.scope.repoId,
+                              shelf.shelfId,
+                              preview.expectedHeadOid,
+                              preview.previewRevision,
+                            );
+                            pushNotice("success", uiText("已开始应用搁置", "Shelf apply started"), shelf.name);
+                            void refreshTasks();
+                            void props.scope.refreshStatus(true);
+                          };
+                          if (preview.canApplyCleanly) {
+                            await executeApply();
+                          } else if (preview.canApplyWithConflicts) {
+                            openDialog({
+                              kind: "confirmAction",
+                              title: uiText(
+                                `应用搁置「${shelf.name}」可能产生冲突`,
+                                `Applying "${shelf.name}" may cause conflicts`,
+                              ),
+                              subtitle: uiText(
+                                "当前工作区或 HEAD 与保存该搁置时已发生变化，继续应用将保留冲突标记供你解决。",
+                                "Your working tree or HEAD has diverged since this shelf was saved. Continue to apply with conflict markers?",
+                              ),
+                              confirmLabel: uiText("仍要应用", "Apply Anyway"),
+                              onConfirm: executeApply,
+                            });
+                          } else {
+                            pushNotice(
+                              "warning",
+                              uiText("当前无法应用此搁置", "Cannot apply shelf right now"),
+                              uiText(
+                                "请先完成进行中的 Git 操作或解决现有冲突。",
+                                "Finish any in-progress Git operation or resolve existing conflicts first.",
+                              ),
+                            );
+                          }
                         } catch (err) {
                           pushNotice("error", uiText("应用搁置失败", "Apply shelf failed"), formatCoreError(err));
                         }
@@ -250,14 +313,81 @@ export function StashList(props: { scope: RepoWorkspaceScope }) {
                   <Text class={`text-[13px] ${palette().text}`}>{entry.message}</Text>
                   <View class="flex-row items-center gap-1.5 flex-wrap pt-1">
                     <Button
+                      label={() => uiText("预览", "Preview")}
+                      size="xs"
+                      variant="secondary"
+                      onPress={async () => {
+                        try {
+                          const preview = await GitCrest.previewStash(props.scope.repoId, entry.oid);
+                          const warning = preview.operationInProgress
+                            ? uiText(
+                                "当前仓库存在进行中的操作或未解决冲突，暂时无法应用此储藏。",
+                                "An operation or conflict is currently in progress; this stash cannot be applied yet.",
+                              )
+                            : preview.overlappingDirtyPaths.length > 0
+                              ? uiText(
+                                  `以下 ${preview.overlappingDirtyPaths.length} 个文件在当前工作区已有未提交更改，应用时可能冲突：${preview.overlappingDirtyPaths.slice(0, 6).join(", ")}`,
+                                  `${preview.overlappingDirtyPaths.length} file(s) already have local changes and may conflict: ${preview.overlappingDirtyPaths.slice(0, 6).join(", ")}`,
+                                )
+                              : undefined;
+                          openDialog({
+                            kind: "patchPreview",
+                            title: `stash@{${entry.index}}`,
+                            subtitle: entry.message,
+                            paths: preview.paths,
+                            warning,
+                            patch: preview.patch,
+                          });
+                        } catch (err) {
+                          pushNotice(
+                            "error",
+                            uiText("无法预览储藏内容", "Could not preview stash"),
+                            formatCoreError(err),
+                          );
+                        }
+                      }}
+                    />
+                    <Button
                       label={() => uiText("应用", "Apply")}
                       size="xs"
                       onPress={async () => {
                         try {
-                          await GitCrest.applyStash(props.scope.repoId, entry.oid, false);
-                          pushNotice("success", uiText("已开始应用储藏", "Stash apply started"));
-                          void refreshTasks();
-                          void props.scope.refreshStatus(true);
+                          const preview = await GitCrest.previewStash(props.scope.repoId, entry.oid);
+                          if (!preview.canApply) {
+                            pushNotice(
+                              "warning",
+                              uiText("暂时无法应用储藏", "Cannot apply stash right now"),
+                              uiText(
+                                "请先完成进行中的 Git 操作或解决冲突。",
+                                "Finish the running Git operation or resolve conflicts first.",
+                              ),
+                            );
+                            return;
+                          }
+                          const runApply = async () => {
+                            await GitCrest.applyStash(props.scope.repoId, entry.oid, false);
+                            pushNotice("success", uiText("已开始应用储藏", "Stash apply started"));
+                            void refreshTasks();
+                            void props.scope.refreshStatus(true);
+                          };
+                          if (preview.overlappingDirtyPaths.length > 0) {
+                            openDialog({
+                              kind: "confirmAction",
+                              title: uiText(
+                                `应用 stash@{${entry.index}} 存在文件重叠`,
+                                `Apply stash@{${entry.index}} with overlapping edits?`,
+                              ),
+                              subtitle: uiText(
+                                "以下文件在工作区中已有本地改动，应用储藏可能产生冲突：",
+                                "The following files already have uncommitted changes and may conflict:",
+                              ),
+                              targets: preview.overlappingDirtyPaths,
+                              confirmLabel: uiText("仍要应用", "Apply Anyway"),
+                              onConfirm: runApply,
+                            });
+                          } else {
+                            await runApply();
+                          }
                         } catch (err) {
                           pushNotice("error", uiText("应用储藏失败", "Stash apply failed"), formatCoreError(err));
                         }
@@ -269,10 +399,42 @@ export function StashList(props: { scope: RepoWorkspaceScope }) {
                       variant="primary"
                       onPress={async () => {
                         try {
-                          await GitCrest.applyStash(props.scope.repoId, entry.oid, true);
-                          pushNotice("success", uiText("已开始弹出储藏", "Stash pop started"));
-                          void refreshTasks();
-                          await refresh();
+                          const preview = await GitCrest.previewStash(props.scope.repoId, entry.oid);
+                          if (!preview.canApply) {
+                            pushNotice(
+                              "warning",
+                              uiText("暂时无法弹出储藏", "Cannot pop stash right now"),
+                              uiText(
+                                "请先完成进行中的 Git 操作或解决冲突。",
+                                "Finish the running Git operation or resolve conflicts first.",
+                              ),
+                            );
+                            return;
+                          }
+                          const runPop = async () => {
+                            await GitCrest.applyStash(props.scope.repoId, entry.oid, true);
+                            pushNotice("success", uiText("已开始弹出储藏", "Stash pop started"));
+                            void refreshTasks();
+                            await refresh();
+                          };
+                          if (preview.overlappingDirtyPaths.length > 0) {
+                            openDialog({
+                              kind: "confirmAction",
+                              title: uiText(
+                                `弹出 stash@{${entry.index}} 存在文件重叠`,
+                                `Pop stash@{${entry.index}} with overlapping edits?`,
+                              ),
+                              subtitle: uiText(
+                                "以下文件在工作区中已有本地改动，若发生冲突储藏条目将被保留：",
+                                "The following files already have local edits; if conflicts occur, the stash entry will be kept:",
+                              ),
+                              targets: preview.overlappingDirtyPaths,
+                              confirmLabel: uiText("仍要弹出", "Pop Anyway"),
+                              onConfirm: runPop,
+                            });
+                          } else {
+                            await runPop();
+                          }
                         } catch (err) {
                           pushNotice("error", uiText("弹出储藏失败", "Stash pop failed"), formatCoreError(err));
                         }

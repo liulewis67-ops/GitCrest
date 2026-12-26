@@ -33,14 +33,14 @@ impl From<crate::domain::diff::DiffScope> for ShelfDiffScope {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ShelfSnapshotDto {
-    shelf_id: String,
-    repo_id: String,
-    name: String,
-    description: String,
-    paths: Vec<String>,
-    scope: Option<ShelfDiffScope>,
-    head_oid: Option<String>,
-    created_at_ms: i64,
+    pub(crate) shelf_id: String,
+    pub(crate) repo_id: String,
+    pub(crate) name: String,
+    pub(crate) description: String,
+    pub(crate) paths: Vec<String>,
+    pub(crate) scope: Option<ShelfDiffScope>,
+    pub(crate) head_oid: Option<String>,
+    pub(crate) created_at_ms: i64,
 }
 
 impl From<ShelfSnapshot> for ShelfSnapshotDto {
@@ -99,9 +99,9 @@ pub(crate) struct ShelfCreateRequest {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ShelfDetailResponse {
-    pub(super) shelf: ShelfSnapshotDto,
-    pub(super) patch: String,
+pub(crate) struct ShelfDetailResponse {
+    pub(crate) shelf: ShelfSnapshotDto,
+    pub(crate) patch: String,
 }
 
 #[derive(Serialize)]

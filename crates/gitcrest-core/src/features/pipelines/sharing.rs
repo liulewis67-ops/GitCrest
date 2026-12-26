@@ -14,7 +14,7 @@ pub(crate) const MAX_FILE_BYTES: usize = 256 * 1024;
 pub(crate) const MAX_RULES: usize = 50;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct RulesDocument {
     pub schema_version: u32,
     pub rules: Vec<PipelineRule>,
@@ -124,7 +124,6 @@ mod tests {
             "{}",
             "{\"schemaVersion\":1}",
             "{\"schemaVersion\":1,\"rules\":[{\"ruleId\":\"x\"}]}",
-            "{\"schemaVersion\":1,\"rules\":[],\"extra\":true}",
         ] {
             assert_eq!(
                 parse_document(bad.as_bytes()),
@@ -132,6 +131,9 @@ mod tests {
                 "{bad:?}"
             );
         }
+        // Forward compatibility: unknown top-level fields from newer versions are ignored.
+        let forward = parse_document(b"{\"schemaVersion\":1,\"rules\":[],\"extra\":true}").unwrap();
+        assert!(forward.rules.is_empty());
     }
 
     #[test]

@@ -31,18 +31,20 @@ use crate::{
             account_to_dto, ai_provider_test_to_dto, ai_settings_to_dto,
             branch_switch_preflight_to_dto, conflict_suggestion_to_dto, credential_to_dto,
             device_flow_to_dto, durable_operation_to_dto, identity_to_dto,
-            opt_task_to_action_result, pipeline_rule_to_dto, pipeline_run_to_dto,
-            pull_preflight_to_dto, push_preflight_to_dto, rebase_preview_to_dto,
-            remote_branch_delete_preview_to_dto, remote_list_to_dto, reset_preview_to_dto,
-            shelf_to_dto, signing_test_to_dto, signing_to_dto, stash_import_to_dto, stash_to_dto,
-            workflow_adoption_to_dto, workflow_preflight_to_dto, workflow_recovery_to_dto,
-            AccountItemDto, AiProviderTestDto, AiSettingsDto, BranchSwitchPreflightDto,
-            ConflictActionStateDto, ConflictSuggestionDto, CredentialStatusDto, DeviceFlowDto,
-            DurableOperationDto, IdentityDto, OperationActionResultDto, PipelineRuleDto,
-            PipelineRunDto, PullPreflightDto, PushPreflightDto, RebasePreviewDto,
-            RemoteBranchDeletePreviewDto, RemoteListDto, ResetPreviewDto, ShelfItemDto, SigningDto,
-            SigningTestDto, StashImportDto, StashItemDto, WorkflowAdoptionDto,
-            WorkflowPreflightDto, WorkflowRecoveryDto,
+            opt_task_to_action_result, pipeline_import_to_dto, pipeline_rule_to_dto,
+            pipeline_run_to_dto, pull_preflight_to_dto, push_preflight_to_dto,
+            rebase_preview_to_dto, remote_branch_delete_preview_to_dto, remote_list_to_dto,
+            reset_preview_to_dto, shelf_apply_preview_to_dto, shelf_detail_to_dto, shelf_to_dto,
+            signing_test_to_dto, signing_to_dto, stash_import_to_dto, stash_preview_to_dto,
+            stash_to_dto, workflow_adoption_to_dto, workflow_preflight_to_dto,
+            workflow_recovery_to_dto, AccountItemDto, AiProviderTestDto, AiSettingsDto,
+            BranchSwitchPreflightDto, ConflictActionStateDto, ConflictSuggestionDto,
+            CredentialStatusDto, DeviceFlowDto, DurableOperationDto, IdentityDto,
+            OperationActionResultDto, PipelineImportDto, PipelineRuleDto, PipelineRunDto,
+            PullPreflightDto, PushPreflightDto, RebasePreviewDto, RemoteBranchDeletePreviewDto,
+            RemoteListDto, ResetPreviewDto, ShelfApplyPreviewDto, ShelfDetailDto, ShelfItemDto,
+            SigningDto, SigningTestDto, StashImportDto, StashItemDto, StashPreviewDto,
+            WorkflowAdoptionDto, WorkflowPreflightDto, WorkflowRecoveryDto,
         },
         status_handle::{StatusSummaryDto, VirtualStatusRow, STATUS_HANDLE},
     },
@@ -2820,12 +2822,64 @@ impl GitCrest {
         Ok(shelves.into_iter().map(shelf_to_dto).collect())
     }
 
+    pub async fn get_shelf_detail(
+        repo_id: String,
+        shelf_id: String,
+    ) -> Result<ShelfDetailDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let detail = runtime
+            .tokio_handle
+            .spawn(async move { handle.get_shelf_detail(&repo_id, &shelf_id).await })
+            .await
+            .map_err(|e| format!("Shelf detail worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(shelf_detail_to_dto(detail))
+    }
+
+    pub async fn preflight_apply_shelf(
+        repo_id: String,
+        shelf_id: String,
+    ) -> Result<ShelfApplyPreviewDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let preview = runtime
+            .tokio_handle
+            .spawn(async move { handle.preflight_apply_shelf(&repo_id, &shelf_id).await })
+            .await
+            .map_err(|e| format!("Shelf preflight worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(shelf_apply_preview_to_dto(preview))
+    }
+
     pub async fn apply_shelf(repo_id: String, shelf_id: String) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
         let handle = runtime.main_handle.clone();
         let task = runtime
             .tokio_handle
             .spawn(async move { handle.apply_shelf(&repo_id, &shelf_id).await })
+            .await
+            .map_err(|e| format!("Apply shelf worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn apply_shelf_reviewed(
+        repo_id: String,
+        shelf_id: String,
+        expected_head_oid: String,
+        preview_revision: String,
+    ) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let expected = (!expected_head_oid.trim().is_empty()).then_some(expected_head_oid);
+        let task = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .apply_shelf_reviewed(&repo_id, &shelf_id, expected, preview_revision)
+                    .await
+            })
             .await
             .map_err(|e| format!("Apply shelf worker failed: {e}"))?
             .map_err(|e| e.to_string())?;
@@ -2876,6 +2930,21 @@ impl GitCrest {
             .map_err(|e| format!("Create stash worker failed: {e}"))?
             .map_err(|e| e.to_string())?;
         Ok(task_to_dto(task))
+    }
+
+    pub async fn preview_stash(
+        repo_id: String,
+        oid: String,
+    ) -> Result<StashPreviewDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let preview = runtime
+            .tokio_handle
+            .spawn(async move { handle.preview_stash(&repo_id, &oid).await })
+            .await
+            .map_err(|e| format!("Preview stash worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(stash_preview_to_dto(preview))
     }
 
     pub async fn apply_stash(
@@ -3129,6 +3198,45 @@ impl GitCrest {
             .await
             .map_err(|e| format!("Pipeline mode worker failed: {e}"))?
             .map_err(|e| e.to_string())
+    }
+
+    pub async fn export_pipeline_rules_json(repo_id: String) -> Result<String, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        runtime
+            .tokio_handle
+            .spawn(async move { handle.export_pipeline_rules_json(&repo_id).await })
+            .await
+            .map_err(|e| format!("Export pipeline rules worker failed: {e}"))?
+            .map_err(|e| e.to_string())
+    }
+
+    pub async fn write_pipeline_rules_file(repo_id: String) -> Result<String, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        runtime
+            .tokio_handle
+            .spawn(async move { handle.write_pipeline_rules_file(&repo_id).await })
+            .await
+            .map_err(|e| format!("Write pipeline rules worker failed: {e}"))?
+            .map_err(|e| e.to_string())
+    }
+
+    pub async fn import_pipeline_rules(
+        repo_id: String,
+        document_json: String,
+        apply: bool,
+    ) -> Result<PipelineImportDto, String> {
+        let runtime = require_runtime()?;
+        let handle = runtime.main_handle.clone();
+        let doc_opt = (!document_json.trim().is_empty()).then_some(document_json);
+        let res = runtime
+            .tokio_handle
+            .spawn(async move { handle.import_pipeline_rules(&repo_id, doc_opt, apply).await })
+            .await
+            .map_err(|e| format!("Import pipeline rules worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(pipeline_import_to_dto(res))
     }
 
     pub async fn act_pipeline_run(

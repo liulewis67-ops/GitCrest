@@ -3,21 +3,35 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 VERSION="${GITCREST_VERSION:-$(node -p "JSON.parse(require('fs').readFileSync('$ROOT_DIR/package.json','utf8')).version")}"
-BIN_PATH="$ROOT_DIR/crates/gitcrest-desktop/target/release/gitcrest-desktop"
+BIN_PATH="${GITCREST_MACOS_BIN_PATH:-$ROOT_DIR/crates/gitcrest-desktop/target/release/gitcrest-desktop}"
+ARM64_BIN="$ROOT_DIR/crates/gitcrest-desktop/target/aarch64-apple-darwin/release/gitcrest-desktop"
+X64_BIN="$ROOT_DIR/crates/gitcrest-desktop/target/x86_64-apple-darwin/release/gitcrest-desktop"
 DIST_DIR="$ROOT_DIR/dist"
 APP_BUNDLE="$DIST_DIR/mac/GitCrest.app"
 DMG_PATH="$DIST_DIR/GitCrest-${VERSION}-mac.dmg"
 ZIP_PATH="$DIST_DIR/GitCrest-${VERSION}-mac.zip"
 
-if [[ ! -x "$BIN_PATH" ]]; then
-  echo "Release binary not found at $BIN_PATH. Build gitcrest-desktop --release first." >&2
-  exit 1
+if [[ "${GITCREST_MACOS_UNIVERSAL:-0}" == "1" ]]; then
+  if [[ ! -x "$ARM64_BIN" || ! -x "$X64_BIN" ]]; then
+    echo "Universal macOS build requires both $ARM64_BIN and $X64_BIN." >&2
+    exit 1
+  fi
+else
+  if [[ ! -x "$BIN_PATH" ]]; then
+    echo "Release binary not found at $BIN_PATH. Build gitcrest-desktop --release first." >&2
+    exit 1
+  fi
 fi
 
 rm -rf "$APP_BUNDLE" "$DMG_PATH" "$ZIP_PATH"
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
 
-cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/GitCrest"
+if [[ "${GITCREST_MACOS_UNIVERSAL:-0}" == "1" ]]; then
+  lipo -create -output "$APP_BUNDLE/Contents/MacOS/GitCrest" "$ARM64_BIN" "$X64_BIN"
+  lipo -info "$APP_BUNDLE/Contents/MacOS/GitCrest"
+else
+  cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/GitCrest"
+fi
 chmod +x "$APP_BUNDLE/Contents/MacOS/GitCrest"
 sed "s/__VERSION__/${VERSION}/g" "$ROOT_DIR/packaging/macos/Info.plist.template" > "$APP_BUNDLE/Contents/Info.plist"
 

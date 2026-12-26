@@ -308,6 +308,22 @@ export interface ShelfItemDto {
   createdAtMs: number;
 }
 
+export interface ShelfApplyPreviewDto {
+  shelfId: string;
+  expectedHeadOid: string;
+  previewRevision: string;
+  canApplyCleanly: boolean;
+  canApplyWithConflicts: boolean;
+}
+
+export interface ShelfDetailDto {
+  shelfId: string;
+  name: string;
+  description: string;
+  paths: string[];
+  patch: string;
+}
+
 export interface StashItemDto {
   index: number;
   oid: string;
@@ -317,12 +333,30 @@ export interface StashItemDto {
   createdAtMs: number;
 }
 
+export interface StashPreviewDto {
+  oid: string;
+  index: number;
+  headOid: string;
+  baseOid: string;
+  paths: string[];
+  omittedPathCount: number;
+  canApply: boolean;
+  overlappingDirtyPaths: string[];
+  operationInProgress: boolean;
+  patch: string;
+}
+
 export interface StashImportDto {
   repoId: string;
   shelfId: string;
   name: string;
   pathCount: number;
   dropped: boolean;
+}
+
+export interface PipelineImportDto {
+  imported: PipelineRuleDto[];
+  rules: PipelineRuleDto[];
 }
 
 export interface PipelineTargetDto {
@@ -1009,9 +1043,18 @@ export interface GitCrestNativeApi {
     directoryName: string,
   ): Promise<TaskDto>;
   listShelves(repoId: string): Promise<ShelfItemDto[]>;
+  getShelfDetail(repoId: string, shelfId: string): Promise<ShelfDetailDto>;
+  preflightApplyShelf(repoId: string, shelfId: string): Promise<ShelfApplyPreviewDto>;
   applyShelf(repoId: string, shelfId: string): Promise<TaskDto>;
+  applyShelfReviewed(
+    repoId: string,
+    shelfId: string,
+    expectedHeadOid: string,
+    previewRevision: string,
+  ): Promise<TaskDto>;
   deleteShelf(repoId: string, shelfId: string): Promise<boolean>;
   listStashes(repoId: string): Promise<StashItemDto[]>;
+  previewStash(repoId: string, oid: string): Promise<StashPreviewDto>;
   createStash(
     repoId: string,
     message: string,
@@ -1042,6 +1085,13 @@ export interface GitCrestNativeApi {
     targets: string[],
   ): Promise<PipelineRunDto>;
   getPipelineExecutionMode(repoId: string): Promise<"temporaryWorktree" | "switchInPlace" | string>;
+  exportPipelineRulesJson(repoId: string): Promise<string>;
+  writePipelineRulesFile(repoId: string): Promise<string>;
+  importPipelineRules(
+    repoId: string,
+    documentJson: string,
+    apply: boolean,
+  ): Promise<PipelineImportDto>;
   actPipelineRun(repoId: string, runId: string, action: string): Promise<PipelineRunDto>;
   cancelTask(taskId: string): Promise<boolean>;
   getIdentity(repoId: string): Promise<IdentityDto>;
