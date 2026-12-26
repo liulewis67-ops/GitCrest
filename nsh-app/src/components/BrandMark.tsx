@@ -2,10 +2,10 @@
 // Follows active theme tokens (accent, green, text) with crisp HiDPI SVG rasterization.
 
 import { Image } from "nsh";
-import { mix } from "../theme/color";
+import { mix, type Hex } from "../theme/color";
 import { palette } from "../theme/tokens";
 
-function buildBrandSvg(accent: string, green: string, text: string): string {
+function buildBrandSvg(accent: Hex, green: Hex, text: Hex): string {
   const mid = mix(accent, green, 0.5);
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="6 6 52 52">` +
@@ -36,7 +36,7 @@ function buildBrandSvg(accent: string, green: string, text: string): string {
 
 const BRAND_CACHE: Record<string, string> = {};
 
-function getBrandUri(mode: string, accent: string, green: string, text: string): string {
+function getBrandUri(mode: string, accent: Hex, green: Hex, text: Hex): string {
   const key = `${mode}:${accent}:${green}:${text}`;
   if (!BRAND_CACHE[key]) {
     BRAND_CACHE[key] = buildBrandSvg(accent, green, text);
@@ -46,7 +46,7 @@ function getBrandUri(mode: string, accent: string, green: string, text: string):
 
 function currentBrandUri(): string {
   const p = palette();
-  return getBrandUri(p.mode, p.hex.accent, p.hex.green, p.hex.text);
+  return getBrandUri(p.mode, p.fullHex.accent, p.fullHex.green, p.fullHex.text);
 }
 
 export function BrandMark(props: { size?: number }) {

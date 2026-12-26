@@ -40,6 +40,7 @@ export interface CommandPaletteProps {
 export function CommandPalette(props: CommandPaletteProps) {
   const query = signal("");
   const selectedIndex = signal(0);
+  const showUnavailable = signal(false);
 
   const commands = computed<PaletteCommand[]>(() => {
     const prefs = shortcutPreferences();
@@ -215,6 +216,9 @@ export function CommandPalette(props: CommandPaletteProps) {
         {
           id: "diff.popOutWindow",
           title: t("ctx.openDiffWindow"),
+          subtitle: !scope.selectedFilePath()
+            ? uiText("请先选择一个变更文件", "Select a changed file first")
+            : undefined,
           shortcut: displayShortcut(prefs.openDiff),
           disabled: !scope.selectedFilePath(),
           keywords: ["diff", "window", "popout", "readonly"],
@@ -267,24 +271,32 @@ export function CommandPalette(props: CommandPaletteProps) {
   });
 
   const filtered = computed(() => filterPaletteCommands(commands(), query()));
+  const enabledCommands = computed(() => filtered().filter((cmd) => !cmd.disabled));
+  const unavailableCommands = computed(() => filtered().filter((cmd) => Boolean(cmd.disabled)));
 
   function close() {
     toggleCommandPalette(false);
     query.set("");
     selectedIndex.set(0);
+    showUnavailable.set(false);
   }
 
   function runSelected() {
-    const list = filtered();
+    const list = enabledCommands();
     const idx = Math.min(Math.max(selectedIndex(), 0), Math.max(list.length - 1, 0));
     const target = list[idx];
-    if (!target) return;
+    if (!target || target.disabled) return;
     close();
     target.run();
   }
 
   effect(() => {
-    if (!commandPaletteOpen()) return;
+    if (!commandPaletteOpen()) {
+      query.set("");
+      selectedIndex.set(0);
+      showUnavailable.set(false);
+      return;
+    }
     selectedIndex.set(0);
     const unbinds: Array<() => void> = [];
     try {
@@ -292,7 +304,7 @@ export function CommandPalette(props: CommandPaletteProps) {
         keymap.bind(
           "down",
           () => {
-            const len = filtered().length;
+            const len = enabledCommands().length;
             if (len > 0) selectedIndex.set((selectedIndex() + 1) % len);
           },
           { when: "always" },
@@ -302,13 +314,12 @@ export function CommandPalette(props: CommandPaletteProps) {
         keymap.bind(
           "up",
           () => {
-            const len = filtered().length;
+            const len = enabledCommands().length;
             if (len > 0) selectedIndex.set((selectedIndex() - 1 + len) % len);
           },
           { when: "always" },
         ),
       );
-      unbinds.push(keymap.bind("enter", () => runSelected(), { when: "always" }));
     } catch {
       // Ignore if platform rejects key binding
     }
@@ -334,7 +345,7 @@ export function CommandPalette(props: CommandPaletteProps) {
                 <Icon name="search" size={16} tone="secondary" />
                 <Input
                   autoFocus={true}
-                  class={`flex-1 bg-transparent text-[13px] ${palette().text} placeholder:text-[#8693a2]`}
+                  class={`flex-1 bg-transparent text-[13px] ${palette().text} placeholder:text-[${palette().hex.textMuted}]`}
                   placeholder={t("palette.placeholder")}
                   value={query()}
                   onChange={({ value }: { value: string }) => {
@@ -351,9 +362,10 @@ export function CommandPalette(props: CommandPaletteProps) {
               {/* Command List */}
               <Scroll class="max-h-[340px] p-1.5">
                 {() => {
-                  const list = filtered();
+                  const list = enabledCommands();
+                  const disabledList = unavailableCommands();
                   const curIdx = Math.min(selectedIndex(), Math.max(list.length - 1, 0));
-                  if (list.length === 0) {
+                  if (list.length === 0 && disabledList.length === 0) {
                     return (
                       <View class="py-6 px-3">
                         <Text class={`text-[13px] ${palette().textMuted}`}>
@@ -362,37 +374,81 @@ export function CommandPalette(props: CommandPaletteProps) {
                       </View>
                     );
                   }
-                  return list.map((cmd, idx) => {
-                    const isSelected = idx === curIdx;
-                    return (
-                      <View
-                        onMouseEnter={() => selectedIndex.set(idx)}
-                        onPress={() => {
-                          close();
-                          cmd.run();
-                        }}
-                        class={`flex-row items-center justify-between gap-3 px-2.5 py-2 rounded-[5px] cursor-pointer ${
-                          isSelected ? palette().accentSoftBg : palette().hoverAccentSoft
-                        }`}
-                      >
-                        <View class="flex-col gap-0.5 flex-1 min-w-0">
-                          <Text
-                            class={`text-[13px] truncate ${
-                              isSelected ? `font-semibold ${palette().text}` : `font-medium ${palette().text}`
+                  return (
+                    <View class="flex-col gap-0.5">
+                      {list.map((cmd, idx) => {
+                        const isSelected = idx === curIdx;
+                        return (
+                          <View
+                            onMouseEnter={() => selectedIndex.set(idx)}
+                            onPress={() => {
+                              if (cmd.disabled) return;
+                              close();
+                              cmd.run();
+                            }}
+                            class={`flex-row items-center justify-between gap-3 px-2.5 py-2 rounded-[5px] cursor-pointer ${
+                              isSelected ? palette().accentSoftBg : palette().hoverAccentSoft
                             }`}
                           >
-                            {cmd.title}
-                          </Text>
-                          {isSelected && cmd.subtitle ? (
-                            <Text class={`text-[12px] truncate ${palette().textSecondary}`}>
-                              {cmd.subtitle}
+                            <View class="flex-col gap-0.5 flex-1 min-w-0">
+                              <Text
+                                class={`text-[13px] truncate ${
+                                  isSelected
+                                    ? `font-semibold ${palette().text}`
+                                    : `font-medium ${palette().text}`
+                                }`}
+                              >
+                                {cmd.title}
+                              </Text>
+                              {isSelected && cmd.subtitle ? (
+                                <Text class={`text-[12px] truncate ${palette().textSecondary}`}>
+                                  {cmd.subtitle}
+                                </Text>
+                              ) : null}
+                            </View>
+                            {cmd.shortcut ? <Kbd label={cmd.shortcut} /> : null}
+                          </View>
+                        );
+                      })}
+                      {disabledList.length > 0 ? (
+                        <View class={`mt-1 pt-1 border-t ${palette().border} flex-col gap-0.5`}>
+                          <View
+                            onPress={() => showUnavailable.set(!showUnavailable())}
+                            class={`flex-row items-center justify-between px-2.5 py-1.5 rounded-[5px] cursor-pointer ${palette().hoverSoft}`}
+                          >
+                            <Text class={`text-[12px] ${palette().textMuted}`}>
+                              {uiText(
+                                `当前不可用 (${disabledList.length})`,
+                                `Unavailable (${disabledList.length})`,
+                              )}
                             </Text>
-                          ) : null}
+                            <Icon
+                              name={showUnavailable() ? "chevronDown" : "chevronRight"}
+                              size={12}
+                              tone="muted"
+                            />
+                          </View>
+                          {showUnavailable()
+                            ? disabledList.map((cmd) => (
+                                <View class="flex-row items-center justify-between gap-3 px-2.5 py-1.5 rounded-[5px] opacity-55">
+                                  <View class="flex-col gap-0.5 flex-1 min-w-0">
+                                    <Text class={`text-[13px] truncate ${palette().textSecondary}`}>
+                                      {cmd.title}
+                                    </Text>
+                                    {cmd.subtitle ? (
+                                      <Text class={`text-[12px] truncate ${palette().textMuted}`}>
+                                        {cmd.subtitle}
+                                      </Text>
+                                    ) : null}
+                                  </View>
+                                  {cmd.shortcut ? <Kbd label={cmd.shortcut} /> : null}
+                                </View>
+                              ))
+                            : null}
                         </View>
-                        {cmd.shortcut ? <Kbd label={cmd.shortcut} /> : null}
-                      </View>
-                    );
-                  });
+                      ) : null}
+                    </View>
+                  );
                 }}
               </Scroll>
 

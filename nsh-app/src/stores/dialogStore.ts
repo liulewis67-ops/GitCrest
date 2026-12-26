@@ -83,7 +83,22 @@ export const activeDialog = signal<ActiveDialog>(null);
 export const notices = signal<ToastNotice[]>([]);
 
 let nextNoticeSeq = 1;
+let dialogCloseLockCount = 0;
 const noticeTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+export function isDialogCloseLocked(): boolean {
+  return dialogCloseLockCount > 0;
+}
+
+export function registerDialogCloseLock(): () => void {
+  dialogCloseLockCount += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    dialogCloseLockCount = Math.max(0, dialogCloseLockCount - 1);
+  };
+}
 
 export function openDialog(dialog: NonNullable<ActiveDialog>) {
   activeDialog.set(dialog);
@@ -91,6 +106,12 @@ export function openDialog(dialog: NonNullable<ActiveDialog>) {
 
 export function closeDialog() {
   activeDialog.set(null);
+}
+
+export function requestCloseDialog(): boolean {
+  if (isDialogCloseLocked()) return false;
+  closeDialog();
+  return true;
 }
 
 export function pushNotice(

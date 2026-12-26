@@ -1254,7 +1254,7 @@ export function Phase3Dialogs() {
             <Button
               label={() => {
                 const d = activeDialog();
-                return d?.kind === "confirmAction" ? d.confirmLabel : t("common.confirm");
+                return d?.kind === "confirmAction" ? d.confirmLabel : uiText("确认", "Confirm");
               }}
               variant={
                 activeDialog()?.kind === "confirmAction" &&
@@ -1269,7 +1269,9 @@ export function Phase3Dialogs() {
                 confirmActionBusy.set(true);
                 try {
                   await d.onConfirm();
-                  closeDialog();
+                  if (activeDialog() === d) {
+                    closeDialog();
+                  }
                 } catch (err) {
                   pushNotice("error", formatCoreError(err));
                 } finally {

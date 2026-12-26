@@ -1,6 +1,7 @@
 // Modal Dialog primitive faithfully matching v0.1.13 `.sharedDialog` anatomy.
 
-import { Scroll, Text, View } from "nsh";
+import { effect, Scroll, Text, View } from "nsh";
+import { registerDialogCloseLock } from "../stores/dialogStore";
 import { windowBounds } from "../stores/shellStore";
 import { palette } from "../theme/tokens";
 import { IconButton } from "./Button";
@@ -17,6 +18,12 @@ export interface DialogProps {
 }
 
 export function Dialog(props: DialogProps) {
+  effect(() => {
+    if (props.open() && props.preventClose?.()) {
+      return registerDialogCloseLock();
+    }
+  });
+
   function tryClose() {
     if (props.preventClose?.()) return;
     props.onClose();

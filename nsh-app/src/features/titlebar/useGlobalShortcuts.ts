@@ -3,13 +3,13 @@
 
 import { effect, keymap } from "nsh";
 import { GitCrest } from "../../api/native";
+import { formatCoreError, uiText } from "../../domain/i18n";
 import {
   activeDialog,
   activePage,
   activeRepoId,
   activeRepository,
   adjustZoom,
-  closeDialog,
   closeFloatingCommitMenu,
   closeFloatingContextMenu,
   closeTitlebarMenus,
@@ -20,13 +20,16 @@ import {
   floatingCommitMenu,
   floatingContextMenu,
   getOrCreateRepoScope,
+  initializeRepository,
   newRepoMenuOpen,
   openBranchPicker,
   openDialog,
   openPopoverCount,
   openRepository,
   pendingPipelineTriggers,
+  pushNotice,
   quickSettingsOpen,
+  requestCloseDialog,
   resetZoom,
   setActivePage,
   shortcutPreferences,
@@ -125,22 +128,37 @@ export function registerGlobalShortcuts(handlers: GlobalShortcutHandlers) {
       if (repoId) void getOrCreateRepoScope(repoId).stageAll();
     });
 
+    const canRunWorkspaceCommitShortcut = (): boolean => {
+      if (activePage() !== "workspace") return false;
+      if (
+        activeDialog() !== null ||
+        commandPaletteOpen() ||
+        taskDrawerOpen() ||
+        pendingPipelineTriggers().length > 0 ||
+        toolbarPicker() !== null ||
+        floatingCommitMenu() !== null ||
+        floatingContextMenu() !== null
+      ) {
+        return false;
+      }
+      const repoId = activeRepoId();
+      if (!repoId) return false;
+      const scope = getOrCreateRepoScope(repoId);
+      return scope.mode() === "changes" && scope.canCommit();
+    };
+
     bind(prefs.commit, () => {
+      if (!canRunWorkspaceCommitShortcut()) return;
       const repoId = activeRepoId();
       if (!repoId) return;
-      const scope = getOrCreateRepoScope(repoId);
-      if (scope.canCommit()) {
-        void scope.submitCommit(activeRepository()?.head ?? "");
-      }
+      void getOrCreateRepoScope(repoId).submitCommit(activeRepository()?.head ?? "");
     }, "always");
 
     bind(prefs.commitAndPush, () => {
+      if (!canRunWorkspaceCommitShortcut()) return;
       const repoId = activeRepoId();
       if (!repoId) return;
-      const scope = getOrCreateRepoScope(repoId);
-      if (scope.canCommit()) {
-        void scope.submitCommitAndPush(activeRepository()?.head ?? "");
-      }
+      void getOrCreateRepoScope(repoId).submitCommitAndPush(activeRepository()?.head ?? "");
     }, "always");
 
     bind(prefs.undoRecentOperation, () => {
@@ -260,7 +278,7 @@ export function registerGlobalShortcuts(handlers: GlobalShortcutHandlers) {
       } else if (commandPaletteOpen()) {
         toggleCommandPalette(false);
       } else if (activeDialog()) {
-        closeDialog();
+        requestCloseDialog();
       } else if (pendingPipelineTriggers().length > 0) {
         dismissPipelineTrigger(pendingPipelineTriggers()[0].runId);
       } else if (taskDrawerOpen()) {
@@ -277,16 +295,27 @@ export function registerGlobalShortcuts(handlers: GlobalShortcutHandlers) {
 }
 
 export async function promptAndOpenLocalRepository() {
-  const folder = await GitCrest.chooseFolder("Open Local Git Repository");
-  if (folder) {
-    await openRepository(folder);
+  try {
+    const folder = await GitCrest.chooseFolder(
+      uiText("打开本地 Git 仓库", "Open Local Git Repository"),
+    );
+    if (folder) {
+      await openRepository(folder);
+    }
+  } catch (err) {
+    pushNotice("error", formatCoreError(err));
   }
 }
 
 export async function promptAndInitializeRepository() {
-  const folder = await GitCrest.chooseFolder("Choose Folder to Initialize Git Repository");
-  if (folder) {
-    const repo = await GitCrest.initializeRepo(folder);
-    await openRepository(repo.path);
+  try {
+    const folder = await GitCrest.chooseFolder(
+      uiText("选择要初始化 Git 仓库的文件夹", "Choose Folder to Initialize Git Repository"),
+    );
+    if (folder) {
+      await initializeRepository(folder);
+    }
+  } catch (err) {
+    pushNotice("error", formatCoreError(err));
   }
 }

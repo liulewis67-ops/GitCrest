@@ -625,7 +625,7 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                           danger: true,
                           onConfirm: async () => {
                             try {
-                              await GitCrest.deleteTag(props.scope.repoId, tag.name);
+                              await GitCrest.deleteTag(props.scope.repoId, tag.name, tag.targetOid);
                               pushNotice("info", uiText("已删除本地标签", "Deleted local tag"), tag.name);
                               void props.scope.refreshTags();
                             } catch (err) {

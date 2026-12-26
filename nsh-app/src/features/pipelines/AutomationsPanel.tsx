@@ -169,18 +169,36 @@ export function AutomationsPanel() {
       : [];
     const editId = editingRuleId();
     if (editId) {
-      const updated = rules().map((existing) =>
-        existing.ruleId === editId
-          ? {
-              ...existing,
-              name,
-              triggerKind: newTrigger(),
-              branchPattern: pattern,
-              targets,
-              commands,
-            }
-          : existing,
-      );
+      const updated = rules().map((existing) => {
+        if (existing.ruleId !== editId) return existing;
+        const primaryTarget = newTargetBranch().trim()
+          ? [
+              {
+                branch: newTargetBranch().trim(),
+                remote: newTargetRemote().trim() || "origin",
+              },
+            ]
+          : [];
+        const preservedTargets = existing.targets.slice(1);
+        const primaryCommand = newCmdProgram().trim()
+          ? [
+              {
+                program: newCmdProgram().trim(),
+                args: newCmdArgs().trim().split(/\s+/).filter(Boolean),
+                timeoutSeconds: existing.commands[0]?.timeoutSeconds ?? 60,
+              },
+            ]
+          : [];
+        const preservedCommands = existing.commands.slice(1);
+        return {
+          ...existing,
+          name,
+          triggerKind: newTrigger(),
+          branchPattern: pattern,
+          targets: [...primaryTarget, ...preservedTargets],
+          commands: [...primaryCommand, ...preservedCommands],
+        };
+      });
       await persistRules(updated);
       cancelEditRule();
       return;
@@ -651,7 +669,7 @@ export function AutomationsPanel() {
                     </Text>
                   </View>
                   <View class="flex-row items-center gap-1.5">
-                    {run.status === "interrupted" || run.status === "waitingForConflict" ? (
+                    {run.status === "interrupted" || run.status === "waitingForConflicts" ? (
                       <>
                         <Button
                           label={() => uiText("继续", "Resume")}

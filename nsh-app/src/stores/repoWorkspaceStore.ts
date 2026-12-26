@@ -752,7 +752,36 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     }
   }
 
-  async function submitCommit(expectedHead = ""): Promise<boolean> {
+  function isSensitiveFilePath(path: string): boolean {
+    const lower = path.toLowerCase();
+    const parts = lower.split(/[\\/]/);
+    const name = parts[parts.length - 1] ?? lower;
+    return (
+      name === ".env" ||
+      name.startsWith(".env.") ||
+      name === "id_rsa" ||
+      name === "id_dsa" ||
+      name === "id_ed25519" ||
+      name.startsWith("id_rsa.") ||
+      name.startsWith("id_ed25519.") ||
+      name.endsWith(".pem") ||
+      name.endsWith(".key") ||
+      name.endsWith(".p12") ||
+      name.endsWith(".pfx") ||
+      name === "credentials" ||
+      name.startsWith("credentials.") ||
+      name.startsWith("secret.") ||
+      name.startsWith("secrets.")
+    );
+  }
+
+  function selectedSensitivePaths(): string[] {
+    return visibleStatusRows()
+      .filter((row) => row.kind === "file" && row.selectedForCommit && isSensitiveFilePath(row.path))
+      .map((row) => row.path);
+  }
+
+  async function executeCommitCore(expectedHead = ""): Promise<boolean> {
     if (!canCommit()) return false;
     committing.set(true);
     try {
@@ -796,31 +825,79 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     }
   }
 
-  async function submitCommitAndPush(expectedHead = ""): Promise<boolean> {
-    const wasAmend = amend();
-    const ok = await submitCommit(expectedHead);
-    if (!ok) return false;
-    if (wasAmend) {
-      openDialog({ kind: "push", repoId, initialForceWithLease: true });
-      return true;
+  function runWithSensitiveCommitGuard(
+    confirmLabel: string,
+    action: () => Promise<boolean>,
+  ): Promise<boolean> {
+    if (!canCommit()) return Promise.resolve(false);
+    if (!statusSummary().hasSensitiveSelected) {
+      return action();
     }
-    await pushRepo();
-    return true;
+    const sensitive = selectedSensitivePaths();
+    openDialog({
+      kind: "confirmAction",
+      title: uiText("确认提交敏感文件", "Confirm committing sensitive files"),
+      subtitle: uiText(
+        "已选变更包含可能的环境变量或密钥文件（如 .env、.pem、.key）。请确认不包含真实凭据后再继续提交。",
+        "Selected changes include potential environment or key files (e.g. .env, .pem, .key). Verify no real secrets are included before committing.",
+      ),
+      targets: sensitive.length > 0 ? sensitive : undefined,
+      confirmLabel,
+      danger: true,
+      onConfirm: async () => {
+        await action();
+      },
+    });
+    return Promise.resolve(false);
+  }
+
+  async function submitCommit(expectedHead = ""): Promise<boolean> {
+    return runWithSensitiveCommitGuard(
+      uiText("仍然提交", "Commit Anyway"),
+      () => executeCommitCore(expectedHead),
+    );
+  }
+
+  async function submitCommitAndPush(expectedHead = ""): Promise<boolean> {
+    return runWithSensitiveCommitGuard(
+      uiText("仍然提交并推送", "Commit & Push Anyway"),
+      async () => {
+        const wasAmend = amend();
+        const ok = await executeCommitCore(expectedHead);
+        if (!ok) return false;
+        if (wasAmend) {
+          openDialog({ kind: "push", repoId, initialForceWithLease: true });
+          return true;
+        }
+        await pushRepo();
+        return true;
+      },
+    );
   }
 
   async function submitCommitAndPushTo(expectedHead = ""): Promise<boolean> {
-    const wasAmend = amend();
-    const ok = await submitCommit(expectedHead);
-    if (!ok) return false;
-    openDialog({ kind: "push", repoId, initialForceWithLease: wasAmend });
-    return true;
+    return runWithSensitiveCommitGuard(
+      uiText("仍然提交并推送", "Commit & Push Anyway"),
+      async () => {
+        const wasAmend = amend();
+        const ok = await executeCommitCore(expectedHead);
+        if (!ok) return false;
+        openDialog({ kind: "push", repoId, initialForceWithLease: wasAmend });
+        return true;
+      },
+    );
   }
 
   async function submitCommitAndForcePush(expectedHead = ""): Promise<boolean> {
-    const ok = await submitCommit(expectedHead);
-    if (!ok) return false;
-    openDialog({ kind: "push", repoId, initialForceWithLease: true });
-    return true;
+    return runWithSensitiveCommitGuard(
+      uiText("仍然提交并强推", "Commit & Force Push Anyway"),
+      async () => {
+        const ok = await executeCommitCore(expectedHead);
+        if (!ok) return false;
+        openDialog({ kind: "push", repoId, initialForceWithLease: true });
+        return true;
+      },
+    );
   }
 
   async function stageAll() {

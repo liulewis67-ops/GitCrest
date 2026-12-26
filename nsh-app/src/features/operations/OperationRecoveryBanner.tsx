@@ -15,7 +15,7 @@ import {
 import { palette } from "../../theme/tokens";
 
 function isBannerPipelineRun(run: PipelineRunDto): boolean {
-  if (run.status === "interrupted" || run.status === "waitingForConflict") return true;
+  if (run.status === "interrupted" || run.status === "waitingForConflicts") return true;
   if (run.status === "running" && run.executionMode === "switchInPlace") return true;
   return run.steps.some((step) => step.state === "cleanupRequired");
 }
