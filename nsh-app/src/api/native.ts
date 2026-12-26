@@ -305,6 +305,15 @@ export interface RemoteListDto {
   remotes: RemoteItemDto[];
 }
 
+export interface RemoteTagPreviewDto {
+  repoId: string;
+  remoteName: string;
+  name: string;
+  remoteOid: string;
+  localOid: string;
+  sameAsLocal: boolean;
+}
+
 export interface ShelfItemDto {
   shelfId: string;
   repoId: string;
@@ -1151,6 +1160,30 @@ export interface GitCrestNativeApi {
     previewRevision: string,
     confirmDelete: boolean,
   ): Promise<TaskDto>;
+  previewRemoteTag(
+    repoId: string,
+    remoteName: string,
+    name: string,
+  ): Promise<RemoteTagPreviewDto>;
+  pushTag(repoId: string, remoteName: string, name: string): Promise<TaskDto>;
+  deleteRemoteTag(
+    repoId: string,
+    remoteName: string,
+    name: string,
+    expectedRemoteOid: string,
+  ): Promise<TaskDto>;
+  rollbackRebaseBackup(
+    repoId: string,
+    expectedHeadOid: string,
+    backupReference: string,
+    backupOid: string,
+  ): Promise<TaskDto>;
+  restoreResetBackup(
+    repoId: string,
+    expectedHeadOid: string,
+    backupReference: string,
+    backupOid: string,
+  ): Promise<TaskDto>;
   selectAccount(accountId: string): Promise<AccountItemDto>;
   signOutAccount(accountId: string): Promise<boolean>;
   getCredentialStatus(host: string): Promise<CredentialStatusDto>;
@@ -1239,10 +1272,13 @@ export interface UpdateStatusDto {
 
 export const NativeConflictView = nativeComponent<
   { sessionId: string; revision: number },
-  { dirtyChange: { dirty: boolean; remainingBlocks: number } }
+  {
+    dirtyChange: { dirty: boolean; remainingBlocks: number };
+    activeBlockChange: { blockIndex: number };
+  }
 >("gitcrest.conflictView", {
   props: ["sessionId", "revision"],
-  events: ["dirtyChange"],
+  events: ["dirtyChange", "activeBlockChange"],
 });
 
 export const NativeLogConsole = nativeComponent<

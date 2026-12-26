@@ -227,10 +227,18 @@ export function Phase3Dialogs() {
         }
       >
         <Input
+          autoFocus={true}
           class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
           placeholder="E:\path\to\repository"
           value={openPath()}
           onChange={({ value }: { value: string }) => openPath.set(value)}
+          onSubmit={async () => {
+            const p = openPath().trim();
+            if (!p) return;
+            closeDialog();
+            openPath.set("");
+            await openRepository(p);
+          }}
         />
       </Dialog>
 
@@ -439,10 +447,23 @@ export function Phase3Dialogs() {
         }
       >
         <Input
+          autoFocus={true}
           class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
-          placeholder="Shelf name..."
+          placeholder={uiText("输入搁置名称…", "Shelf name...")}
           value={shelfName()}
           onChange={({ value }: { value: string }) => shelfName.set(value)}
+          onSubmit={async () => {
+            const dlg = activeDialog();
+            if (dlg?.kind !== "quickShelve") return;
+            try {
+              const task = await GitCrest.quickShelve(dlg.repoId, shelfName(), dlg.paths);
+              upsertTask(task);
+              closeDialog();
+              pushNotice("success", uiText("已搁置更改", "Shelved changes"), shelfName());
+            } catch (err) {
+              pushNotice("error", formatCoreError(err));
+            }
+          }}
         />
       </Dialog>
 
@@ -489,14 +510,38 @@ export function Phase3Dialogs() {
       >
         <View class="flex-col gap-2">
           <Input
+            autoFocus={true}
             class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
             placeholder="feature/my-branch"
             value={branchName()}
             onChange={({ value }: { value: string }) => branchName.set(value)}
+            onSubmit={async () => {
+              const dlg = activeDialog();
+              if (dlg?.kind !== "createBranch" || !branchName().trim()) return;
+              try {
+                const task = await GitCrest.createBranch(
+                  dlg.repoId,
+                  branchName().trim(),
+                  branchCheckout(),
+                  dlg.startPoint ?? "",
+                );
+                upsertTask(task);
+                branchName.set("");
+                closeDialog();
+                pushNotice("success", uiText("已创建分支", "Branch created"));
+              } catch (err) {
+                pushNotice("error", formatCoreError(err));
+              }
+            }}
           />
           <View class="flex-row items-center justify-between">
             <Button
-              label={() => (branchCheckout() ? "✓ Checkout immediately" : "○ Stay on current branch")}
+              label={() =>
+                branchCheckout()
+                  ? uiText("创建后立即切换", "Checkout immediately")
+                  : uiText("保持当前分支", "Stay on current branch")
+              }
+              icon={() => (branchCheckout() ? "check" : "branch")}
               size="xs"
               active={() => branchCheckout()}
               onPress={() => branchCheckout.set(!branchCheckout())}
@@ -555,10 +600,30 @@ export function Phase3Dialogs() {
       >
         <View class="flex-col gap-2">
           <Input
+            autoFocus={true}
             class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
             placeholder="v0.2.0"
             value={tagName()}
             onChange={({ value }: { value: string }) => tagName.set(value)}
+            onSubmit={async () => {
+              const dlg = activeDialog();
+              if (dlg?.kind !== "createTag" || !tagName().trim()) return;
+              try {
+                const tag = await GitCrest.createTag(
+                  dlg.repoId,
+                  dlg.oid,
+                  tagName().trim(),
+                  tagMessage().trim(),
+                );
+                tagName.set("");
+                tagMessage.set("");
+                closeDialog();
+                pushNotice("success", uiText(`已创建标签 ${tag.name}`, `Created tag ${tag.name}`), tag.shortOid);
+                void getOrCreateRepoScope(dlg.repoId).refreshTags();
+              } catch (err) {
+                pushNotice("error", formatCoreError(err));
+              }
+            }}
           />
           <Input
             class={`w-full h-[32px] px-2.5 ${palette().inputClass}`}
@@ -863,29 +928,96 @@ export function Phase3Dialogs() {
                   {page.backups.length > 0 ? (
                     <View class="mb-2">
                       <Text class={`text-[12px] font-semibold mb-1 ${palette().warningText}`}>
-                        GitCrest Safety Backups ({page.backups.length})
+                        {uiText(
+                          `GitCrest 安全备份 (${page.backups.length})`,
+                          `GitCrest Safety Backups (${page.backups.length})`,
+                        )}
                       </Text>
-                      {page.backups.map((b) => (
-                        <View
-                          class={`flex-row items-center justify-between px-2 py-1.5 border-b ${palette().border}`
-                          }
-                        >
-                          <View class="flex-col">
-                            <Text class={`text-xs font-mono ${palette().text}`}>
-                              {b.shortOid} · {b.kind}
-                            </Text>
-                            <Text class={`text-[12px] ${palette().textMuted}`}>
-                              {b.subject}
-                            </Text>
+                      {page.backups.map((b) => {
+                        const isRebase = b.reference.startsWith("refs/gitcrest/rebase-backups/");
+                        const isReset = b.reference.startsWith("refs/gitcrest/reset-backups/");
+                        return (
+                          <View
+                            class={`flex-row items-center justify-between px-2 py-1.5 border-b gap-2 ${palette().border}`}
+                          >
+                            <View class="flex-col flex-1 min-w-0">
+                              <Text class={`text-[12px] font-mono ${palette().text}`}>
+                                {b.shortOid} · {b.kind}
+                              </Text>
+                              <Text class={`text-[12px] truncate ${palette().textMuted}`}>
+                                {b.subject}
+                              </Text>
+                            </View>
+                            <View class="flex-row items-center gap-1 shrink-0">
+                              <Button
+                                label={() => uiText("复制 SHA", "Copy SHA")}
+                                size="xs"
+                                variant="ghost"
+                                onPress={() => GitCrest.copyToClipboard(b.oid)}
+                              />
+                              {isRebase || isReset ? (
+                                <Button
+                                  label={() =>
+                                    isRebase
+                                      ? uiText("回滚变基", "Rollback")
+                                      : uiText("恢复重置", "Restore")
+                                  }
+                                  size="xs"
+                                  variant="secondary"
+                                  onPress={() => {
+                                    const headOid = activeRepository()?.head ?? "";
+                                    if (!headOid) {
+                                      pushNotice(
+                                        "error",
+                                        uiText("无法确定当前 HEAD", "Current HEAD is unavailable"),
+                                      );
+                                      return;
+                                    }
+                                    openDialog({
+                                      kind: "confirmAction",
+                                      title: isRebase
+                                        ? uiText("确认回滚变基备份", "Confirm Rebase Rollback")
+                                        : uiText("确认恢复重置备份", "Confirm Reset Restore"),
+                                      subtitle: uiText(
+                                        "将把当前分支恢复到此安全备份记录的提交位置（需工作区干净）。",
+                                        "Restores the current branch to this safety backup commit (requires a clean working tree).",
+                                      ),
+                                      detail: `${b.shortOid} · ${b.subject}`,
+                                      confirmLabel: isRebase
+                                        ? uiText("确认回滚", "Rollback Rebase")
+                                        : uiText("确认恢复", "Restore Reset"),
+                                      danger: true,
+                                      onConfirm: async () => {
+                                        const task = isRebase
+                                          ? await GitCrest.rollbackRebaseBackup(
+                                              dlg.repoId,
+                                              headOid,
+                                              b.reference,
+                                              b.oid,
+                                            )
+                                          : await GitCrest.restoreResetBackup(
+                                              dlg.repoId,
+                                              headOid,
+                                              b.reference,
+                                              b.oid,
+                                            );
+                                        upsertTask(task);
+                                        pushNotice(
+                                          "success",
+                                          isRebase
+                                            ? uiText("已提交变基回滚任务", "Rebase rollback queued")
+                                            : uiText("已提交重置恢复任务", "Reset restore queued"),
+                                          b.shortOid,
+                                        );
+                                      },
+                                    });
+                                  }}
+                                />
+                              ) : null}
+                            </View>
                           </View>
-                          <Button
-                            label="Copy SHA"
-                            size="xs"
-                            variant="ghost"
-                            onPress={() => GitCrest.copyToClipboard(b.oid)}
-                          />
-                        </View>
-                      ))}
+                        );
+                      })}
                     </View>
                   ) : null}
 

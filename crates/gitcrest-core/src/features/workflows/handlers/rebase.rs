@@ -231,7 +231,7 @@ fn is_rebase_backup_reference(reference: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
 }
 
-pub(in crate::features::workflows) async fn rollback_repository_rebase(
+pub(crate) async fn rollback_repository_rebase(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
     request: Result<Json<RebaseRollbackRequest>, JsonRejection>,

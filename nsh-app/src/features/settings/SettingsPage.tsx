@@ -2094,8 +2094,8 @@ export function SettingsPage() {
                     <Text class={`text-[12px] ${palette().textMuted}`}>
                       {() =>
                         uiText(
-                          "安装包与更新清单均采用 Ed25519 签名校验。",
-                          "Release manifests are verified with Ed25519 signatures.",
+                          "Linux 更新清单采用 Ed25519 签名校验；Windows 与 macOS 更新将跳转至官方 GitHub Releases 发布页下载。",
+                          "Linux update manifests are verified with Ed25519 signatures; Windows and macOS open the official GitHub Releases page to download.",
                         )
                       }
                     </Text>

@@ -157,11 +157,11 @@ impl From<RebaseTodoItemDto> for crate::domain::workflow::RebaseTodoItem {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(in crate::features::workflows) struct RebaseRollbackRequest {
-    pub(in crate::features::workflows) expected_head_oid: String,
-    pub(in crate::features::workflows) backup_reference: String,
-    pub(in crate::features::workflows) backup_oid: String,
-    pub(in crate::features::workflows) confirm_rollback: bool,
+pub(crate) struct RebaseRollbackRequest {
+    pub(crate) expected_head_oid: String,
+    pub(crate) backup_reference: String,
+    pub(crate) backup_oid: String,
+    pub(crate) confirm_rollback: bool,
 }
 
 #[derive(Deserialize)]
@@ -183,11 +183,11 @@ pub(crate) struct ResetRequest {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(in crate::features::workflows) struct ResetRestoreRequest {
-    pub(in crate::features::workflows) expected_head_oid: String,
-    pub(in crate::features::workflows) backup_reference: String,
-    pub(in crate::features::workflows) backup_oid: String,
-    pub(in crate::features::workflows) confirm_restore: bool,
+pub(crate) struct ResetRestoreRequest {
+    pub(crate) expected_head_oid: String,
+    pub(crate) backup_reference: String,
+    pub(crate) backup_oid: String,
+    pub(crate) confirm_restore: bool,
 }
 
 #[derive(Deserialize)]

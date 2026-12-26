@@ -4,19 +4,22 @@
 // Right: Panel toggles (Sidebar & Inspector)
 
 import { Text, View } from "nsh";
+import { GitCrest } from "../../api/native";
 import { Icon, IconButton, makeTooltip } from "../../components";
-import { t, uiText } from "../../domain/i18n";
+import { formatCoreError, t, uiText } from "../../domain/i18n";
 import {
   activeRepository,
   focusMode,
   inspectorVisible,
   openDialog,
+  pushNotice,
   sidebarVisible,
   toggleBranchPicker,
   toggleInspector,
   toggleSidebar,
   toggleWorktreePicker,
   toolbarPicker,
+  upsertTask,
   windowBounds,
   type RepoWorkspaceScope,
   type WorkspaceMode,
@@ -52,6 +55,99 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
         const activePicker = toolbarPicker();
         const wtPickerOpen = activePicker?.kind === "worktree" && activePicker.repoId === repo.repoId;
         const branchPickerOpen = activePicker?.kind === "branch" && activePicker.repoId === repo.repoId;
+
+        const runQuietPull = async () => {
+          try {
+            const remotes = await GitCrest.listRemotes(repo.repoId);
+            if (remotes.remotes.length === 0) {
+              pushNotice(
+                "info",
+                uiText("尚未配置远程仓库，请先添加远端", "No remotes configured — add a remote first"),
+              );
+              openDialog({ kind: "remotes", repoId: repo.repoId });
+              return;
+            }
+            const pre = await GitCrest.preflightPull(repo.repoId);
+            if (
+              pre.canPullMerge &&
+              pre.ahead === 0 &&
+              !pre.hasConflicts &&
+              !pre.operationInProgress &&
+              !pre.mergeRequiresPreservation
+            ) {
+              if (pre.behind === 0) {
+                pushNotice("info", uiText("当前分支已是最新", "Branch is already up to date"));
+                return;
+              }
+              const task = await GitCrest.pullWithStrategy(
+                repo.repoId,
+                "merge",
+                pre.localOid,
+                pre.trackingOid,
+                false,
+              );
+              upsertTask(task);
+              pushNotice(
+                "info",
+                uiText("正在快进拉取", "Fast-forward pulling"),
+                `${pre.remoteName}/${pre.remoteBranch}`,
+              );
+              return;
+            }
+            openDialog({ kind: "pull", repoId: repo.repoId });
+          } catch {
+            openDialog({ kind: "pull", repoId: repo.repoId });
+          }
+        };
+
+        const runQuietPush = async () => {
+          try {
+            const remotes = await GitCrest.listRemotes(repo.repoId);
+            if (remotes.remotes.length === 0) {
+              pushNotice(
+                "info",
+                uiText("尚未配置远程仓库，请先添加远端", "No remotes configured — add a remote first"),
+              );
+              openDialog({ kind: "remotes", repoId: repo.repoId });
+              return;
+            }
+            const pre = await GitCrest.preflightPush(repo.repoId, "", "");
+            if (
+              pre.remoteName &&
+              pre.remoteBranch &&
+              pre.behind === 0 &&
+              pre.overwrittenCommitCount === 0
+            ) {
+              if (pre.ahead === 0 && !pre.setUpstream) {
+                pushNotice("info", uiText("没有待推送的提交", "Nothing to push"));
+                return;
+              }
+              const task = await GitCrest.pushWithOptions(
+                repo.repoId,
+                pre.remoteName,
+                pre.remoteBranch,
+                pre.localOid,
+                pre.expectedRemoteOid,
+                false,
+                "none",
+              );
+              upsertTask(task);
+              pushNotice(
+                "info",
+                pre.setUpstream
+                  ? uiText("正在发布分支", "Publishing branch")
+                  : uiText("正在推送", "Pushing"),
+                `${pre.remoteName}/${pre.remoteBranch}`,
+              );
+              return;
+            }
+            openDialog({ kind: "push", repoId: repo.repoId });
+          } catch (err) {
+            const msg = formatCoreError(err);
+            if (msg) pushNotice("info", uiText("请确认推送目标", "Review push target"), msg);
+            openDialog({ kind: "push", repoId: repo.repoId });
+          }
+        };
 
         return (
           <View
@@ -143,7 +239,7 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
                 </View>
 
                 <View
-                  onPress={() => openDialog({ kind: "pull", repoId: repo.repoId })}
+                  onPress={() => void runQuietPull()}
                   class={`flex-row items-center gap-1 px-2.5 border-l cursor-pointer ${palette().border} ${palette().hoverSurface}`}
                 >
                   <Text class={`text-[13px] font-medium ${palette().text}`}>
@@ -160,7 +256,7 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
                 </View>
 
                 <View
-                  onPress={() => openDialog({ kind: "push", repoId: repo.repoId })}
+                  onPress={() => void runQuietPush()}
                   class={`flex-row items-center gap-1 px-2.5 border-l cursor-pointer ${palette().border} ${
                     ahead > 0 ? palette().accentSoftBg : palette().hoverSurface
                   }`}

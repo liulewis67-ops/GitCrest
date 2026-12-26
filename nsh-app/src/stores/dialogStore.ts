@@ -13,9 +13,7 @@ export interface ToastNotice {
 
 export type ActiveDialog =
   | { kind: "openRepo" }
-  | { kind: "initRepo" }
   | { kind: "confirmRemoveRepo"; repoId: string; repoName: string }
-  | { kind: "confirmSensitiveCommit"; repoId: string; paths: string[] }
   | { kind: "ignoreRule"; repoId: string; path: string }
   | { kind: "discardFile"; repoId: string; path: string }
   | { kind: "quickShelve"; repoId: string; paths: string[] }
@@ -51,7 +49,6 @@ export type ActiveDialog =
       message: string;
       onRestored?: () => void;
     }
-  | { kind: "branchSwitcher"; repoId: string }
   | {
       kind: "confirmAction";
       title: string;

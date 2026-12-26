@@ -40,6 +40,7 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
   const meta = signal<ConflictSessionMetaDto | null>(null);
   const revision = signal(1);
   const remainingBlocks = signal(0);
+  const activeBlockIndex = signal(0);
   const dirty = signal(false);
   const eolSummary = signal("LF");
   const busy = signal(false);
@@ -95,6 +96,7 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
       selectedPath.set(path);
       meta.set(loaded);
       remainingBlocks.set(loaded.remainingBlocks);
+      activeBlockIndex.set(0);
       dirty.set(loaded.dirty);
       eolSummary.set(loaded.eolSummary);
       revision.set(revision() + 1);
@@ -121,13 +123,16 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
     const current = meta();
     if (!current) return;
     try {
-      const next = GitCrest.conflictSessionAction(current.sessionId, action, 0);
+      const next = GitCrest.conflictSessionAction(current.sessionId, action, activeBlockIndex());
       remainingBlocks.set(next.remainingBlocks);
+      if (next.remainingBlocks === 0 || activeBlockIndex() > next.remainingBlocks) {
+        activeBlockIndex.set(0);
+      }
       dirty.set(next.dirty);
       eolSummary.set(next.eolSummary);
       revision.set(revision() + 1);
     } catch (err) {
-      pushNotice("error", "Conflict action failed", formatCoreError(err));
+      pushNotice("error", uiText("冲突操作失败", "Conflict action failed"), formatCoreError(err));
     }
   }
 
@@ -617,6 +622,9 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
                   onDirtyChange={(ev: { dirty: boolean; remainingBlocks: number }) => {
                     dirty.set(ev.dirty);
                     remainingBlocks.set(ev.remainingBlocks);
+                  }}
+                  onActiveBlockChange={(ev: { blockIndex: number }) => {
+                    activeBlockIndex.set(ev.blockIndex);
                   }}
                 />
               </View>

@@ -2,8 +2,9 @@ use std::{cell::Cell, rc::Rc, sync::Arc};
 
 use gpui_kit::{
     AnyElement, App, AppContext, Bounds, Entity, FocusHandle, InteractiveElement, IntoElement,
-    MouseButton, ParentElement, PathBuilder, Pixels, ScrollStrategy, SharedString, Styled,
-    UniformListScrollHandle, Window, canvas, div, fill, point, px, rgb, rgba, size, uniform_list,
+    KeyDownEvent, MouseButton, ParentElement, PathBuilder, Pixels, ScrollStrategy, SharedString,
+    Styled, UniformListScrollHandle, Window, canvas, div, fill, point, px, rgb, rgba, size,
+    uniform_list,
 };
 use nsh_platform_gpui::{ComponentContext, NativeComponent};
 use serde_json::{Value, json};
@@ -145,6 +146,7 @@ impl NativeComponent for NativeCommitGraph {
         let context = self.context.clone();
         let graph_for_list = Arc::clone(&graph);
         let placed_bounds = Rc::clone(&self.placed_bounds);
+        let focus_for_click = focus.clone();
 
         let mut list = uniform_list("gitcrest-native-commit-graph", row_count, move |range, _, cx| {
             // Track entity dependency so gpui-fast list layers invalidate rows on graph/selection changes.
@@ -263,6 +265,7 @@ impl NativeComponent for NativeCommitGraph {
                     let parents_click = node.parents.clone();
                     let ctx_click = context.clone();
                     let graph_click = Arc::clone(&graph_for_list);
+                    let focus_click = focus_for_click.clone();
 
                     let oid_ctx = node.oid.clone();
                     let subject_ctx = node.subject.clone();
@@ -286,10 +289,11 @@ impl NativeComponent for NativeCommitGraph {
                         .pr(px(12.0))
                         .hover(move |s| s.bg(if is_selected { sel_bg } else { hover_bg }))
                         .cursor_pointer()
-                        .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                             if crate::is_overlay_active() {
                                 return;
                             }
+                            window.focus(&focus_click, cx);
                             cx.stop_propagation();
                             let child_oids: Vec<String> = graph_click
                                 .nodes
@@ -437,10 +441,66 @@ impl NativeComponent for NativeCommitGraph {
             list = list.overflow_y_hidden();
         }
 
+        let graph_for_keys = Arc::clone(&graph);
+        let selected_for_keys = self.selected_oid.clone();
+        let ctx_for_keys = self.context.clone();
+        let scroll_for_keys = self.scroll_handle.clone();
+
         Some(
             div()
                 .id("native-graph-root")
                 .track_focus(&focus)
+                .on_key_down(move |event: &KeyDownEvent, _window, cx| {
+                    if crate::is_overlay_active() {
+                        return;
+                    }
+                    let mods = &event.keystroke.modifiers;
+                    if mods.control || mods.platform || mods.alt {
+                        return;
+                    }
+                    let total = graph_for_keys.nodes.len();
+                    if total == 0 {
+                        return;
+                    }
+                    let current_idx = graph_for_keys
+                        .nodes
+                        .iter()
+                        .position(|n| n.oid == selected_for_keys);
+                    let next_idx = match event.keystroke.key.as_str() {
+                        "down" => Some(current_idx.map_or(0, |i| (i + 1).min(total - 1))),
+                        "up" => Some(current_idx.map_or(0, |i| i.saturating_sub(1))),
+                        "home" => Some(0),
+                        "end" => Some(total - 1),
+                        "pagedown" => Some(current_idx.map_or(0, |i| (i + 10).min(total - 1))),
+                        "pageup" => Some(current_idx.map_or(0, |i| i.saturating_sub(10))),
+                        _ => None,
+                    };
+                    let Some(row) = next_idx else {
+                        return;
+                    };
+                    if Some(row) == current_idx {
+                        return;
+                    }
+                    cx.stop_propagation();
+                    scroll_for_keys.scroll_to_item(row, ScrollStrategy::Nearest);
+                    let node = &graph_for_keys.nodes[row];
+                    let child_oids: Vec<String> = graph_for_keys
+                        .nodes
+                        .iter()
+                        .filter(|n| n.parents.iter().any(|p| p == &node.oid))
+                        .map(|n| n.oid.clone())
+                        .collect();
+                    ctx_for_keys.emit(
+                        "selectCommit",
+                        json!({
+                            "oid": node.oid,
+                            "row": row,
+                            "subject": node.subject,
+                            "parentOids": node.parents,
+                            "childOids": child_oids,
+                        }),
+                    );
+                })
                 .size_full()
                 .bg(bg)
                 .child(list)

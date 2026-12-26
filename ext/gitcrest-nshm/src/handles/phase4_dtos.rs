@@ -3,7 +3,7 @@ use gitcrest_core::{
     ConflictSuggestionResult, CredentialStatusSummary, DeviceFlowSummary, DurableOperationSummary,
     IdentitySummary, PipelineImportSummary, PipelineRuleSummary, PipelineRunSummary,
     PullPreflightSummary, PushPreflightSummary, RebasePreviewSummary,
-    RemoteBranchDeletePreviewSummary, RemoteListSummary, ResetPreviewSummary,
+    RemoteBranchDeletePreviewSummary, RemoteListSummary, RemoteTagPreview, ResetPreviewSummary,
     ShelfApplyPreviewSummary, ShelfDetailSummary, ShelfSummary, SigningSummary, SigningTestSummary,
     StashImportSummary, StashPreviewSummary, StashSummary, WorkflowAdoptionSummary,
     WorkflowPreflightSummary, WorkflowRecoverySummary,
@@ -880,6 +880,27 @@ pub fn remote_branch_delete_preview_to_dto(
         omitted_path_count: s.omitted_path_count,
         preview_revision: s.preview_revision,
         can_delete: s.can_delete,
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct RemoteTagPreviewDto {
+    pub repo_id: String,
+    pub remote_name: String,
+    pub name: String,
+    pub remote_oid: String,
+    pub local_oid: String,
+    pub same_as_local: bool,
+}
+
+pub fn remote_tag_preview_to_dto(p: RemoteTagPreview) -> RemoteTagPreviewDto {
+    RemoteTagPreviewDto {
+        repo_id: p.repo_id,
+        remote_name: p.remote_name,
+        name: p.name,
+        remote_oid: p.remote_oid.unwrap_or_default(),
+        local_oid: p.local_oid.unwrap_or_default(),
+        same_as_local: p.same_as_local,
     }
 }
 

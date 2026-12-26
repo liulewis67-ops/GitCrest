@@ -432,12 +432,14 @@ impl NativeComponent for NativeConflictView {
         let ours_scroll_prev = self.ours_scroll.clone();
         let theirs_scroll_prev = self.theirs_scroll.clone();
         let anchors_prev = Arc::clone(&anchors);
+        let ctx_prev = self.context.clone();
 
         let active_next_ref = Arc::clone(&self.active_block);
         let ui_rev_next = ui_rev.clone();
         let ours_scroll_next = self.ours_scroll.clone();
         let theirs_scroll_next = self.theirs_scroll.clone();
         let anchors_next = Arc::clone(&anchors);
+        let ctx_next = self.context.clone();
 
         let compact_toggle_ref = Arc::clone(&self.compact_show_theirs);
         let ui_rev_compact = ui_rev.clone();
@@ -531,6 +533,10 @@ impl NativeComponent for NativeConflictView {
                                                 theirs_scroll_prev
                                                     .scroll_to_item(*t_ln, ScrollStrategy::Center);
                                             }
+                                            ctx_prev.emit(
+                                                "activeBlockChange",
+                                                json!({ "blockIndex": next_idx }),
+                                            );
                                             cx.update_entity(&ui_rev_prev, |r, cx| {
                                                 *r = r.wrapping_add(1);
                                                 cx.notify();
@@ -558,6 +564,10 @@ impl NativeComponent for NativeConflictView {
                                                 theirs_scroll_next
                                                     .scroll_to_item(*t_ln, ScrollStrategy::Center);
                                             }
+                                            ctx_next.emit(
+                                                "activeBlockChange",
+                                                json!({ "blockIndex": next_idx }),
+                                            );
                                             cx.update_entity(&ui_rev_next, |r, cx| {
                                                 *r = r.wrapping_add(1);
                                                 cx.notify();

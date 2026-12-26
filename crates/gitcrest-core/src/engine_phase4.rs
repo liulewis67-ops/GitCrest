@@ -47,10 +47,15 @@ use crate::{
             self,
             dto::{StashApplyRequest, StashCreateRequest, StashDropRequest, StashImportRequest},
         },
+        tags::{
+            self,
+            dto::{DeleteRemoteTagBody, PushTagBody, RemoteTagPreview, RemoteTagQuery},
+        },
         workflows::{
             self,
             dto::{
-                RebaseActionDto, RebaseRequest, RebaseTodoItemDto, WorkflowConflictChooseRequest,
+                RebaseActionDto, RebaseRequest, RebaseRollbackRequest, RebaseTodoItemDto,
+                ResetRestoreRequest, WorkflowConflictChooseRequest,
                 WorkflowConflictMutationRequest, WorkflowConflictSaveRequest,
                 WorkflowConflictSideDto, WorkflowConflictSuggestionRequest,
                 WorkflowHeadIdentityDto, WorkflowRecoveryActionDto, WorkflowRecoveryRequest,
@@ -1101,6 +1106,7 @@ impl ScopedCoreHandle {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn start_commit_workflow_with_options(
         &self,
         repo_id: &str,
@@ -1534,6 +1540,7 @@ impl ScopedCoreHandle {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn push_with_options(
         &self,
         repo_id: &str,
@@ -2961,6 +2968,114 @@ impl ScopedCoreHandle {
             confirm_delete,
         };
         let (_, Json(task)) = remotes::handlers::delete_repository_remote_branch(
+            State(self.engine.state.clone()),
+            Path(repo_id.to_owned()),
+            Ok(Json(req)),
+        )
+        .await?;
+        Ok(task)
+    }
+
+    pub async fn preview_remote_tag(
+        &self,
+        repo_id: &str,
+        remote_name: &str,
+        name: &str,
+    ) -> Result<RemoteTagPreview, EngineError> {
+        self.require_repo_read(repo_id)?;
+        let query = RemoteTagQuery {
+            remote_name: remote_name.to_owned(),
+            name: name.to_owned(),
+        };
+        let Json(preview) = tags::handlers::preview_remote_tag(
+            State(self.engine.state.clone()),
+            Path(repo_id.to_owned()),
+            Ok(Query(query)),
+        )
+        .await?;
+        Ok(preview)
+    }
+
+    pub async fn push_tag(
+        &self,
+        repo_id: &str,
+        remote_name: &str,
+        name: &str,
+    ) -> Result<TaskSnapshot, EngineError> {
+        self.require_main_write()?;
+        let body = PushTagBody {
+            remote_name: remote_name.to_owned(),
+            name: name.to_owned(),
+        };
+        let (_, Json(task)) = tags::handlers::push_repository_tag(
+            State(self.engine.state.clone()),
+            Path(repo_id.to_owned()),
+            Ok(Json(body)),
+        )
+        .await?;
+        Ok(task)
+    }
+
+    pub async fn delete_remote_tag(
+        &self,
+        repo_id: &str,
+        remote_name: &str,
+        name: &str,
+        expected_remote_oid: &str,
+    ) -> Result<TaskSnapshot, EngineError> {
+        self.require_main_write()?;
+        let body = DeleteRemoteTagBody {
+            remote_name: remote_name.to_owned(),
+            name: name.to_owned(),
+            expected_remote_oid: expected_remote_oid.to_owned(),
+        };
+        let (_, Json(task)) = tags::handlers::delete_remote_tag(
+            State(self.engine.state.clone()),
+            Path(repo_id.to_owned()),
+            Ok(Json(body)),
+        )
+        .await?;
+        Ok(task)
+    }
+
+    pub async fn rollback_rebase_backup(
+        &self,
+        repo_id: &str,
+        expected_head_oid: &str,
+        backup_reference: &str,
+        backup_oid: &str,
+    ) -> Result<TaskSnapshot, EngineError> {
+        self.require_main_write()?;
+        let req = RebaseRollbackRequest {
+            expected_head_oid: expected_head_oid.to_owned(),
+            backup_reference: backup_reference.to_owned(),
+            backup_oid: backup_oid.to_owned(),
+            confirm_rollback: true,
+        };
+        let (_, Json(task)) = workflows::handlers::rollback_repository_rebase(
+            State(self.engine.state.clone()),
+            Path(repo_id.to_owned()),
+            Ok(Json(req)),
+        )
+        .await?;
+        Ok(task)
+    }
+
+    pub async fn restore_reset_backup(
+        &self,
+        repo_id: &str,
+        expected_head_oid: &str,
+        backup_reference: &str,
+        backup_oid: &str,
+    ) -> Result<TaskSnapshot, EngineError> {
+        self.require_main_write()?;
+        let req = ResetRestoreRequest {
+            expected_head_oid: expected_head_oid.to_owned(),
+            backup_reference: backup_reference.to_owned(),
+            backup_oid: backup_oid.to_owned(),
+            confirm_restore: true,
+        };
+        let (_, Json(task)) = workflows::handlers::restore_repository_reset(
             State(self.engine.state.clone()),
             Path(repo_id.to_owned()),
             Ok(Json(req)),

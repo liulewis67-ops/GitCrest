@@ -21,6 +21,7 @@ import {
   openFloatingContextMenu,
   pushNotice,
   switchWorktree,
+  upsertTask,
   type PointerPositionEvent,
   type RepoWorkspaceScope,
 } from "../../stores";
@@ -159,6 +160,41 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                   repoId: props.scope.repoId,
                   currentName: branch.name,
                 }),
+            },
+            {
+              id: "set-upstream",
+              label: uiText("关联远端上游分支…", "Track remote upstream…"),
+              icon: "cloud" as const,
+              onSelect: async () => {
+                try {
+                  const remotes = await GitCrest.listRemotes(props.scope.repoId);
+                  const remoteName = remotes.defaultRemote || remotes.remotes[0]?.name || "";
+                  if (!remoteName) {
+                    pushNotice("info", uiText("请先添加远程仓库", "Add a remote repository first"));
+                    openDialog({ kind: "remotes", repoId: props.scope.repoId });
+                    return;
+                  }
+                  const task = await GitCrest.setBranchUpstream(
+                    props.scope.repoId,
+                    branch.name,
+                    remoteName,
+                    branch.name,
+                  );
+                  upsertTask(task);
+                  pushNotice(
+                    "success",
+                    uiText("已关联上游分支", "Upstream tracking updated"),
+                    `${branch.name} -> ${remoteName}/${branch.name}`,
+                  );
+                  void props.scope.refreshBranches();
+                } catch (err) {
+                  pushNotice(
+                    "error",
+                    uiText("设置上游分支失败", "Set upstream failed"),
+                    formatCoreError(err),
+                  );
+                }
+              },
             },
           ]
         : []),
@@ -604,6 +640,99 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                       onSelect: () => {
                         GitCrest.copyToClipboard(tag.name);
                         pushNotice("info", uiText("已复制标签名", "Copied tag name"), tag.name);
+                      },
+                    },
+                    {
+                      id: "tag-push",
+                      label: uiText("推送标签到远端", "Push tag to remote"),
+                      icon: "upload",
+                      separatorBefore: true,
+                      onSelect: async () => {
+                        try {
+                          const remotes = await GitCrest.listRemotes(props.scope.repoId);
+                          const remoteName = remotes.defaultRemote || remotes.remotes[0]?.name || "";
+                          if (!remoteName) {
+                            pushNotice("info", uiText("尚未配置远程仓库", "No remotes configured"));
+                            openDialog({ kind: "remotes", repoId: props.scope.repoId });
+                            return;
+                          }
+                          const task = await GitCrest.pushTag(props.scope.repoId, remoteName, tag.name);
+                          upsertTask(task);
+                          pushNotice(
+                            "info",
+                            uiText("正在推送标签", "Pushing tag"),
+                            `${tag.name} -> ${remoteName}`,
+                          );
+                        } catch (err) {
+                          pushNotice(
+                            "error",
+                            uiText("推送标签失败", "Push tag failed"),
+                            formatCoreError(err),
+                          );
+                        }
+                      },
+                    },
+                    {
+                      id: "tag-delete-remote",
+                      label: uiText("删除远端标签…", "Delete remote tag…"),
+                      icon: "cloud",
+                      danger: true,
+                      onSelect: async () => {
+                        try {
+                          const remotes = await GitCrest.listRemotes(props.scope.repoId);
+                          const remoteName = remotes.defaultRemote || remotes.remotes[0]?.name || "";
+                          if (!remoteName) {
+                            pushNotice("info", uiText("尚未配置远程仓库", "No remotes configured"));
+                            openDialog({ kind: "remotes", repoId: props.scope.repoId });
+                            return;
+                          }
+                          const preview = await GitCrest.previewRemoteTag(
+                            props.scope.repoId,
+                            remoteName,
+                            tag.name,
+                          );
+                          if (!preview.remoteOid) {
+                            pushNotice(
+                              "info",
+                              uiText(`远端 ${remoteName} 不存在标签 ${tag.name}`, `Tag ${tag.name} not found on ${remoteName}`),
+                            );
+                            return;
+                          }
+                          openDialog({
+                            kind: "confirmAction",
+                            title: uiText(
+                              `删除远端标签「${remoteName}/${tag.name}」`,
+                              `Delete remote tag "${remoteName}/${tag.name}"`,
+                            ),
+                            subtitle: uiText(
+                              "此操作将永久删除远端服务器上的标签引用，不会删除本地标签。",
+                              "Permanently removes this tag from the remote server without deleting the local tag.",
+                            ),
+                            detail: preview.remoteOid.slice(0, 12),
+                            confirmLabel: uiText("确认删除远端标签", "Delete Remote Tag"),
+                            danger: true,
+                            onConfirm: async () => {
+                              const task = await GitCrest.deleteRemoteTag(
+                                props.scope.repoId,
+                                remoteName,
+                                tag.name,
+                                preview.remoteOid,
+                              );
+                              upsertTask(task);
+                              pushNotice(
+                                "info",
+                                uiText("已提交删除远端标签任务", "Delete remote tag queued"),
+                                `${remoteName}/${tag.name}`,
+                              );
+                            },
+                          });
+                        } catch (err) {
+                          pushNotice(
+                            "error",
+                            uiText("读取远端标签失败", "Failed to inspect remote tag"),
+                            formatCoreError(err),
+                          );
+                        }
                       },
                     },
                     {

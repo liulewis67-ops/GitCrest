@@ -58,7 +58,7 @@ pub use features::{
     repositories::Repository,
     staging::{StagingAction, StagingRequest},
     submodules::dto::{SubmoduleEntry, SubmoduleList, SubmoduleState},
-    tags::dto::{CreatedTag, TagEntry, TagPage},
+    tags::dto::{CreatedTag, RemoteTagPreview, TagEntry, TagPage},
     workflows::conflicts::ConflictFile,
 };
 

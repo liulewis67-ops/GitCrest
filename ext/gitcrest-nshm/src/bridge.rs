@@ -34,7 +34,7 @@ use crate::{
             opt_task_to_action_result, pipeline_import_to_dto, pipeline_rule_to_dto,
             pipeline_run_to_dto, pull_preflight_to_dto, push_preflight_to_dto,
             rebase_preview_to_dto, remote_branch_delete_preview_to_dto, remote_list_to_dto,
-            reset_preview_to_dto, shelf_apply_preview_to_dto, shelf_detail_to_dto, shelf_to_dto,
+            remote_tag_preview_to_dto, reset_preview_to_dto, shelf_apply_preview_to_dto, shelf_detail_to_dto, shelf_to_dto,
             signing_test_to_dto, signing_to_dto, stash_import_to_dto, stash_preview_to_dto,
             stash_to_dto, workflow_adoption_to_dto, workflow_preflight_to_dto,
             workflow_recovery_to_dto, AccountItemDto, AiProviderTestDto, AiSettingsDto,
@@ -42,7 +42,7 @@ use crate::{
             CredentialStatusDto, DeviceFlowDto, DurableOperationDto, IdentityDto,
             OperationActionResultDto, PipelineImportDto, PipelineRuleDto, PipelineRunDto,
             PullPreflightDto, PushPreflightDto, RebasePreviewDto, RemoteBranchDeletePreviewDto,
-            RemoteListDto, ResetPreviewDto, ShelfApplyPreviewDto, ShelfDetailDto, ShelfItemDto,
+            RemoteListDto, RemoteTagPreviewDto, ResetPreviewDto, ShelfApplyPreviewDto, ShelfDetailDto, ShelfItemDto,
             SigningDto, SigningTestDto, StashImportDto, StashItemDto, StashPreviewDto,
             WorkflowAdoptionDto, WorkflowPreflightDto, WorkflowRecoveryDto,
         },
@@ -3937,6 +3937,115 @@ impl GitCrest {
             })
             .await
             .map_err(|e| format!("Delete remote branch worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn preview_remote_tag(
+        repo_id: String,
+        remote_name: String,
+        name: String,
+    ) -> Result<RemoteTagPreviewDto, String> {
+        let runtime = require_runtime()?;
+        let handle = caller_handle(runtime)?;
+        let preview = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .preview_remote_tag(&repo_id, &remote_name, &name)
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Preview remote tag worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(remote_tag_preview_to_dto(preview))
+    }
+
+    pub async fn push_tag(
+        repo_id: String,
+        remote_name: String,
+        name: String,
+    ) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = caller_handle(runtime)?;
+        let task = runtime
+            .tokio_handle
+            .spawn(async move { handle.push_tag(&repo_id, &remote_name, &name).await })
+            .await
+            .map_err(|e| format!("Push tag worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn delete_remote_tag(
+        repo_id: String,
+        remote_name: String,
+        name: String,
+        expected_remote_oid: String,
+    ) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = caller_handle(runtime)?;
+        let task = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .delete_remote_tag(&repo_id, &remote_name, &name, &expected_remote_oid)
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Delete remote tag worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn rollback_rebase_backup(
+        repo_id: String,
+        expected_head_oid: String,
+        backup_reference: String,
+        backup_oid: String,
+    ) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = caller_handle(runtime)?;
+        let task = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .rollback_rebase_backup(
+                        &repo_id,
+                        &expected_head_oid,
+                        &backup_reference,
+                        &backup_oid,
+                    )
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Rollback rebase backup worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn restore_reset_backup(
+        repo_id: String,
+        expected_head_oid: String,
+        backup_reference: String,
+        backup_oid: String,
+    ) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let handle = caller_handle(runtime)?;
+        let task = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .restore_reset_backup(
+                        &repo_id,
+                        &expected_head_oid,
+                        &backup_reference,
+                        &backup_oid,
+                    )
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Restore reset backup worker failed: {e}"))?
             .map_err(|e| e.to_string())?;
         Ok(task_to_dto(task))
     }

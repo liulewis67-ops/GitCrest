@@ -1,5 +1,5 @@
 pub(crate) mod dto;
-mod handlers;
+pub(crate) mod handlers;
 pub(crate) mod listing;
 pub(crate) mod management;
 mod remote_handlers;

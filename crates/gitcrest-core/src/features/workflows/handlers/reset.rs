@@ -181,7 +181,7 @@ fn is_reset_backup_reference(reference: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
 }
 
-pub(in crate::features::workflows) async fn restore_repository_reset(
+pub(crate) async fn restore_repository_reset(
     State(state): State<AppState>,
     Path(repo_id): Path<String>,
     request: Result<Json<ResetRestoreRequest>, JsonRejection>,

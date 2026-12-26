@@ -2,14 +2,14 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct CreateTagBody {
+pub(crate) struct CreateTagBody {
     pub name: String,
     pub message: String,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct TagListQuery {
+pub(crate) struct TagListQuery {
     #[serde(default)]
     pub offset: usize,
     pub limit: Option<usize>,
@@ -21,7 +21,7 @@ pub(super) struct TagListQuery {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct DeleteTagBody {
+pub(crate) struct DeleteTagBody {
     pub name: String,
     /// The commit the tag pointed at when it was reviewed.
     pub expected_target_oid: String,
@@ -29,21 +29,21 @@ pub(super) struct DeleteTagBody {
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct DeletedTag {
+pub(crate) struct DeletedTag {
     pub repo_id: String,
     pub name: String,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct RemoteTagQuery {
+pub(crate) struct RemoteTagQuery {
     pub remote_name: String,
     pub name: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct RemoteTagPreview {
+pub struct RemoteTagPreview {
     pub repo_id: String,
     pub remote_name: String,
     pub name: String,
@@ -57,14 +57,14 @@ pub(super) struct RemoteTagPreview {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct PushTagBody {
+pub(crate) struct PushTagBody {
     pub remote_name: String,
     pub name: String,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct DeleteRemoteTagBody {
+pub(crate) struct DeleteRemoteTagBody {
     pub remote_name: String,
     pub name: String,
     pub expected_remote_oid: String,
