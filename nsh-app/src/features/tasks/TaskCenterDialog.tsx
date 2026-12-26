@@ -4,7 +4,15 @@
 import { effect, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { GitCrest, type TaskDto, type WorkflowRecoveryDto } from "../../api/native";
-import { Button, Icon, IconButton, makeTooltip, type IconName, type IconTone } from "../../components";
+import {
+  Button,
+  Icon,
+  IconButton,
+  makeTooltip,
+  SegmentedControl,
+  type IconName,
+  type IconTone,
+} from "../../components";
 import { formatCoreError, t, uiText } from "../../domain/i18n";
 import {
   activateRepoTab,
@@ -430,32 +438,17 @@ export function TaskCenterDialog() {
                     ) : null}
                   </View>
 
-                  {/* Date range segmented control */}
-                  <View
-                    class={`flex-row items-center gap-0.5 h-[30px] p-0.5 rounded-[6px] border ${p.border} ${p.canvas} flex-none`}
-                  >
-                    {rangeOptions.map((opt) => {
-                      const active = currentRange === opt.id;
-                      return (
-                        <View
-                          onPress={() => range.set(opt.id)}
-                          class={`h-full px-2.5 items-center justify-center rounded-[4px] cursor-pointer ${
-                            active
-                              ? `${p.surfaceRaised} border ${p.borderStrong}`
-                              : p.hoverSoft
-                          }`}
-                        >
-                          <Text
-                            class={`text-[12px] leading-none ${
-                              active ? `font-semibold ${p.text}` : p.textSecondary
-                            }`}
-                          >
-                            {opt.label}
-                          </Text>
-                        </View>
-                      );
-                    })}
-                  </View>
+                  {/* Unified borderless date range segmented control */}
+                  <SegmentedControl<TaskHistoryRange>
+                    surface="canvas"
+                    size="xs"
+                    options={rangeOptions.map((opt) => ({
+                      value: opt.id,
+                      label: opt.label,
+                    }))}
+                    value={() => range()}
+                    onChange={(next) => range.set(next)}
+                  />
                 </View>
 
                 {/* Custom date inputs when `range === "custom"` */}
@@ -543,8 +536,13 @@ export function TaskCenterDialog() {
                   {/* Empty state or repository-grouped task ledger */}
                   {visibleTasks.length === 0 ? (
                     <View
-                      class={`py-9 px-5 rounded-[8px] border border-dashed ${p.border} ${p.surfaceRaised} items-center flex-col gap-2.5`}
+                      class={`py-10 px-5 ${p.radiusDialog} border ${p.border} ${p.surfaceSoft} items-center flex-col gap-2.5`}
                     >
+                      <View
+                        class={`w-[34px] h-[34px] rounded-full ${p.surfaceRaised} border ${p.border} items-center justify-center`}
+                      >
+                        <Icon name="tasks" size={16} tone="muted" />
+                      </View>
                       <Text class={`text-[13px] text-center ${p.textMuted}`}>
                         {() => (allTasks.length === 0 ? t("tk.empty") : t("tk.noMatches"))}
                       </Text>
@@ -712,9 +710,13 @@ export function TaskCenterDialog() {
                                         {taskOutcome(task)}
                                       </Text>
                                       {metaItems.length > 0 ? (
-                                        <Text class={`text-[12px] flex-none ${p.textMuted}`}>
-                                          {metaItems.join("  |  ")}
-                                        </Text>
+                                        <View class="flex-row items-center gap-2 flex-none">
+                                          {metaItems.map((m) => (
+                                            <Text class={`text-[12px] font-mono ${p.textMuted}`}>
+                                              {m}
+                                            </Text>
+                                          ))}
+                                        </View>
                                       ) : null}
                                     </View>
 

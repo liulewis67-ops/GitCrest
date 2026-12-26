@@ -106,19 +106,27 @@ impl NativeComponent for NativeCommitGraph {
         let fg = rgb(pal.text);
         let secondary = rgb(pal.text_secondary);
         let muted = rgb(pal.text_muted);
-        let row_line = NativeThemePalette::with_alpha(pal.line, if pal.is_dark { 0x48 } else { 0x66 });
-        let hover_bg = NativeThemePalette::with_alpha(pal.surface_raised, if pal.is_dark { 0x9c } else { 0xcc });
-        let sel_bg = NativeThemePalette::with_alpha(pal.accent, if pal.is_dark { 0x28 } else { 0x1e });
+        let hover_bg =
+            NativeThemePalette::with_alpha(pal.surface_raised, if pal.is_dark { 0x9c } else { 0xcc });
+        let sel_bg =
+            NativeThemePalette::with_alpha(pal.accent, if pal.is_dark { 0x26 } else { 0x1a });
+        let sel_bar = rgb(pal.accent);
+        let head_halo =
+            NativeThemePalette::with_alpha(pal.accent, if pal.is_dark { 0x38 } else { 0x28 });
         let badge_bg = rgb(pal.surface_raised);
-        let badge_border = rgb(pal.line_strong);
+        let badge_border =
+            NativeThemePalette::with_alpha(pal.line_strong, if pal.is_dark { 0x99 } else { 0xaa });
         let remote_badge_bg = rgb(pal.surface_soft);
-        let remote_badge_border = rgb(pal.line);
+        let remote_badge_border = rgba(0x00000000);
         let accent_strong = rgb(pal.accent_strong);
-        // `DESIGN.md`: HEAD badges use a neutral surface with clear boundary and accent label.
-        let head_badge_bg = rgb(pal.surface_raised);
-        let head_badge_border = rgb(pal.line_strong);
-        let tag_badge_bg = NativeThemePalette::with_alpha(pal.amber, if pal.is_dark { 0x26 } else { 0x1c });
-        let tag_badge_border = NativeThemePalette::with_alpha(pal.amber, if pal.is_dark { 0x88 } else { 0x77 });
+        let head_badge_bg =
+            NativeThemePalette::with_alpha(pal.accent, if pal.is_dark { 0x28 } else { 0x18 });
+        let head_badge_border =
+            NativeThemePalette::with_alpha(pal.accent, if pal.is_dark { 0x60 } else { 0x48 });
+        let tag_badge_bg =
+            NativeThemePalette::with_alpha(pal.amber, if pal.is_dark { 0x20 } else { 0x16 });
+        let tag_badge_border =
+            NativeThemePalette::with_alpha(pal.amber, if pal.is_dark { 0x52 } else { 0x42 });
         let amber = rgb(pal.amber);
         let subject_size = pal.ui_font_size.clamp(12.0, 16.0);
         let meta_size = (pal.ui_font_size - 1.0).clamp(12.0, 15.0);
@@ -219,14 +227,14 @@ impl NativeComponent for NativeCommitGraph {
                             let cx_pos = origin_x + LANE_OFFSET_X + own_lane as f32 * LANE_SPACING;
                             let dot_color = rgb(lane_palette[own_lane % lane_palette.len()]);
                             if is_head {
-                                let halo = 7.5;
+                                let halo = 8.0;
                                 window.paint_quad(
                                     fill(
                                         Bounds::new(
                                             point(px(cx_pos - halo), px(mid_y - halo)),
                                             size(px(halo * 2.0), px(halo * 2.0)),
                                         ),
-                                        head_badge_bg,
+                                        head_halo,
                                     )
                                     .corner_radii(px(halo)),
                                 );
@@ -280,13 +288,11 @@ impl NativeComponent for NativeCommitGraph {
                         .h(px(row_height))
                         .w_full()
                         .bg(if is_selected { sel_bg } else { rgba(0x00000000) })
-                        .border_b_1()
-                        .border_color(row_line)
                         .flex()
                         .flex_row()
                         .items_center()
                         .gap(px(8.0))
-                        .pr(px(12.0))
+                        .pr(px(14.0))
                         .hover(move |s| s.bg(if is_selected { sel_bg } else { hover_bg }))
                         .cursor_pointer()
                         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
@@ -368,6 +374,13 @@ impl NativeComponent for NativeCommitGraph {
                                 }),
                             );
                         })
+                        .child(
+                            div()
+                                .w(px(2.5))
+                                .h_full()
+                                .flex_shrink_0()
+                                .bg(if is_selected { sel_bar } else { rgba(0x00000000) }),
+                        )
                         .child(lane_canvas);
 
                     for r in &node.refs {
@@ -418,7 +431,9 @@ impl NativeComponent for NativeCommitGraph {
                         )
                         .child(
                             div()
-                                .w(px(68.0))
+                                .w(px(72.0))
+                                .flex()
+                                .justify_end()
                                 .text_size(px(meta_size))
                                 .text_color(meta_color)
                                 .child(SharedString::from(node.time_ago.clone())),
@@ -426,6 +441,8 @@ impl NativeComponent for NativeCommitGraph {
                         .child(
                             div()
                                 .w(px(64.0))
+                                .flex()
+                                .justify_end()
                                 .font_family(mono_font.clone())
                                 .text_size(px(meta_size))
                                 .text_color(meta_color)

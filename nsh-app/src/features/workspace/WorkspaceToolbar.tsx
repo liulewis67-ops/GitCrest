@@ -13,10 +13,8 @@ import {
   inspectorVisible,
   openDialog,
   pushNotice,
-  sidebarVisible,
   toggleBranchPicker,
   toggleInspector,
-  toggleSidebar,
   toggleWorktreePicker,
   toolbarPicker,
   upsertTask,
@@ -375,32 +373,26 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
               </View>
             </View>
 
-            {/* Right: Quiet Borderless Panel Toggles (filled icon indicates open state; no heavy colored square) */}
+            {/* Right: Quiet Borderless Inspector Toggle (History view) */}
             <View
               class={`${
                 windowBounds().width >= 1400 ? "flex-1 min-w-[72px]" : "shrink-0"
               } flex-row items-center justify-end gap-1`}
             >
-              {windowBounds().width < 1400 ? (
-                <View class={`h-[16px] w-[1px] mr-1 ${palette().mode === "dark" ? "bg-[#ffffff]/10" : "bg-[#000000]/10"}`} />
-              ) : null}
-              <IconButton
-                svgIcon={() => (sidebarVisible() ? "sidebarActive" : "sidebar")}
-                tone={() => (sidebarVisible() ? "text" : "muted")}
-                iconSize={16}
-                size="sm"
-                tooltip={() => t("sc.toggleSidebar")}
-                onPress={toggleSidebar}
-              />
               {mode === "history" ? (
-                <IconButton
-                  svgIcon={() => (inspectorVisible() ? "inspectorActive" : "inspector")}
-                  tone={() => (inspectorVisible() ? "text" : "muted")}
-                  iconSize={16}
-                  size="sm"
-                  tooltip={() => t("sc.toggleInspector")}
-                  onPress={toggleInspector}
-                />
+                <>
+                  {windowBounds().width < 1400 ? (
+                    <View class={`h-[16px] w-[1px] mr-1 ${palette().mode === "dark" ? "bg-[#ffffff]/10" : "bg-[#000000]/10"}`} />
+                  ) : null}
+                  <IconButton
+                    svgIcon={() => (inspectorVisible() ? "inspectorActive" : "inspector")}
+                    tone={() => (inspectorVisible() ? "accentStrong" : "muted")}
+                    iconSize={16}
+                    size="sm"
+                    tooltip={() => t("sc.toggleInspector")}
+                    onPress={toggleInspector}
+                  />
+                </>
               ) : null}
             </View>
           </View>

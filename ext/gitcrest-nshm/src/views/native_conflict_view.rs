@@ -323,6 +323,7 @@ impl NativeComponent for NativeConflictView {
         let left_pane = render_virtual_readonly_pane(
             "conflict-ours-list",
             ui_text("当前版本 (Ours)", "Current (Ours)"),
+            rgb(pal.accent),
             Arc::clone(&ours_lines),
             Arc::clone(&ours_hl),
             self.ours_scroll.clone(),
@@ -338,6 +339,7 @@ impl NativeComponent for NativeConflictView {
         let right_pane = render_virtual_readonly_pane(
             "conflict-theirs-list",
             ui_text("传入版本 (Theirs)", "Incoming (Theirs)"),
+            rgb(pal.green),
             Arc::clone(&theirs_lines),
             Arc::clone(&theirs_hl),
             self.theirs_scroll.clone(),
@@ -352,7 +354,7 @@ impl NativeComponent for NativeConflictView {
         );
 
         let left_gutter = div()
-            .w(px(54.0))
+            .w(px(44.0))
             .h_full()
             .bg(gutter_bg)
             .border_x_1()
@@ -390,7 +392,7 @@ impl NativeComponent for NativeConflictView {
             });
 
         let right_gutter = div()
-            .w(px(54.0))
+            .w(px(44.0))
             .h_full()
             .bg(gutter_bg)
             .border_x_1()
@@ -649,6 +651,7 @@ impl NativeComponent for NativeConflictView {
 fn render_virtual_readonly_pane(
     list_id: &'static str,
     title: &'static str,
+    dot_color: gpui_kit::Rgba,
     lines: Arc<Vec<String>>,
     highlights: Arc<HashSet<usize>>,
     scroll_handle: UniformListScrollHandle,
@@ -722,9 +725,19 @@ fn render_virtual_readonly_pane(
                 .border_b_1()
                 .border_color(border_col)
                 .flex()
+                .flex_row()
                 .items_center()
+                .gap(px(7.0))
                 .text_size(px(12.0))
-                .text_color(muted)
+                .text_color(fg)
+                .child(
+                    div()
+                        .w(px(7.0))
+                        .h(px(7.0))
+                        .rounded(px(4.0))
+                        .bg(dot_color)
+                        .flex_shrink_0(),
+                )
                 .child(title),
         )
         .child(

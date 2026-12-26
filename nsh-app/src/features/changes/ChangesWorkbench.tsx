@@ -5,7 +5,7 @@
 // popover, Focus toggle, Blame strip, 120Hz NativeDiffView / ImageDiffView, and AST StructureOutline.
 
 import { computed, effect, Scroll, signal, Text, View } from "nsh";
-import { Input, ResizablePanel, ResizablePanelGroup } from "nsh/base";
+import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { GitCrest, NativeDiffView, type VirtualStatusRow } from "../../api/native";
 import {
   Button,
@@ -13,6 +13,7 @@ import {
   Icon,
   IconButton,
   Popover,
+  SearchField,
   type MenuActionItem,
 } from "../../components";
 import { t, uiText } from "../../domain/i18n";
@@ -47,7 +48,7 @@ import {
   type PointerPositionEvent,
   type RepoWorkspaceScope,
 } from "../../stores";
-import { gitStatusChipClasses, gitStatusTextColor, palette } from "../../theme/tokens";
+import { gitStatusTextColor, palette } from "../../theme/tokens";
 import { ImageDiffView } from "../diff/ImageDiffView";
 import { StructureOutline } from "../diff/StructureOutline";
 import { ShelfCenter, StashList } from "../shelves/ShelvesStashPanel";
@@ -395,7 +396,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                     </View>
 
                     <View class="relative flex-row items-center gap-1">
-                      <Text class={`text-[12px] ${palette().textMuted}`}>
+                      <Text class={`text-[12px] font-mono ${palette().textMuted}`}>
                         {() =>
                           `${props.scope.statusSummary().selectedCount}/${props.scope.statusSummary().totalFiles}`
                         }
@@ -466,16 +467,14 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                     </View>
                   </View>
 
-                  {/* Filter Input Row */}
+                  {/* Integrated Search Filter Row */}
                   <View class="px-2.5 pt-2 pb-1.5">
-                    <View class="flex-row items-center gap-1.5">
-                      <Input
-                        class={`flex-1 h-[28px] px-2 ${palette().inputClass}`}
-                        placeholder={uiText("筛选变更文件…", "Filter changed files…")}
-                        value={props.scope.statusSummary().filterQuery}
-                        onChange={({ value }: { value: string }) => props.scope.setFilter(value)}
-                      />
-                    </View>
+                    <SearchField
+                      size="xs"
+                      placeholder={() => uiText("筛选变更文件…", "Filter changed files…")}
+                      value={() => props.scope.statusSummary().filterQuery}
+                      onChange={(value) => props.scope.setFilter(value)}
+                    />
                   </View>
 
                   {/* Borderless Change Tree (v0.1.13 `.changeTree`) */}
@@ -545,7 +544,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                                 </View>
                               </View>
                               {!isConflict ? (
-                                <View class="flex-row items-center gap-0.5 ml-1">
+                                <View class="flex-row items-center gap-0.5 ml-1 opacity-60 hover:opacity-100">
                                   <IconButton
                                     svgIcon="check"
                                     iconSize={12}
@@ -594,14 +593,17 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                                 </Text>
                               </View>
                               {row.group !== "conflicted" ? (
-                                <IconButton
-                                  svgIcon="check"
-                                  iconSize={11}
-                                  size="xs"
-                                  onPress={() =>
-                                    props.scope.toggleGroupSelection(row.group, row.path, true)
-                                  }
-                                />
+                                <View class="opacity-50 hover:opacity-100">
+                                  <IconButton
+                                    svgIcon="check"
+                                    iconSize={11}
+                                    size="xs"
+                                    tooltip={() => uiText("勾选该目录", "Select directory")}
+                                    onPress={() =>
+                                      props.scope.toggleGroupSelection(row.group, row.path, true)
+                                    }
+                                  />
+                                </View>
                               ) : null}
                             </View>
                           );
@@ -659,12 +661,10 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                               onPress={() => void props.scope.openFileDiff(row.path, openScope)}
                               class="flex-row items-center gap-2 flex-1 min-w-0 min-h-[28px] cursor-pointer"
                             >
-                              {/* 18x18 Soft Status Letter Chip */}
-                              <View
-                                class={`w-[18px] h-[18px] rounded-[4px] items-center justify-center ${gitStatusChipClasses(row.statusCode)}`}
-                              >
+                              {/* Clean Monospace Semantic Status Letter (avoids double-box tension beside checkbox) */}
+                              <View class="w-[15px] items-center justify-center shrink-0">
                                 <Text
-                                  class={`text-[12px] leading-none font-bold ${gitStatusTextColor(row.statusCode)}`}
+                                  class={`text-[12px] leading-none font-mono font-semibold ${gitStatusTextColor(row.statusCode)}`}
                                 >
                                   {row.statusCode}
                                 </Text>
@@ -707,7 +707,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
 
                             <View
                               onPress={(event?: PointerPositionEvent) => openFileMenuAt(event)}
-                              class={`w-[22px] h-[22px] items-center justify-center rounded-[4px] cursor-pointer ${palette().hoverSurface}`}
+                              class={`w-[22px] h-[22px] items-center justify-center rounded-[4px] cursor-pointer opacity-45 hover:opacity-100 ${palette().hoverSurface}`}
                             >
                               <Icon name="more" size={12} tone="muted" />
                             </View>

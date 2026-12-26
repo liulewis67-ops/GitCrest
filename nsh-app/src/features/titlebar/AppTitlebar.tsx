@@ -32,7 +32,7 @@ export function AppTitlebar(_props: AppTitlebarProps) {
   return (
     <View
       desktop={{ windowDrag: true }}
-      class={`h-[40px] flex-row items-center justify-between ${isMacPlatform() ? "pl-[76px] pr-3" : "pl-4 pr-0"} border-t ${palette().borderStrong} border-b ${palette().border} ${palette().canvas} gap-2`}
+      class={`h-[40px] flex-row items-center justify-between ${isMacPlatform() ? "pl-[76px] pr-3" : "pl-4 pr-0"} border-t ${palette().border} border-b ${palette().border} ${palette().canvas} gap-2`}
     >
       {/* Left: Brand Mark + Document Repository Tabs + "+" Button + Flexible Drag Spacer */}
       <View class="flex-row items-center h-full gap-2 flex-1 min-w-0">

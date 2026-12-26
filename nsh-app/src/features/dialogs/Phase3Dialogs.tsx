@@ -201,7 +201,7 @@ export function Phase3Dialogs() {
         footer={
           <View class="flex-row items-center gap-2">
             <Button
-              label="Browse Folder..."
+              label={() => uiText("浏览文件夹…", "Browse Folder…")}
               variant="secondary"
               onPress={async () => {
                 const chosen = await GitCrest.chooseFolder("Open Local Git Repository");
@@ -212,7 +212,7 @@ export function Phase3Dialogs() {
               }}
             />
             <Button
-              label="Open"
+              label={() => uiText("打开", "Open")}
               variant="primary"
               disabled={() => !openPath().trim()}
               onPress={async () => {
@@ -256,9 +256,9 @@ export function Phase3Dialogs() {
         onClose={closeDialog}
         footer={
           <View class="flex-row items-center gap-2">
-            <Button label="Cancel" variant="ghost" onPress={closeDialog} />
+            <Button label={() => uiText("取消", "Cancel")} variant="ghost" onPress={closeDialog} />
             <Button
-              label="Remove"
+              label={() => uiText("移除", "Remove")}
               variant="danger"
               onPress={() => {
                 const dlg = activeDialog();
@@ -295,9 +295,9 @@ export function Phase3Dialogs() {
         onClose={closeDialog}
         footer={
           <View class="flex-row items-center gap-2">
-            <Button label="Cancel" variant="ghost" onPress={closeDialog} />
+            <Button label={() => uiText("取消", "Cancel")} variant="ghost" onPress={closeDialog} />
             <Button
-              label="Add Rule"
+              label={() => uiText("添加规则", "Add Rule")}
               variant="primary"
               onPress={async () => {
                 const dlg = activeDialog();
@@ -389,9 +389,9 @@ export function Phase3Dialogs() {
         onClose={closeDialog}
         footer={
           <View class="flex-row items-center gap-2">
-            <Button label="Cancel" variant="ghost" onPress={closeDialog} />
+            <Button label={() => uiText("取消", "Cancel")} variant="ghost" onPress={closeDialog} />
             <Button
-              label="Discard Changes"
+              label={() => uiText("丢弃更改", "Discard Changes")}
               variant="danger"
               onPress={() => {
                 const dlg = activeDialog();
@@ -426,9 +426,9 @@ export function Phase3Dialogs() {
         onClose={closeDialog}
         footer={
           <View class="flex-row items-center gap-2">
-            <Button label="Cancel" variant="ghost" onPress={closeDialog} />
+            <Button label={() => uiText("取消", "Cancel")} variant="ghost" onPress={closeDialog} />
             <Button
-              label="Shelve"
+              label={() => uiText("搁置", "Shelve")}
               variant="primary"
               onPress={async () => {
                 const dlg = activeDialog();
@@ -481,9 +481,9 @@ export function Phase3Dialogs() {
         onClose={closeDialog}
         footer={
           <View class="flex-row items-center gap-2">
-            <Button label="Cancel" variant="ghost" onPress={closeDialog} />
+            <Button label={() => uiText("取消", "Cancel")} variant="ghost" onPress={closeDialog} />
             <Button
-              label="Create Branch"
+              label={() => uiText("创建分支", "Create Branch")}
               variant="primary"
               disabled={() => !branchName().trim()}
               onPress={async () => {
@@ -570,9 +570,9 @@ export function Phase3Dialogs() {
         onClose={closeDialog}
         footer={
           <View class="flex-row items-center gap-2">
-            <Button label="Cancel" variant="ghost" onPress={closeDialog} />
+            <Button label={() => uiText("取消", "Cancel")} variant="ghost" onPress={closeDialog} />
             <Button
-              label="Create Tag"
+              label={() => uiText("创建标签", "Create Tag")}
               variant="primary"
               disabled={() => !tagName().trim()}
               onPress={async () => {

@@ -30,7 +30,7 @@ import {
   themeLabel,
 } from "../theme/appearanceStore";
 import { palette } from "../theme/tokens";
-import { Button, IconButton, Kbd, makeTooltip } from "./Button";
+import { Button, IconButton, Kbd, makeTooltip, SegmentedControl } from "./Button";
 import { Icon, type IconName } from "./Icon";
 
 export interface TabItem {
@@ -59,9 +59,13 @@ export function Tabs(props: TabsProps) {
       desktop={{ windowDrag: false }}
       class={isDoc ? "flex-row items-end h-full pt-[6px] gap-0.5" : "flex-row items-center gap-1"}
     >
-      {() =>
-        props.items().map((tab) => {
+      {() => {
+        const items = props.items();
+        const activeTabId = props.activeId();
+        return items.map((tab, idx) => {
           const isActive = () => props.activeId() === tab.id;
+          const prevActive = idx > 0 && items[idx - 1]?.id === activeTabId;
+          const showLeadingSep = isDoc && idx > 0 && tab.id !== activeTabId && !prevActive;
           if (!isDoc) {
             return (
               <View
@@ -103,67 +107,68 @@ export function Tabs(props: TabsProps) {
           }
 
           return (
-            <View
-              tooltip={makeTooltip(tab.tooltip)}
-              class={(() => {
-                const p = palette();
-                const active = isActive();
-                return `relative flex-row items-center gap-1 h-full min-w-[112px] max-w-[210px] pl-3 pr-1.5 rounded-t-[8px] border-t border-l border-r ${
-                  active
-                    ? `${p.surface} ${p.border} -mb-[1px] pb-[1px]`
-                    : `border-transparent ${p.hoverSoft}`
-                }`;
-              })()}
-            >
-              {isActive() ? (
-                <View
-                  class={`absolute top-0 left-2.5 right-2.5 h-[2px] rounded-b-[2px] ${palette().accentBg}`}
-                />
+            <View class="flex-row items-end h-full">
+              {showLeadingSep ? (
+                <View class={`w-[1px] h-[14px] self-center mr-0.5 ${palette().border} border-l opacity-60`} />
               ) : null}
-
               <View
-                onPress={() => props.onSelect(tab.id)}
-                class="flex-row items-center gap-1.5 flex-1 min-w-0 h-full cursor-pointer"
+                tooltip={makeTooltip(tab.tooltip)}
+                class={(() => {
+                  const p = palette();
+                  const active = isActive();
+                  return `relative flex-row items-center gap-1.5 h-full min-w-[112px] max-w-[210px] pl-3 pr-1.5 rounded-t-[7px] border-t border-l border-r ${
+                    active
+                      ? `${p.surface} ${p.border} -mb-[1px] pb-[1px]`
+                      : `border-transparent ${p.hoverSoft}`
+                  }`;
+                })()}
               >
-                {tab.dotColor ? (
-                  <View
-                    style={{ backgroundColor: tab.dotColor }}
-                    class="w-[7px] h-[7px] rounded-full"
-                  />
-                ) : tab.icon ? (
-                  <Icon
-                    name={tab.icon}
-                    size={14}
-                    tone={() => (isActive() ? "accentStrong" : "muted")}
-                  />
-                ) : null}
-
-                <Text
-                  class={`text-[13px] truncate flex-1 ${
-                    isActive() ? `font-semibold ${palette().text}` : `font-medium ${palette().textMuted}`
-                  }`}
+                <View
+                  onPress={() => props.onSelect(tab.id)}
+                  class="flex-row items-center gap-1.5 flex-1 min-w-0 h-full cursor-pointer"
                 >
-                  {tab.label}
-                </Text>
+                  {tab.dotColor ? (
+                    <View
+                      style={{ backgroundColor: tab.dotColor }}
+                      class="w-[7px] h-[7px] rounded-full"
+                    />
+                  ) : tab.icon ? (
+                    <Icon
+                      name={tab.icon}
+                      size={14}
+                      tone={() => (isActive() ? "accentStrong" : "muted")}
+                    />
+                  ) : null}
 
-                {tab.meta ? (
-                  <Text class={`text-[12px] ${palette().textMuted}`}>{tab.meta}</Text>
+                  <Text
+                    class={`text-[13px] truncate flex-1 ${
+                      isActive() ? `font-semibold ${palette().text}` : `font-medium ${palette().textMuted}`
+                    }`}
+                  >
+                    {tab.label}
+                  </Text>
+
+                  {tab.meta ? (
+                    <Text class={`text-[12px] ${palette().textMuted}`}>{tab.meta}</Text>
+                  ) : null}
+                </View>
+
+                {tab.closable && props.onClose ? (
+                  <View
+                    tooltip={makeTooltip(() => uiText("关闭标签页", "Close tab"))}
+                    onPress={() => props.onClose?.(tab.id)}
+                    class={`w-[20px] h-[20px] items-center justify-center rounded-[5px] cursor-pointer ${
+                      isActive() ? "opacity-80 hover:opacity-100" : "opacity-40 hover:opacity-100"
+                    } ${palette().hoverSurface}`}
+                  >
+                    <Icon name="close" size={11} tone="muted" />
+                  </View>
                 ) : null}
               </View>
-
-              {tab.closable && props.onClose ? (
-                <View
-                  tooltip={makeTooltip(() => uiText("关闭标签页", "Close tab"))}
-                  onPress={() => props.onClose?.(tab.id)}
-                  class={`w-[20px] h-[20px] items-center justify-center rounded-[5px] cursor-pointer ${palette().hoverSurface}`}
-                >
-                  <Icon name="close" size={11} tone="muted" />
-                </View>
-              ) : null}
             </View>
           );
-        })
-      }
+        });
+      }}
     </View>
   );
 }
@@ -234,11 +239,21 @@ export function ToastHost() {
                       : notice.tone === "warning"
                         ? "warning"
                         : "accent";
+                const iconChipBg =
+                  notice.tone === "success"
+                    ? palette().successBg
+                    : notice.tone === "error"
+                      ? palette().dangerBg
+                      : notice.tone === "warning"
+                        ? palette().warningBg
+                        : palette().accentSoftBg;
                 return (
                   <View
-                    class={`pointer-events-auto flex-row items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-[6px] border ${palette().borderStrong} ${palette().surfaceRaised} shadow-xl`}
+                    class={`pointer-events-auto flex-row items-center justify-between gap-2.5 px-3 py-2.5 ${palette().radiusDialog} border ${palette().border} ${palette().surfaceRaised} ${palette().shadowOverlay}`}
                   >
-                    <Icon name={iconName} size={15} tone={iconTone} />
+                    <View class={`w-[24px] h-[24px] rounded-full items-center justify-center shrink-0 ${iconChipBg}`}>
+                      <Icon name={iconName} size={14} tone={iconTone} />
+                    </View>
                     <View class="flex-col gap-0.5 flex-1 min-w-0">
                       <Text class={`text-[13px] font-medium ${palette().text}`}>
                         {notice.title}
@@ -251,7 +266,7 @@ export function ToastHost() {
                     </View>
                     <View
                       onPress={() => dismissNotice(notice.id)}
-                      class={`pointer-events-auto w-[26px] h-[26px] items-center justify-center rounded-[5px] cursor-pointer ${palette().hoverSoft}`}
+                      class={`pointer-events-auto w-[26px] h-[26px] items-center justify-center ${palette().radiusControl} cursor-pointer ${palette().hoverSoft}`}
                     >
                       <Icon name="close" size={13} tone="muted" />
                     </View>
@@ -411,29 +426,34 @@ export function WindowControls(props: WindowControlsProps) {
         onPress={() => toggleQuickSettings()}
       />
 
-      {/* Help button */}
+      {/* Help button (harmonized icon + label cadence with Tasks) */}
       <View
         tooltip={makeTooltip(() => t("guide.title"))}
         onPress={() => {
           closeTitlebarMenus();
           props.onOpenHelp();
         }}
-        class={`flex-row items-center h-[28px] px-2 rounded-[5px] cursor-pointer ${palette().hoverSurface}`}
+        class={`flex-row items-center gap-1.5 h-[28px] px-2 ${palette().radiusControl} cursor-pointer ${palette().hoverSurface}`}
       >
+        <Icon name="help" size={14} tone="secondary" />
         <Text class={`text-[13px] ${palette().textSecondary}`}>
           {() => t("guide.help")}
         </Text>
       </View>
 
-      {/* Quiet green connection dot */}
+      {/* Quiet local engine readiness dot */}
       <View
         tooltip={makeTooltip(() => uiText("本地 Git 引擎已就绪", "Local Git engine ready"))}
         class="px-1.5 items-center justify-center"
       >
         <View
-          style={{ backgroundColor: palette().hex.green }}
-          class="w-[7px] h-[7px] rounded-full"
-        />
+          class={`w-[12px] h-[12px] rounded-full items-center justify-center ${palette().successBg}`}
+        >
+          <View
+            style={{ backgroundColor: palette().hex.green }}
+            class="w-[6px] h-[6px] rounded-full opacity-80"
+          />
+        </View>
       </View>
 
       {/* Frameless Window Caption Controls (Minimize / Maximize / Close) */}
@@ -485,46 +505,17 @@ export function TitlebarOverlays(props: TitlebarOverlaysProps) {
                       {() => themeLabel(activeTheme())}
                     </Text>
                   </View>
-                  <View
-                    class={`flex-row items-center gap-1 p-0.5 rounded-[7px] border ${palette().border} ${palette().canvas}`}
-                  >
-                    {(
-                      [
-                        { id: "system", labelKey: "theme.system", icon: null },
-                        { id: "dark", labelKey: "theme.dark", icon: "moon" as const },
-                        { id: "light", labelKey: "theme.light", icon: "sun" as const },
-                      ] as const
-                    ).map((opt) => {
-                      const active = () => appearancePreferences().mode === opt.id;
-                      return (
-                        <View
-                          onPress={() => setAppearanceMode(opt.id)}
-                          class={`flex-1 flex-row items-center justify-center gap-1 h-[28px] rounded-[5px] cursor-pointer ${
-                            active()
-                              ? `${palette().surfaceRaised} border ${palette().borderStrong}`
-                              : palette().hoverSoft
-                          }`}
-                        >
-                          {opt.icon ? (
-                            <Icon
-                              name={opt.icon}
-                              size={12}
-                              tone={() => (active() ? "accentStrong" : "muted")}
-                            />
-                          ) : null}
-                          <Text
-                            class={`text-[12px] ${
-                              active()
-                                ? `font-semibold ${palette().text}`
-                                : palette().textMuted
-                            }`}
-                          >
-                            {() => t(opt.labelKey)}
-                          </Text>
-                        </View>
-                      );
-                    })}
-                  </View>
+                  <SegmentedControl
+                    fullWidth={true}
+                    surface="canvas"
+                    options={[
+                      { value: "system", label: () => t("theme.system") },
+                      { value: "dark", label: () => t("theme.dark"), icon: "moon" },
+                      { value: "light", label: () => t("theme.light"), icon: "sun" },
+                    ]}
+                    value={() => appearancePreferences().mode}
+                    onChange={(mode) => setAppearanceMode(mode)}
+                  />
                 </View>
 
                 {/* Language Switcher */}
@@ -532,30 +523,16 @@ export function TitlebarOverlays(props: TitlebarOverlaysProps) {
                   <Text class={`text-[12px] font-semibold ${palette().textMuted}`}>
                     {() => t("language.label")}
                   </Text>
-                  <View
-                    class={`flex-row items-center gap-1 p-0.5 rounded-[7px] border ${palette().border} ${palette().canvas}`}
-                  >
-                    {LOCALES.map((code) => (
-                      <View
-                        onPress={() => setLocale(code)}
-                        class={`flex-1 items-center justify-center h-[28px] rounded-[5px] cursor-pointer ${
-                          localeSignal() === code
-                            ? `${palette().surfaceRaised} border ${palette().borderStrong}`
-                            : palette().hoverSoft
-                        }`}
-                      >
-                        <Text
-                          class={`text-[13px] ${
-                            localeSignal() === code
-                              ? `font-semibold ${palette().text}`
-                              : palette().textMuted
-                          }`}
-                        >
-                          {() => t(code === "zh" ? "language.zh" : "language.en")}
-                        </Text>
-                      </View>
-                    ))}
-                  </View>
+                  <SegmentedControl
+                    fullWidth={true}
+                    surface="canvas"
+                    options={LOCALES.map((code) => ({
+                      value: code,
+                      label: () => t(code === "zh" ? "language.zh" : "language.en"),
+                    }))}
+                    value={() => localeSignal()}
+                    onChange={(code) => setLocale(code)}
+                  />
                 </View>
 
                 {/* All Settings Link */}

@@ -2,9 +2,17 @@
 
 import { effect, Scroll, signal, Text, View } from "nsh";
 import { GitCrest, type ShelfItemDto, type StashItemDto } from "../../api/native";
-import { Badge, Button, IconButton } from "../../components";
+import { Badge, Button, IconButton, type MenuActionItem } from "../../components";
 import { formatCoreError, uiText } from "../../domain/i18n";
-import { openDialog, pushNotice, refreshTasks, type RepoWorkspaceScope } from "../../stores";
+import {
+  eventMenuPoint,
+  openDialog,
+  openFloatingContextMenu,
+  pushNotice,
+  refreshTasks,
+  type PointerPositionEvent,
+  type RepoWorkspaceScope,
+} from "../../stores";
 import { palette } from "../../theme/tokens";
 
 export function ShelfCenter(props: { scope: RepoWorkspaceScope }) {
@@ -30,22 +38,19 @@ export function ShelfCenter(props: { scope: RepoWorkspaceScope }) {
   return (
     <View class={`flex-1 flex-col min-h-0 ${palette().surface}`}>
       <View
-        class={`flex-row items-center justify-between px-3 py-2 border-b ${palette().border} ${palette().surfaceSoft}`}
+        class={`flex-row items-center justify-between px-2.5 py-1.5 border-b ${palette().border} ${palette().surfaceSoft}`}
       >
+        <Button
+          label={() => uiText("新建搁置", "New shelf")}
+          icon="shelve"
+          size="xs"
+          variant="ghost"
+          onPress={() => openDialog({ kind: "quickShelve", repoId: props.scope.repoId, paths: [] })}
+        />
         <View class="flex-row items-center gap-1.5">
-          <Text class={`text-[13px] font-semibold ${palette().text}`}>
-            {() => uiText("搁置架", "Shelves")}
+          <Text class={`text-[12px] font-mono ${palette().textMuted}`}>
+            {() => String(shelves().length)}
           </Text>
-          <Badge label={() => String(shelves().length)} />
-        </View>
-        <View class="flex-row items-center gap-1">
-          <Button
-            label={() => uiText("搁置", "Shelve")}
-            icon="shelve"
-            size="xs"
-            variant="secondary"
-            onPress={() => openDialog({ kind: "quickShelve", repoId: props.scope.repoId, paths: [] })}
-          />
           <IconButton
             svgIcon="refresh"
             iconSize={13}
@@ -56,7 +61,7 @@ export function ShelfCenter(props: { scope: RepoWorkspaceScope }) {
         </View>
       </View>
 
-      <Scroll class="flex-1 min-h-0 p-2">
+      <Scroll class="flex-1 min-h-0 px-1.5 py-1">
         {() => {
           if (loading() && shelves().length === 0) {
             return (
@@ -86,26 +91,16 @@ export function ShelfCenter(props: { scope: RepoWorkspaceScope }) {
             );
           }
           return (
-            <View class="flex-col gap-2">
-              {list.map((shelf) => (
-                <View
-                  class={`p-2.5 rounded-[6px] border ${palette().border} ${palette().surfaceRaised} flex-col gap-1.5`}
-                >
-                  <View class="flex-row items-center justify-between gap-2">
-                    <Text class={`text-[13px] font-semibold truncate flex-1 ${palette().text}`}>
-                      {shelf.name}
-                    </Text>
-                    <Badge label={`${shelf.paths.length} files`} tone="accent" />
-                  </View>
-                  {shelf.description ? (
-                    <Text class={`text-[12px] ${palette().textSecondary}`}>{shelf.description}</Text>
-                  ) : null}
-                  <View class="flex-row items-center gap-1.5 pt-1 flex-wrap">
-                    <Button
-                      label={() => uiText("预览", "Preview")}
-                      size="xs"
-                      variant="secondary"
-                      onPress={async () => {
+            <View class="flex-col">
+              {list.map((shelf) => {
+                const openShelfMenu = (ev?: PointerPositionEvent) => {
+                  const pt = eventMenuPoint(ev, 240, 220);
+                  const items: MenuActionItem[] = [
+                    {
+                      id: "preview",
+                      label: uiText("预览补丁", "Preview patch"),
+                      icon: "changes",
+                      onSelect: async () => {
                         try {
                           const detail = await GitCrest.getShelfDetail(
                             props.scope.repoId,
@@ -125,65 +120,15 @@ export function ShelfCenter(props: { scope: RepoWorkspaceScope }) {
                             formatCoreError(err),
                           );
                         }
-                      }}
-                    />
-                    <Button
-                      label={() => uiText("应用", "Apply")}
-                      size="xs"
-                      variant="primary"
-                      onPress={async () => {
-                        try {
-                          const preview = await GitCrest.preflightApplyShelf(
-                            props.scope.repoId,
-                            shelf.shelfId,
-                          );
-                          const executeApply = async () => {
-                            await GitCrest.applyShelfReviewed(
-                              props.scope.repoId,
-                              shelf.shelfId,
-                              preview.expectedHeadOid,
-                              preview.previewRevision,
-                            );
-                            pushNotice("success", uiText("已开始应用搁置", "Shelf apply started"), shelf.name);
-                            void refreshTasks();
-                            void props.scope.refreshStatus(true);
-                          };
-                          if (preview.canApplyCleanly) {
-                            await executeApply();
-                          } else if (preview.canApplyWithConflicts) {
-                            openDialog({
-                              kind: "confirmAction",
-                              title: uiText(
-                                `应用搁置「${shelf.name}」可能产生冲突`,
-                                `Applying "${shelf.name}" may cause conflicts`,
-                              ),
-                              subtitle: uiText(
-                                "当前工作区或 HEAD 与保存该搁置时已发生变化，继续应用将保留冲突标记供你解决。",
-                                "Your working tree or HEAD has diverged since this shelf was saved. Continue to apply with conflict markers?",
-                              ),
-                              confirmLabel: uiText("仍要应用", "Apply Anyway"),
-                              onConfirm: executeApply,
-                            });
-                          } else {
-                            pushNotice(
-                              "warning",
-                              uiText("当前无法应用此搁置", "Cannot apply shelf right now"),
-                              uiText(
-                                "请先完成进行中的 Git 操作或解决现有冲突。",
-                                "Finish any in-progress Git operation or resolve existing conflicts first.",
-                              ),
-                            );
-                          }
-                        } catch (err) {
-                          pushNotice("error", uiText("应用搁置失败", "Apply shelf failed"), formatCoreError(err));
-                        }
-                      }}
-                    />
-                    <Button
-                      label={() => uiText("删除", "Delete")}
-                      size="xs"
-                      variant="danger"
-                      onPress={() =>
+                      },
+                    },
+                    {
+                      id: "delete",
+                      label: uiText("删除搁置…", "Delete shelf…"),
+                      icon: "trash",
+                      danger: true,
+                      separatorBefore: true,
+                      onSelect: () =>
                         openDialog({
                           kind: "confirmAction",
                           title: uiText(`删除搁置「${shelf.name}」`, `Delete shelf "${shelf.name}"`),
@@ -206,12 +151,92 @@ export function ShelfCenter(props: { scope: RepoWorkspaceScope }) {
                               );
                             }
                           },
-                        })
-                      }
-                    />
+                        }),
+                    },
+                  ];
+                  openFloatingContextMenu({ x: pt.x, y: pt.y, width: 200, items });
+                };
+
+                return (
+                  <View
+                    onContextMenu={(ev?: PointerPositionEvent) => openShelfMenu(ev)}
+                    class={`px-2 py-2.5 border-b ${palette().border} ${palette().hoverSoft} flex-col gap-1.5`}
+                  >
+                    <View class="flex-row items-center justify-between gap-2">
+                      <Text class={`text-[13px] font-semibold truncate flex-1 ${palette().text}`}>
+                        {shelf.name}
+                      </Text>
+                      <Text class={`text-[12px] font-mono shrink-0 ${palette().textMuted}`}>
+                        {uiText(`${shelf.paths.length} 文件`, `${shelf.paths.length}f`)}
+                      </Text>
+                    </View>
+                    {shelf.description ? (
+                      <Text class={`text-[12px] ${palette().textSecondary}`}>{shelf.description}</Text>
+                    ) : null}
+                    <View class="flex-row items-center justify-between pt-0.5">
+                      <Button
+                        label={() => uiText("应用", "Apply")}
+                        size="xs"
+                        variant="secondary"
+                        onPress={async () => {
+                          try {
+                            const preview = await GitCrest.preflightApplyShelf(
+                              props.scope.repoId,
+                              shelf.shelfId,
+                            );
+                            const executeApply = async () => {
+                              await GitCrest.applyShelfReviewed(
+                                props.scope.repoId,
+                                shelf.shelfId,
+                                preview.expectedHeadOid,
+                                preview.previewRevision,
+                              );
+                              pushNotice("success", uiText("已开始应用搁置", "Shelf apply started"), shelf.name);
+                              void refreshTasks();
+                              void props.scope.refreshStatus(true);
+                            };
+                            if (preview.canApplyCleanly) {
+                              await executeApply();
+                            } else if (preview.canApplyWithConflicts) {
+                              openDialog({
+                                kind: "confirmAction",
+                                title: uiText(
+                                  `应用搁置「${shelf.name}」可能产生冲突`,
+                                  `Applying "${shelf.name}" may cause conflicts`,
+                                ),
+                                subtitle: uiText(
+                                  "当前工作区或 HEAD 与保存该搁置时已发生变化，继续应用将保留冲突标记供你解决。",
+                                  "Your working tree or HEAD has diverged since this shelf was saved. Continue to apply with conflict markers?",
+                                ),
+                                confirmLabel: uiText("仍要应用", "Apply Anyway"),
+                                onConfirm: executeApply,
+                              });
+                            } else {
+                              pushNotice(
+                                "warning",
+                                uiText("当前无法应用此搁置", "Cannot apply shelf right now"),
+                                uiText(
+                                  "请先完成进行中的 Git 操作或解决现有冲突。",
+                                  "Finish any in-progress Git operation or resolve existing conflicts first.",
+                                ),
+                              );
+                            }
+                          } catch (err) {
+                            pushNotice("error", uiText("应用搁置失败", "Apply shelf failed"), formatCoreError(err));
+                          }
+                        }}
+                      />
+                      <IconButton
+                        svgIcon="more"
+                        iconSize={13}
+                        size="xs"
+                        tooltip={() => uiText("更多搁置操作", "More shelf actions")}
+                        onPress={(ev?: PointerPositionEvent) => openShelfMenu(ev)}
+                      />
+                    </View>
                   </View>
-                </View>
-              ))}
+                );
+              })}
             </View>
           );
         }}
@@ -243,33 +268,30 @@ export function StashList(props: { scope: RepoWorkspaceScope }) {
   return (
     <View class={`flex-1 flex-col min-h-0 ${palette().surface}`}>
       <View
-        class={`flex-row items-center justify-between px-3 py-2 border-b ${palette().border} ${palette().surfaceSoft}`}
+        class={`flex-row items-center justify-between px-2.5 py-1.5 border-b ${palette().border} ${palette().surfaceSoft}`}
       >
+        <Button
+          label={() => uiText("创建储藏", "New stash")}
+          icon="plus"
+          size="xs"
+          variant="ghost"
+          onPress={() => {
+            const selected = GitCrest.selectedCommitPaths(props.scope.repoId);
+            openDialog({
+              kind: "createStash",
+              repoId: props.scope.repoId,
+              paths: selected.length > 0 ? selected : undefined,
+              onCreated: () => {
+                void refresh();
+                void props.scope.refreshStatus(true);
+              },
+            });
+          }}
+        />
         <View class="flex-row items-center gap-1.5">
-          <Text class={`text-[13px] font-semibold ${palette().text}`}>
-            {() => uiText("储藏 (Stash)", "Git Stash")}
+          <Text class={`text-[12px] font-mono ${palette().textMuted}`}>
+            {() => String(stashes().length)}
           </Text>
-          <Badge label={() => String(stashes().length)} />
-        </View>
-        <View class="flex-row items-center gap-1">
-          <Button
-            label={() => uiText("储藏", "Stash")}
-            icon="plus"
-            size="xs"
-            variant="secondary"
-            onPress={() => {
-              const selected = GitCrest.selectedCommitPaths(props.scope.repoId);
-              openDialog({
-                kind: "createStash",
-                repoId: props.scope.repoId,
-                paths: selected.length > 0 ? selected : undefined,
-                onCreated: () => {
-                  void refresh();
-                  void props.scope.refreshStatus(true);
-                },
-              });
-            }}
-          />
           <IconButton
             svgIcon="refresh"
             iconSize={13}
@@ -280,7 +302,7 @@ export function StashList(props: { scope: RepoWorkspaceScope }) {
         </View>
       </View>
 
-      <Scroll class="flex-1 min-h-0 p-2">
+      <Scroll class="flex-1 min-h-0 px-1.5 py-1">
         {() => {
           if (loading() && stashes().length === 0) {
             return (
@@ -310,24 +332,16 @@ export function StashList(props: { scope: RepoWorkspaceScope }) {
             );
           }
           return (
-            <View class="flex-col gap-2">
-              {list.map((entry) => (
-                <View
-                  class={`p-2.5 rounded-[6px] border ${palette().border} ${palette().surfaceRaised} flex-col gap-1.5`}
-                >
-                  <View class="flex-row items-center justify-between gap-2">
-                    <Text class={`text-[12px] font-mono ${palette().accentStrongText}`}>
-                      {`stash@{${entry.index}}`}
-                    </Text>
-                    {entry.branch ? <Badge label={entry.branch} tone="neutral" /> : null}
-                  </View>
-                  <Text class={`text-[13px] ${palette().text}`}>{entry.message}</Text>
-                  <View class="flex-row items-center gap-1.5 flex-wrap pt-1">
-                    <Button
-                      label={() => uiText("预览 / 部分恢复", "Preview / Restore Files")}
-                      size="xs"
-                      variant="secondary"
-                      onPress={() =>
+            <View class="flex-col">
+              {list.map((entry) => {
+                const openStashMenu = (ev?: PointerPositionEvent) => {
+                  const pt = eventMenuPoint(ev, 240, 260);
+                  const items: MenuActionItem[] = [
+                    {
+                      id: "preview",
+                      label: uiText("预览 / 部分恢复…", "Preview / Restore Files…"),
+                      icon: "changes",
+                      onSelect: () =>
                         openDialog({
                           kind: "stashRestore",
                           repoId: props.scope.repoId,
@@ -335,13 +349,13 @@ export function StashList(props: { scope: RepoWorkspaceScope }) {
                           index: entry.index,
                           message: entry.message,
                           onRestored: () => void props.scope.refreshStatus(true),
-                        })
-                      }
-                    />
-                    <Button
-                      label={() => uiText("应用", "Apply")}
-                      size="xs"
-                      onPress={async () => {
+                        }),
+                    },
+                    {
+                      id: "apply",
+                      label: uiText("应用（保留储藏）", "Apply (keep stash)"),
+                      icon: "check",
+                      onSelect: async () => {
                         try {
                           const preview = await GitCrest.previewStash(props.scope.repoId, entry.oid);
                           if (!preview.canApply) {
@@ -382,61 +396,13 @@ export function StashList(props: { scope: RepoWorkspaceScope }) {
                         } catch (err) {
                           pushNotice("error", uiText("应用储藏失败", "Stash apply failed"), formatCoreError(err));
                         }
-                      }}
-                    />
-                    <Button
-                      label={() => uiText("弹出", "Pop")}
-                      size="xs"
-                      variant="primary"
-                      onPress={async () => {
-                        try {
-                          const preview = await GitCrest.previewStash(props.scope.repoId, entry.oid);
-                          if (!preview.canApply) {
-                            pushNotice(
-                              "warning",
-                              uiText("暂时无法弹出储藏", "Cannot pop stash right now"),
-                              uiText(
-                                "请先完成进行中的 Git 操作或解决冲突。",
-                                "Finish the running Git operation or resolve conflicts first.",
-                              ),
-                            );
-                            return;
-                          }
-                          const runPop = async () => {
-                            await GitCrest.applyStash(props.scope.repoId, entry.oid, true, []);
-                            pushNotice("success", uiText("已开始弹出储藏", "Stash pop started"));
-                            void refreshTasks();
-                            await refresh();
-                            void props.scope.refreshStatus(true);
-                          };
-                          if (preview.overlappingDirtyPaths.length > 0) {
-                            openDialog({
-                              kind: "confirmAction",
-                              title: uiText(
-                                `弹出 stash@{${entry.index}} 存在文件重叠`,
-                                `Pop stash@{${entry.index}} with overlapping edits?`,
-                              ),
-                              subtitle: uiText(
-                                "以下文件在工作区中已有本地改动，若发生冲突储藏条目将被保留：",
-                                "The following files already have local edits; if conflicts occur, the stash entry will be kept:",
-                              ),
-                              targets: preview.overlappingDirtyPaths,
-                              confirmLabel: uiText("仍要弹出", "Pop Anyway"),
-                              onConfirm: runPop,
-                            });
-                          } else {
-                            await runPop();
-                          }
-                        } catch (err) {
-                          pushNotice("error", uiText("弹出储藏失败", "Stash pop failed"), formatCoreError(err));
-                        }
-                      }}
-                    />
-                    <Button
-                      label={() => uiText("转搁置", "To shelf")}
-                      size="xs"
-                      variant="ghost"
-                      onPress={async () => {
+                      },
+                    },
+                    {
+                      id: "to-shelf",
+                      label: uiText("导入为搁置", "Import to shelf"),
+                      icon: "shelve",
+                      onSelect: async () => {
                         try {
                           const imported = await GitCrest.importStashToShelf(
                             props.scope.repoId,
@@ -448,13 +414,15 @@ export function StashList(props: { scope: RepoWorkspaceScope }) {
                         } catch (err) {
                           pushNotice("error", uiText("导入失败", "Import failed"), formatCoreError(err));
                         }
-                      }}
-                    />
-                    <Button
-                      label={() => uiText("丢弃", "Drop")}
-                      size="xs"
-                      variant="danger"
-                      onPress={() =>
+                      },
+                    },
+                    {
+                      id: "drop",
+                      label: uiText("丢弃储藏…", "Drop stash…"),
+                      icon: "trash",
+                      danger: true,
+                      separatorBefore: true,
+                      onSelect: () =>
                         openDialog({
                           kind: "confirmAction",
                           title: uiText(`丢弃储藏 stash@{${entry.index}}`, `Drop stash@{${entry.index}}`),
@@ -478,12 +446,84 @@ export function StashList(props: { scope: RepoWorkspaceScope }) {
                               );
                             }
                           },
-                        })
-                      }
-                    />
+                        }),
+                    },
+                  ];
+                  openFloatingContextMenu({ x: pt.x, y: pt.y, width: 220, items });
+                };
+
+                return (
+                  <View
+                    onContextMenu={(ev?: PointerPositionEvent) => openStashMenu(ev)}
+                    class={`px-2 py-2.5 border-b ${palette().border} ${palette().hoverSoft} flex-col gap-1.5`}
+                  >
+                    <View class="flex-row items-center justify-between gap-2">
+                      <Text class={`text-[12px] font-mono ${palette().accentStrongText}`}>
+                        {`stash@{${entry.index}}`}
+                      </Text>
+                      {entry.branch ? <Badge label={entry.branch} tone="neutral" /> : null}
+                    </View>
+                    <Text class={`text-[13px] ${palette().text}`}>{entry.message}</Text>
+                    <View class="flex-row items-center justify-between pt-0.5">
+                      <Button
+                        label={() => uiText("弹出", "Pop")}
+                        size="xs"
+                        variant="secondary"
+                        onPress={async () => {
+                          try {
+                            const preview = await GitCrest.previewStash(props.scope.repoId, entry.oid);
+                            if (!preview.canApply) {
+                              pushNotice(
+                                "warning",
+                                uiText("暂时无法弹出储藏", "Cannot pop stash right now"),
+                                uiText(
+                                  "请先完成进行中的 Git 操作或解决冲突。",
+                                  "Finish the running Git operation or resolve conflicts first.",
+                                ),
+                              );
+                              return;
+                            }
+                            const runPop = async () => {
+                              await GitCrest.applyStash(props.scope.repoId, entry.oid, true, []);
+                              pushNotice("success", uiText("已开始弹出储藏", "Stash pop started"));
+                              void refreshTasks();
+                              await refresh();
+                              void props.scope.refreshStatus(true);
+                            };
+                            if (preview.overlappingDirtyPaths.length > 0) {
+                              openDialog({
+                                kind: "confirmAction",
+                                title: uiText(
+                                  `弹出 stash@{${entry.index}} 存在文件重叠`,
+                                  `Pop stash@{${entry.index}} with overlapping edits?`,
+                                ),
+                                subtitle: uiText(
+                                  "以下文件在工作区中已有本地改动，若发生冲突储藏条目将被保留：",
+                                  "The following files already have local edits; if conflicts occur, the stash entry will be kept:",
+                                ),
+                                targets: preview.overlappingDirtyPaths,
+                                confirmLabel: uiText("仍要弹出", "Pop Anyway"),
+                                onConfirm: runPop,
+                              });
+                            } else {
+                              await runPop();
+                            }
+                          } catch (err) {
+                            pushNotice("error", uiText("弹出储藏失败", "Stash pop failed"), formatCoreError(err));
+                          }
+                        }}
+                      />
+                      <IconButton
+                        svgIcon="more"
+                        iconSize={13}
+                        size="xs"
+                        tooltip={() => uiText("更多储藏操作", "More stash actions")}
+                        onPress={(ev?: PointerPositionEvent) => openStashMenu(ev)}
+                      />
+                    </View>
                   </View>
-                </View>
-              ))}
+                );
+              })}
             </View>
           );
         }}

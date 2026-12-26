@@ -504,7 +504,7 @@ function MainWindowApp() {
               )}
               <View class="flex-col gap-0.5 flex-1 min-w-0">
                 <Text
-                  class={`text-[12.5px] truncate ${
+                  class={`text-[13px] truncate ${
                     item.danger ? p.dangerText : p.text
                   }`}
                 >
@@ -531,7 +531,7 @@ function MainWindowApp() {
                 top: clampedTop,
                 width: menuWidth,
               }}
-              class={`absolute z-50 rounded-[7px] border ${p.borderStrong} ${p.surfaceRaised} ${p.shadowOverlay} flex-col overflow-hidden`}
+              class={`absolute z-50 ${p.radiusDialog} border ${p.border} ${p.surfaceRaised} ${p.shadowOverlay} flex-col overflow-hidden`}
             >
               <View
                 class={`shrink-0 px-2.5 py-1.5 border-b ${p.border} ${p.surfaceSoft} flex-row items-center justify-between gap-2`}
@@ -572,7 +572,7 @@ function MainWindowApp() {
                         >
                           <View class="flex-row items-center gap-2 flex-1 min-w-0">
                             <View class="w-[13px]" />
-                            <Text class={`text-[12.5px] font-medium truncate ${p.textSecondary}`}>
+                            <Text class={`text-[13px] font-medium truncate ${p.textSecondary}`}>
                               {entry.label}
                             </Text>
                           </View>
@@ -663,7 +663,7 @@ function MainWindowApp() {
               )}
               <View class="flex-col gap-0.5 flex-1 min-w-0">
                 <Text
-                  class={`text-[12.5px] truncate ${
+                  class={`text-[13px] truncate ${
                     item.danger ? p.dangerText : p.text
                   }`}
                 >
@@ -686,7 +686,7 @@ function MainWindowApp() {
             />
             <View
               style={{ left: clampedLeft, top: clampedTop, width: menuWidth }}
-              class={`absolute z-50 rounded-[7px] border ${p.borderStrong} ${p.surfaceRaised} ${p.shadowOverlay} p-1 flex-col overflow-hidden`}
+              class={`absolute z-50 ${p.radiusDialog} border ${p.border} ${p.surfaceRaised} ${p.shadowOverlay} p-1 flex-col overflow-hidden`}
             >
               <Scroll style={{ maxHeight: maxMenuHeight }}>
                 <View class="flex-col gap-0.5">
@@ -709,7 +709,7 @@ function MainWindowApp() {
                         >
                           <View class="flex-row items-center gap-2 flex-1 min-w-0">
                             <View class="w-[13px]" />
-                            <Text class={`text-[12.5px] font-medium truncate ${p.textSecondary}`}>
+                            <Text class={`text-[13px] font-medium truncate ${p.textSecondary}`}>
                               {entry.label}
                             </Text>
                           </View>

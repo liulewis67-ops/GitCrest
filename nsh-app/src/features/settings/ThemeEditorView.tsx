@@ -5,7 +5,7 @@
 
 import { computed, effect, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import { Button, Icon } from "../../components";
+import { Button, Icon, SegmentedControl } from "../../components";
 import { t, uiText, type MessageKey } from "../../domain/i18n";
 import {
   appearancePreferences,
@@ -263,32 +263,16 @@ export function ThemeEditorView(props: ThemeEditorViewProps) {
           <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
             {() => t("editor.base")}
           </Text>
-          <View
-            class={`flex-row items-center gap-0.5 p-[2px] rounded-[6px] border ${palette().borderStrong} ${palette().canvas}`}
-          >
-            {(["dark", "light"] as const).map((baseOption) => (
-              <View
-                onPress={() => switchBase(baseOption)}
-                class={`flex-1 h-[26px] items-center justify-center rounded-[4px] cursor-pointer ${
-                  draft().base === baseOption
-                    ? `${palette().surfaceRaised} border ${palette().borderStrong}`
-                    : palette().hoverSoft
-                }`}
-              >
-                <Text
-                  class={`text-[12px] ${
-                    draft().base === baseOption
-                      ? `font-semibold ${palette().text}`
-                      : palette().textMuted
-                  }`}
-                >
-                  {() =>
-                    t(baseOption === "dark" ? "appearance.baseDark" : "appearance.baseLight")
-                  }
-                </Text>
-              </View>
-            ))}
-          </View>
+          <SegmentedControl<ThemeBase>
+            surface="canvas"
+            fullWidth={true}
+            options={[
+              { value: "dark", label: () => t("appearance.baseDark") },
+              { value: "light", label: () => t("appearance.baseLight") },
+            ]}
+            value={() => draft().base}
+            onChange={(baseOption) => switchBase(baseOption)}
+          />
           <Text class={`text-[12px] ${palette().textMuted}`}>{() => t("editor.baseHelp")}</Text>
         </View>
       </View>
@@ -533,48 +517,21 @@ export function ThemeEditorView(props: ThemeEditorViewProps) {
                 <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
                   {() => t(`appearance.style.${field}` as MessageKey)}
                 </Text>
-                <View
-                  class={`flex-row items-center gap-0.5 p-[2px] rounded-[6px] border ${palette().borderStrong} ${palette().canvas}`}
-                >
-                  <View
-                    onPress={() => setStyleOverride(field, undefined)}
-                    class={`px-2 h-[24px] items-center justify-center rounded-[4px] cursor-pointer ${
-                      draft().style?.[field] === undefined
-                        ? `${palette().surfaceRaised} border ${palette().borderStrong}`
-                        : palette().hoverSoft
-                    }`}
-                  >
-                    <Text
-                      class={`text-[12px] ${
-                        draft().style?.[field] === undefined
-                          ? `font-semibold ${palette().text}`
-                          : palette().textMuted
-                      }`}
-                    >
-                      {() => uiText("全局", "Global")}
-                    </Text>
-                  </View>
-                  {(STYLE_OPTIONS[field] as readonly string[]).map((opt) => (
-                    <View
-                      onPress={() => setStyleOverride(field, opt)}
-                      class={`px-2 h-[24px] items-center justify-center rounded-[4px] cursor-pointer ${
-                        draft().style?.[field] === opt
-                          ? `${palette().surfaceRaised} border ${palette().borderStrong}`
-                          : palette().hoverSoft
-                      }`}
-                    >
-                      <Text
-                        class={`text-[12px] ${
-                          draft().style?.[field] === opt
-                            ? `font-semibold ${palette().text}`
-                            : palette().textMuted
-                        }`}
-                      >
-                        {() => t(styleOptionKey(field, opt))}
-                      </Text>
-                    </View>
-                  ))}
-                </View>
+                <SegmentedControl
+                  surface="canvas"
+                  size="xs"
+                  options={[
+                    { value: "__global__", label: () => uiText("全局", "Global") },
+                    ...(STYLE_OPTIONS[field] as readonly string[]).map((opt) => ({
+                      value: opt,
+                      label: () => t(styleOptionKey(field, opt)),
+                    })),
+                  ]}
+                  value={() => draft().style?.[field] ?? "__global__"}
+                  onChange={(val) =>
+                    setStyleOverride(field, val === "__global__" ? undefined : val)
+                  }
+                />
               </View>
             ))}
           </View>

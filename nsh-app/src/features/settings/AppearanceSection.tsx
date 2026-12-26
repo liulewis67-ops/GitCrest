@@ -5,7 +5,7 @@
 import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { GitCrest } from "../../api/native";
-import { Button, Icon } from "../../components";
+import { Button, Icon, IconButton, SegmentedControl } from "../../components";
 import { formatCoreError, t, uiText, type MessageKey } from "../../domain/i18n";
 import { adjustZoom, pushNotice, resetZoom, zoomFactor } from "../../stores";
 import {
@@ -189,30 +189,15 @@ export function AppearanceSection() {
                   {() => t("appearance.modeHelp")}
                 </Text>
               </View>
-              <View
-                class={`flex-row items-center gap-0.5 p-[2px] rounded-[6px] border ${palette().borderStrong} ${palette().canvas}`}
-              >
-                {APPEARANCE_MODES.map((mode) => (
-                  <View
-                    onPress={() => setAppearanceMode(mode)}
-                    class={`px-3 h-[26px] items-center justify-center rounded-[4px] cursor-pointer ${
-                      appearancePreferences().mode === mode
-                        ? `${palette().surfaceRaised} border ${palette().borderStrong}`
-                        : palette().hoverSoft
-                    }`}
-                  >
-                    <Text
-                      class={`text-[12px] ${
-                        appearancePreferences().mode === mode
-                          ? `font-semibold ${palette().text}`
-                          : palette().textMuted
-                      }`}
-                    >
-                      {() => t(modeLabelKey(mode))}
-                    </Text>
-                  </View>
-                ))}
-              </View>
+              <SegmentedControl
+                surface="canvas"
+                options={APPEARANCE_MODES.map((mode) => ({
+                  value: mode,
+                  label: () => t(modeLabelKey(mode)),
+                }))}
+                value={() => appearancePreferences().mode}
+                onChange={(mode) => setAppearanceMode(mode)}
+              />
             </View>
 
             {/* 2. Themes Gallery Card (10 built-in + custom themes) */}
@@ -346,15 +331,26 @@ export function AppearanceSection() {
 
                               {/* Name & Status */}
                               <View class="flex-col gap-0.5 px-0.5">
-                                <View class="flex-row items-center justify-between gap-1.5">
+                                <View class="flex-row items-center justify-between gap-1">
                                   <Text
                                     class={`text-[13px] font-semibold truncate flex-1 ${p.text}`}
                                   >
                                     {name}
                                   </Text>
-                                  {isShowing ? (
-                                    <Icon name="check" size={13} tone="accentStrong" />
-                                  ) : null}
+                                  <View class="flex-row items-center gap-0.5 shrink-0">
+                                    {isShowing ? (
+                                      <Icon name="check" size={13} tone="accentStrong" />
+                                    ) : null}
+                                    {theme.builtIn ? (
+                                      <IconButton
+                                        svgIcon="copy"
+                                        iconSize={12}
+                                        size="xs"
+                                        tooltip={() => t("appearance.duplicate")}
+                                        onPress={() => startDuplicateTheme(theme)}
+                                      />
+                                    ) : null}
+                                  </View>
                                 </View>
                                 <Text
                                   class={`text-[12px] truncate ${
@@ -366,42 +362,42 @@ export function AppearanceSection() {
                               </View>
                             </View>
 
-                            {/* Card Footer Actions */}
-                            {isDeleting ? (
-                              <View
-                                class={`flex-row items-center justify-between gap-1.5 pt-1.5 border-t ${p.border}`}
-                              >
-                                <Text class={`text-[12px] truncate flex-1 ${p.dangerText}`}>
-                                  {t("appearance.confirmDelete", { name })}
-                                </Text>
-                                <View class="flex-row items-center gap-1">
-                                  <View
-                                    onPress={() => {
-                                      deleteCustomTheme(theme.id);
-                                      confirmDeleteId.set(null);
-                                      pushNotice("info", t("appearance.deleted", { name }));
-                                    }}
-                                    class={`px-2 py-0.5 rounded-[4px] border cursor-pointer ${p.dangerBorder} ${p.dangerBg}`}
-                                  >
-                                    <Text class={`text-[12px] font-medium ${p.dangerText}`}>
-                                      {t("appearance.delete")}
-                                    </Text>
-                                  </View>
-                                  <View
-                                    onPress={() => confirmDeleteId.set(null)}
-                                    class={`px-1.5 py-0.5 rounded-[4px] cursor-pointer ${p.hoverSurface}`}
-                                  >
-                                    <Text class={`text-[12px] ${p.textMuted}`}>
-                                      {t("appearance.keep")}
-                                    </Text>
+                            {/* Card Footer Actions (custom themes only — built-in duplicate lives cleanly in header) */}
+                            {!theme.builtIn ? (
+                              isDeleting ? (
+                                <View
+                                  class={`flex-row items-center justify-between gap-1.5 pt-1.5 border-t ${p.border}`}
+                                >
+                                  <Text class={`text-[12px] truncate flex-1 ${p.dangerText}`}>
+                                    {t("appearance.confirmDelete", { name })}
+                                  </Text>
+                                  <View class="flex-row items-center gap-1">
+                                    <View
+                                      onPress={() => {
+                                        deleteCustomTheme(theme.id);
+                                        confirmDeleteId.set(null);
+                                        pushNotice("info", t("appearance.deleted", { name }));
+                                      }}
+                                      class={`px-2 py-0.5 rounded-[4px] border cursor-pointer ${p.dangerBorder} ${p.dangerBg}`}
+                                    >
+                                      <Text class={`text-[12px] font-medium ${p.dangerText}`}>
+                                        {t("appearance.delete")}
+                                      </Text>
+                                    </View>
+                                    <View
+                                      onPress={() => confirmDeleteId.set(null)}
+                                      class={`px-1.5 py-0.5 rounded-[4px] cursor-pointer ${p.hoverSurface}`}
+                                    >
+                                      <Text class={`text-[12px] ${p.textMuted}`}>
+                                        {t("appearance.keep")}
+                                      </Text>
+                                    </View>
                                   </View>
                                 </View>
-                              </View>
-                            ) : (
-                              <View
-                                class={`flex-row items-center gap-2 pt-1.5 border-t ${p.border}`}
-                              >
-                                {!theme.builtIn ? (
+                              ) : (
+                                <View
+                                  class={`flex-row items-center gap-2 pt-1.5 border-t ${p.border}`}
+                                >
                                   <View
                                     onPress={() => startEditTheme(theme)}
                                     class={`px-1.5 py-0.5 rounded-[4px] cursor-pointer ${p.hoverSurface}`}
@@ -410,16 +406,14 @@ export function AppearanceSection() {
                                       {t("appearance.edit")}
                                     </Text>
                                   </View>
-                                ) : null}
-                                <View
-                                  onPress={() => startDuplicateTheme(theme)}
-                                  class={`px-1.5 py-0.5 rounded-[4px] cursor-pointer ${p.hoverSurface}`}
-                                >
-                                  <Text class={`text-[12px] ${p.textSecondary}`}>
-                                    {t("appearance.duplicate")}
-                                  </Text>
-                                </View>
-                                {!theme.builtIn ? (
+                                  <View
+                                    onPress={() => startDuplicateTheme(theme)}
+                                    class={`px-1.5 py-0.5 rounded-[4px] cursor-pointer ${p.hoverSurface}`}
+                                  >
+                                    <Text class={`text-[12px] ${p.textSecondary}`}>
+                                      {t("appearance.duplicate")}
+                                    </Text>
+                                  </View>
                                   <View
                                     onPress={() => void handleExportTheme(theme)}
                                     class={`px-1.5 py-0.5 rounded-[4px] cursor-pointer ${p.hoverSurface}`}
@@ -428,8 +422,6 @@ export function AppearanceSection() {
                                       {t("appearance.export")}
                                     </Text>
                                   </View>
-                                ) : null}
-                                {!theme.builtIn ? (
                                   <View
                                     onPress={() => confirmDeleteId.set(theme.id)}
                                     class={`px-1.5 py-0.5 rounded-[4px] cursor-pointer ${p.hoverSurface}`}
@@ -438,9 +430,9 @@ export function AppearanceSection() {
                                       {t("appearance.delete")}
                                     </Text>
                                   </View>
-                                ) : null}
-                              </View>
-                            )}
+                                </View>
+                              )
+                            ) : null}
                           </View>
                         );
                       })}
@@ -487,30 +479,15 @@ export function AppearanceSection() {
                     <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
                       {() => t(`appearance.style.${field}` as MessageKey)}
                     </Text>
-                    <View
-                      class={`flex-row items-center gap-0.5 p-[2px] rounded-[6px] border ${palette().borderStrong} ${palette().canvas}`}
-                    >
-                      {(STYLE_OPTIONS[field] as readonly string[]).map((option) => (
-                        <View
-                          onPress={() => updateStyle({ [field]: option })}
-                          class={`px-2.5 h-[26px] items-center justify-center rounded-[4px] cursor-pointer ${
-                            appearancePreferences().style[field] === option
-                              ? `${palette().surfaceRaised} border ${palette().borderStrong}`
-                              : palette().hoverSoft
-                          }`}
-                        >
-                          <Text
-                            class={`text-[12px] ${
-                              appearancePreferences().style[field] === option
-                                ? `font-semibold ${palette().text}`
-                                : palette().textMuted
-                            }`}
-                          >
-                            {() => t(styleOptionKey(field, option))}
-                          </Text>
-                        </View>
-                      ))}
-                    </View>
+                    <SegmentedControl
+                      surface="canvas"
+                      options={(STYLE_OPTIONS[field] as readonly string[]).map((option) => ({
+                        value: option,
+                        label: () => t(styleOptionKey(field, option)),
+                      }))}
+                      value={() => appearancePreferences().style[field]}
+                      onChange={(option) => updateStyle({ [field]: option })}
+                    />
                   </View>
                 ))}
 
@@ -558,36 +535,21 @@ export function AppearanceSection() {
                       {() => t("appearance.motionHelp")}
                     </Text>
                   </View>
-                  <View
-                    class={`flex-row items-center gap-0.5 p-[2px] rounded-[6px] border ${palette().borderStrong} ${palette().canvas}`}
-                  >
-                    {MOTION_PREFERENCES.map((m) => (
-                      <View
-                        onPress={() => setMotionPreference(m)}
-                        class={`px-2.5 h-[26px] items-center justify-center rounded-[4px] cursor-pointer ${
-                          appearancePreferences().motion === m
-                            ? `${palette().surfaceRaised} border ${palette().borderStrong}`
-                            : palette().hoverSoft
-                        }`}
-                      >
-                        <Text
-                          class={`text-[12px] ${
-                            appearancePreferences().motion === m
-                              ? `font-semibold ${palette().text}`
-                              : palette().textMuted
-                          }`}
-                        >
-                          {() => t(`appearance.motion.${m}` as MessageKey)}
-                        </Text>
-                      </View>
-                    ))}
-                  </View>
+                  <SegmentedControl
+                    surface="canvas"
+                    options={MOTION_PREFERENCES.map((m) => ({
+                      value: m,
+                      label: () => t(`appearance.motion.${m}` as MessageKey),
+                    }))}
+                    value={() => appearancePreferences().motion}
+                    onChange={(m) => setMotionPreference(m)}
+                  />
                 </View>
               </View>
 
               {/* Compact Live Style Preview */}
               <View
-                class={`p-3 rounded-[${previewRadius()}px] border border-dashed ${palette().borderStrong} ${palette().canvas} flex-col gap-2`}
+                class={`p-3 rounded-[${previewRadius()}px] border ${palette().border} ${palette().canvas} flex-col gap-2`}
               >
                 <View class="flex-row items-center justify-between">
                   <Text class={`text-[12px] font-medium ${palette().textMuted}`}>
@@ -748,7 +710,7 @@ export function AppearanceSection() {
 
               {/* Live Typography & Diff Preview */}
               <View
-                class={`p-3 rounded-[6px] border border-dashed ${palette().borderStrong} ${palette().canvas} flex-col gap-2`}
+                class={`p-3 ${palette().radiusMd} border ${palette().border} ${palette().canvas} flex-col gap-2`}
               >
                 <View class="flex-row items-center justify-between">
                   <Text

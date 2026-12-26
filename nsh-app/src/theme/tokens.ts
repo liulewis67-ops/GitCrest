@@ -92,6 +92,8 @@ export interface ThemePalette {
   textCaption: string;
   rowDensityPy: string;
   inputClass: string;
+  bareInputClass: string;
+  softInputClass: string;
   resizeHandleClass: string;
   resizeThumbClass: string;
 }
@@ -256,6 +258,8 @@ function buildThemePalette(): ThemePalette {
     textCaption: `text-[${uiCaptionPx}px]`,
     rowDensityPy,
     inputClass: `rounded-[${controlRadius}px] border border-[${p.lineStrong}] bg-[${dark ? p.canvas : p.surfaceRaised}] text-[${uiBodyPx}px] text-[${p.text}] placeholder:text-[${p.textMuted}] focus:border-[${focusBorder}] focus:bg-[${p.surfaceRaised}]`,
+    bareInputClass: `bg-transparent border-0 text-[${uiBodyPx}px] text-[${p.text}] placeholder:text-[${p.textMuted}]`,
+    softInputClass: `rounded-[${controlRadius}px] border border-transparent bg-[${p.surfaceSoft}] text-[${uiBodyPx}px] text-[${p.text}] placeholder:text-[${p.textMuted}] focus:border-[${focusBorder}] focus:bg-[${p.surfaceRaised}]`,
     resizeHandleClass: `bg-[${p.line}] group-hover:bg-[${p.accent}] group-active:bg-[${p.accentStrong}]`,
     resizeThumbClass: `h-6 w-[3px] rounded-full bg-[${p.accent}] opacity-0 group-hover:opacity-80 group-active:opacity-100`,
   };
@@ -293,17 +297,17 @@ export function gitStatusChipClasses(code: string): string {
   const h = palette().hex;
   switch (code) {
     case "A":
-      return `bg-[${h.gitAdded}]/14 text-[${h.gitAdded}]`;
+      return `bg-[${h.gitAdded}]/12 text-[${h.gitAdded}]`;
     case "D":
-      return `bg-[${h.gitDeleted}]/14 text-[${h.gitDeleted}]`;
+      return `bg-[${h.gitDeleted}]/12 text-[${h.gitDeleted}]`;
     case "R":
     case "C":
-      return `bg-[${h.gitRenamed}]/14 text-[${h.gitRenamed}]`;
+      return `bg-[${h.gitRenamed}]/12 text-[${h.gitRenamed}]`;
     case "U":
-      return `bg-[${h.gitConflicted}]/16 text-[${h.gitConflicted}]`;
+      return `bg-[${h.gitConflicted}]/15 text-[${h.gitConflicted}]`;
     case "?":
-      return `bg-[${h.gitUntracked}]/14 text-[${h.gitUntracked}]`;
+      return `bg-[${h.gitUntracked}]/12 text-[${h.gitUntracked}]`;
     default:
-      return `bg-[${h.gitModified}]/14 text-[${h.gitModified}]`;
+      return `bg-[${h.gitModified}]/12 text-[${h.gitModified}]`;
   }
 }

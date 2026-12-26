@@ -138,7 +138,7 @@ export function CommitInspector(props: CommitInspectorProps) {
               </Text>
 
               {body ? (
-                <View class={`p-2.5 rounded-[5px] ${palette().canvas} border ${palette().border}`}>
+                <View class={`px-2.5 py-2 ${palette().radiusControl} ${palette().surfaceSoft} border-l-2 ${palette().borderStrong}`}>
                   <Text class={`text-[12px] leading-relaxed ${palette().textSecondary}`}>
                     {body}
                   </Text>
@@ -194,25 +194,13 @@ export function CommitInspector(props: CommitInspectorProps) {
                 </View>
               ) : null}
 
-              {/* Workflow Actions */}
-              <View class="flex-row items-center gap-1.5 flex-wrap pt-1">
-                <Button
-                  label={() => uiText("标签", "Tag")}
-                  icon="tag"
-                  size="xs"
-                  onPress={() =>
-                    openDialog({ kind: "createTag", repoId: props.scope.repoId, oid: detail.oid })
-                  }
-                />
-                <Button
-                  label={() => uiText("补丁", "Patch")}
-                  icon="download"
-                  size="xs"
-                  onPress={() => void props.scope.exportCommitPatch(detail.oid)}
-                />
+              {/* Focused High-Frequency Workflow Actions (Revert / Patch / Use msg live in header `···` menu) */}
+              <View class="flex-row items-center gap-1.5 pt-0.5">
                 <Button
                   label={() => uiText("遴选", "Cherry-pick")}
                   size="xs"
+                  variant="ghost"
+                  class={palette().surfaceSoft}
                   onPress={() =>
                     openDialog({
                       kind: "workflow",
@@ -223,20 +211,20 @@ export function CommitInspector(props: CommitInspectorProps) {
                   }
                 />
                 <Button
-                  label={() => uiText("还原", "Revert")}
+                  label={() => uiText("标签", "Tag")}
+                  icon="tag"
                   size="xs"
+                  variant="ghost"
+                  class={palette().surfaceSoft}
                   onPress={() =>
-                    openDialog({
-                      kind: "workflow",
-                      repoId: props.scope.repoId,
-                      action: "revert",
-                      targetOid: detail.oid,
-                    })
+                    openDialog({ kind: "createTag", repoId: props.scope.repoId, oid: detail.oid })
                   }
                 />
                 <Button
                   label={() => uiText("对比", "Compare")}
                   size="xs"
+                  variant="ghost"
+                  class={palette().surfaceSoft}
                   onPress={() =>
                     openDialog({
                       kind: "compare",
@@ -245,17 +233,6 @@ export function CommitInspector(props: CommitInspectorProps) {
                       head: "HEAD",
                     })
                   }
-                />
-                <Button
-                  label={() => uiText("复用信息", "Use msg")}
-                  size="xs"
-                  variant="ghost"
-                  onPress={() => {
-                    props.scope.commitSummary.set(subject);
-                    if (body) props.scope.commitDescription.set(body);
-                    props.scope.mode.set("changes");
-                    pushNotice("info", uiText("已将提交信息复制到草稿", "Copied commit message to draft"));
-                  }}
                 />
               </View>
             </View>
@@ -282,6 +259,12 @@ export function CommitInspector(props: CommitInspectorProps) {
               {detail.files.map((file) => {
                 const isSelected = () => props.scope.selectedCommitFilePath() === file.path;
                 const parts = splitFilePath(file.path);
+                const dotColor =
+                  file.additions > 0 && file.deletions === 0
+                    ? palette().hex.gitAdded
+                    : file.deletions > 0 && file.additions === 0
+                      ? palette().hex.gitDeleted
+                      : palette().hex.gitModified;
                 return (
                   <View
                     class={`flex-row items-center justify-between px-2 py-1.5 my-[1px] rounded-[6px] gap-1.5 cursor-pointer ${
@@ -292,24 +275,30 @@ export function CommitInspector(props: CommitInspectorProps) {
                   >
                     <View
                       onPress={() => void props.scope.openCommitFileDiff(detail.oid, file.path)}
-                      class="flex-col flex-1 min-w-0"
+                      class="flex-row items-center gap-2 flex-1 min-w-0"
                     >
-                      <Text
-                        class={`text-[13px] truncate ${
-                          isSelected()
-                            ? `font-semibold ${palette().text}`
-                            : `font-medium ${palette().text}`
-                        }`}
-                      >
-                        {parts.name}
-                      </Text>
-                      {parts.dir ? (
-                        <Text class={`text-[12px] truncate ${palette().textMuted}`}>
-                          {parts.dir}
+                      <View
+                        style={{ backgroundColor: dotColor }}
+                        class="w-[6px] h-[6px] rounded-full shrink-0"
+                      />
+                      <View class="flex-col flex-1 min-w-0">
+                        <Text
+                          class={`text-[13px] truncate ${
+                            isSelected()
+                              ? `font-semibold ${palette().text}`
+                              : `font-medium ${palette().text}`
+                          }`}
+                        >
+                          {parts.name}
                         </Text>
-                      ) : null}
+                        {parts.dir ? (
+                          <Text class={`text-[12px] truncate ${palette().textMuted}`}>
+                            {parts.dir}
+                          </Text>
+                        ) : null}
+                      </View>
                     </View>
-                    <View class="flex-row items-center gap-1">
+                    <View class="flex-row items-center gap-1 shrink-0">
                       {file.additions > 0 ? (
                         <Text class={`text-[12px] font-mono ${palette().successText}`}>
                           +{file.additions}
@@ -320,22 +309,24 @@ export function CommitInspector(props: CommitInspectorProps) {
                           -{file.deletions}
                         </Text>
                       ) : null}
-                      <IconButton
-                        svgIcon="external"
-                        iconSize={13}
-                        size="xs"
-                        tooltip={() => t("ctx.openDiffWindow")}
-                        onPress={() => {
-                          GitCrest.openDiffWindow(
-                            props.scope.repoId,
-                            file.path,
-                            "commit",
-                            detail.oid,
-                            "",
-                            "",
-                          );
-                        }}
-                      />
+                      <View class="opacity-50 hover:opacity-100">
+                        <IconButton
+                          svgIcon="external"
+                          iconSize={13}
+                          size="xs"
+                          tooltip={() => t("ctx.openDiffWindow")}
+                          onPress={() => {
+                            GitCrest.openDiffWindow(
+                              props.scope.repoId,
+                              file.path,
+                              "commit",
+                              detail.oid,
+                              "",
+                              "",
+                            );
+                          }}
+                        />
+                      </View>
                     </View>
                   </View>
                 );

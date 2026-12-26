@@ -535,54 +535,32 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
 
             return (
               <View class="flex-1 flex-col min-h-0">
-                {/* Text Conflict Action Toolbar */}
+                {/* Streamlined Text Conflict Toolbar (Ours/Theirs/Both/Auto live in native gutters; Undo/Redo in Result header) */}
                 <View
-                  class={`flex-row flex-wrap items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surfaceSoft} gap-2`
-                  }
+                  class={`flex-row flex-wrap items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surfaceSoft} gap-2`}
                 >
-                  <View class="flex-row flex-wrap items-center gap-1.5">
-                    <Button
-                      label={() => uiText("采用当前", "Ours")}
-                      size="xs"
-                      onPress={() => runBufferAction("ours")}
-                    />
-                    <Button
-                      label={() => uiText("采用传入", "Theirs")}
-                      size="xs"
-                      onPress={() => runBufferAction("theirs")}
-                    />
-                    <Button
-                      label={() => uiText("保留双方", "Both")}
-                      size="xs"
-                      onPress={() => runBufferAction("both")}
-                    />
-                    <Button
-                      label={() => uiText("智能合并", "Smart Merge")}
-                      size="xs"
-                      onPress={() => runBufferAction("smartMerge")}
-                    />
-                    <Button
-                      label={() => uiText("撤销", "Undo")}
-                      size="xs"
-                      variant="ghost"
-                      onPress={() => runBufferAction("undo")}
-                    />
-                    <Button
-                      label={() => uiText("重做", "Redo")}
-                      size="xs"
-                      variant="ghost"
-                      onPress={() => runBufferAction("redo")}
-                    />
+                  <View class="flex-row items-center gap-2">
                     <Button
                       label={() =>
                         aiConfigured()
                           ? uiText("AI 建议", "AI Suggest")
                           : uiText("智能建议", "Smart Suggest")
                       }
+                      icon="sparkles"
                       size="xs"
+                      variant="ghost"
+                      class={palette().surfaceRaised}
                       active={() => suggestionOpen()}
                       onPress={() => void requestSuggestion()}
                     />
+                    <Text class={`text-[12px] ${palette().textMuted}`}>
+                      {() =>
+                        uiText(
+                          "使用中槽快捷应用当前/传入/双方，或在结果栏直接编辑",
+                          "Use gutter rails to accept Ours/Theirs/Both, or edit Result directly",
+                        )
+                      }
+                    </Text>
                   </View>
 
                   <View class="flex-row items-center gap-1.5">

@@ -6,7 +6,15 @@
 import { effect, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { GitCrest, type CommitSuggestionDto } from "../../api/native";
-import { Badge, Button, Icon, IconButton, type MenuActionItem } from "../../components";
+import {
+  Badge,
+  Button,
+  Icon,
+  IconButton,
+  makeTooltip,
+  SegmentedControl,
+  type MenuActionItem,
+} from "../../components";
 import { formatCoreError, uiText } from "../../domain/i18n";
 import {
   activeRepository,
@@ -291,43 +299,18 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
               <IconButton svgIcon="close" iconSize={12} size="xs" onPress={() => setAiOpen(false)} />
             </View>
 
-            {/* Row 2: Clean Segmented Mode Switcher */}
-            <View
-              class={`flex-row items-center gap-0.5 p-[2px] rounded-[5px] border ${palette().border} ${palette().canvas}`}
-            >
-              <View
-                onPress={() => void requestAiSuggestion(false)}
-                class={`flex-1 items-center justify-center h-[24px] rounded-[4px] cursor-pointer ${
-                  !aiSummaryMode()
-                    ? `${palette().surfaceRaised} border ${palette().border}`
-                    : palette().hoverSoft
-                }`}
-              >
-                <Text
-                  class={`text-[12px] ${
-                    !aiSummaryMode() ? `font-medium ${palette().text}` : palette().textMuted
-                  }`}
-                >
-                  {() => uiText("提交信息", "Message")}
-                </Text>
-              </View>
-              <View
-                onPress={() => void requestAiSuggestion(true)}
-                class={`flex-1 items-center justify-center h-[24px] rounded-[4px] cursor-pointer ${
-                  aiSummaryMode()
-                    ? `${palette().surfaceRaised} border ${palette().border}`
-                    : palette().hoverSoft
-                }`}
-              >
-                <Text
-                  class={`text-[12px] ${
-                    aiSummaryMode() ? `font-medium ${palette().text}` : palette().textMuted
-                  }`}
-                >
-                  {() => uiText("变更摘要", "Summary")}
-                </Text>
-              </View>
-            </View>
+            {/* Row 2: Unified Borderless Segmented Mode Switcher */}
+            <SegmentedControl
+              size="xs"
+              fullWidth={true}
+              surface="canvas"
+              options={[
+                { value: "message", label: () => uiText("提交信息", "Message") },
+                { value: "summary", label: () => uiText("变更摘要", "Summary") },
+              ]}
+              value={() => (aiSummaryMode() ? "summary" : "message")}
+              onChange={(mode) => void requestAiSuggestion(mode === "summary")}
+            />
 
             {aiLoading() ? (
               <Text class={`text-[12px] ${palette().textMuted}`}>
@@ -364,7 +347,99 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
         ) : null
       }
 
-      {/* Commit Options Row */}
+      {/* Cohesive Linear-Style Commit Composer Card (Summary + Optional Body + Inline AI & Prefixes) */}
+      <View
+        class={`${showDescription() ? "flex-1 min-h-0" : "shrink-0"} flex-col ${palette().radiusMd} border ${palette().borderStrong} ${palette().surfaceRaised} overflow-hidden`}
+      >
+        {/* Summary Row with inline 72-char counter & quiet AI sparkle trigger */}
+        <View class="shrink-0 flex-row items-center h-[32px] pl-2.5 pr-1 gap-1">
+          <Input
+            class={`flex-1 min-w-0 h-full ${palette().bareInputClass}`}
+            placeholder={uiText("输入提交摘要（必填）…", "Summary (required)…")}
+            value={props.scope.commitSummary()}
+            onChange={({ value }: { value: string }) => props.scope.commitSummary.set(value)}
+          />
+          {() => {
+            const len = props.scope.commitSummary().length;
+            if (len === 0) return null;
+            return (
+              <Text
+                class={`text-[12px] font-mono shrink-0 pr-0.5 ${
+                  len > 72 ? `font-semibold ${palette().warningText}` : palette().textMuted
+                }`}
+              >
+                {`${len}/72`}
+              </Text>
+            );
+          }}
+          <IconButton
+            svgIcon="sparkles"
+            iconSize={13}
+            variant="ghost"
+            size="xs"
+            tooltip={() =>
+              aiConfigured()
+                ? uiText("使用 AI 生成提交信息", "Generate commit message with AI")
+                : uiText("请先在设置中配置 AI 服务商", "Configure an AI provider in Settings first")
+            }
+            disabled={() => !aiConfigured()}
+            active={() => aiConfigured() && aiOpen()}
+            onPress={() => {
+              if (!aiConfigured()) return;
+              void requestAiSuggestion(false);
+            }}
+          />
+        </View>
+
+        {/* Optional Extended Description & Borderless Prefix Pills */}
+        {() =>
+          showDescription() ? (
+            <View class={`flex-1 min-h-0 flex-col border-t ${palette().border}`}>
+              <Input
+                multiline={true}
+                class={`w-full flex-1 min-h-[42px] px-2.5 py-1.5 ${palette().bareInputClass}`}
+                placeholder={uiText("补充提交说明（可选）…", "Extended description (optional)…")}
+                value={props.scope.commitDescription()}
+                onChange={({ value }: { value: string }) =>
+                  props.scope.commitDescription.set(value)
+                }
+              />
+              <View
+                class={`shrink-0 flex-row items-center gap-1 flex-wrap px-2 py-1 border-t ${palette().border} ${palette().surfaceSoft}`}
+              >
+                {COMMIT_TEMPLATES.map((tpl) => {
+                  const active = () =>
+                    tpl.prefix
+                      ? props.scope.commitSummary().toLowerCase().startsWith(tpl.prefix)
+                      : !/^(?:feat|fix|refactor|chore):/i.test(props.scope.commitSummary());
+                  return (
+                    <View
+                      onPress={() => applyTemplatePrefix(tpl.prefix)}
+                      class={`px-1.5 py-[2px] ${palette().radiusSm} cursor-pointer ${
+                        active()
+                          ? palette().accentSoftBg
+                          : `${palette().hoverSurface}`
+                      }`}
+                    >
+                      <Text
+                        class={`text-[12px] font-mono leading-none ${
+                          active()
+                            ? `font-medium ${palette().accentStrongText}`
+                            : palette().textMuted
+                        }`}
+                      >
+                        {tpl.label}
+                      </Text>
+                    </View>
+                  );
+                })}
+              </View>
+            </View>
+          ) : null
+        }
+      </View>
+
+      {/* Commit Options & Body Disclosure Row (positioned below composer so Summary leads) */}
       <View class="shrink-0 flex-row items-center justify-between gap-2">
         <View class="flex-row items-center gap-3 flex-wrap">
           <OptionCheck
@@ -391,103 +466,17 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
         </View>
         <View
           onPress={() => setShowDescription(!showDescription())}
-          class="cursor-pointer"
+          class={`px-1.5 py-0.5 ${palette().radiusSm} cursor-pointer ${palette().hoverSurface}`}
         >
-          <Text class={`text-[12px] ${palette().accentStrongText}`}>
+          <Text class={`text-[12px] font-medium ${palette().accentStrongText}`}>
             {() =>
               showDescription()
-                ? uiText("− 详细说明", "− Body")
-                : uiText("+ 详细说明", "+ Body")
+                ? uiText("− 说明", "− Body")
+                : uiText("+ 说明", "+ Body")
             }
           </Text>
         </View>
       </View>
-
-      {/* Summary Field with 72-char Length Counter + AI Sparkle Button (disabled when unconfigured) */}
-      <View class="shrink-0 flex-row items-center gap-1.5">
-        <View class="relative flex-1 flex-row items-center">
-          <Input
-            class={`flex-1 h-[32px] pl-2.5 pr-12 ${palette().inputClass}`}
-            placeholder={uiText("输入提交摘要（必填）…", "Summary (required)…")}
-            value={props.scope.commitSummary()}
-            onChange={({ value }: { value: string }) => props.scope.commitSummary.set(value)}
-          />
-          {() => {
-            const len = props.scope.commitSummary().length;
-            if (len === 0) return null;
-            return (
-              <Text
-                class={`absolute right-2 text-[12px] ${
-                  len > 72 ? `font-semibold ${palette().warningText}` : palette().textMuted
-                }`}
-              >
-                {`${len}/72`}
-              </Text>
-            );
-          }}
-        </View>
-        <IconButton
-          svgIcon="sparkles"
-          iconSize={14}
-          variant="secondary"
-          size="sm"
-          tooltip={() =>
-            aiConfigured()
-              ? uiText("使用 AI 生成提交信息", "Generate commit message with AI")
-              : uiText("请先在设置中配置 AI 服务商", "Configure an AI provider in Settings first")
-          }
-          disabled={() => !aiConfigured()}
-          active={() => aiConfigured() && aiOpen()}
-          onPress={() => {
-            if (!aiConfigured()) return;
-            void requestAiSuggestion(false);
-          }}
-        />
-      </View>
-
-      {/* Optional Extended Description & Conventional Prefix Templates */}
-      {() =>
-        showDescription() ? (
-          <View class="flex-1 min-h-0 flex-col gap-1.5">
-            <Input
-              multiline={true}
-              class={`w-full flex-1 min-h-[40px] px-2.5 py-1.5 ${palette().inputClass}`}
-              placeholder={uiText("补充提交说明（可选）…", "Extended description (optional)…")}
-              value={props.scope.commitDescription()}
-              onChange={({ value }: { value: string }) => props.scope.commitDescription.set(value)}
-            />
-            <View class="shrink-0 flex-row items-center gap-1 flex-wrap">
-              <Text class={`text-[12px] mr-0.5 ${palette().textMuted}`}>
-                {() => uiText("模板:", "Prefix:")}
-              </Text>
-              {COMMIT_TEMPLATES.map((tpl) => {
-                const active = () =>
-                  tpl.prefix
-                    ? props.scope.commitSummary().toLowerCase().startsWith(tpl.prefix)
-                    : !/^(?:feat|fix|refactor|chore):/i.test(props.scope.commitSummary());
-                return (
-                  <View
-                    onPress={() => applyTemplatePrefix(tpl.prefix)}
-                    class={`px-1.5 py-[1px] rounded-[4px] border cursor-pointer ${
-                      active()
-                        ? `${palette().accentBorder} ${palette().accentSoftBg}`
-                        : `${palette().border} ${palette().canvas} ${palette().hoverSoft}`
-                    }`}
-                  >
-                    <Text
-                      class={`text-[12px] font-mono ${
-                        active() ? palette().accentStrongText : palette().textMuted
-                      }`}
-                    >
-                      {tpl.label}
-                    </Text>
-                  </View>
-                );
-              })}
-            </View>
-          </View>
-        ) : null
-      }
 
       {/* Target Branch & Actionable Next-Step Status Strip */}
       {() => {
@@ -542,42 +531,90 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
         );
       }}
 
-      {/* Primary Commit & Split Commit + Push Row */}
+      {/* Unified Split Primary Commit Button + Quiet Commit & Push Action */}
       <View class="shrink-0 flex-row items-center gap-1.5 pt-0.5">
-        <Button
-          label={() => {
-            const count = props.scope.statusSummary().selectedCount;
-            if (props.scope.committing()) return uiText("提交中…", "Committing…");
-            if (props.scope.amend()) return uiText(`修订 (${count})`, `Amend (${count})`);
-            return uiText(`提交 (${count})`, `Commit (${count})`);
-          }}
-          variant="primary"
-          size="sm"
-          class="flex-1"
-          disabled={() => !props.scope.canCommit()}
-          onPress={() => {
-            const head = activeRepository()?.head ?? "";
-            void props.scope.submitCommit(head);
-          }}
-        />
+        <View
+          class={(() => {
+            const p = palette();
+            const disabled = !props.scope.canCommit();
+            const surface = disabled
+              ? `${p.surfaceRaised} border ${p.border}`
+              : `${p.accentBg}`;
+            return `flex-1 flex-row items-stretch h-[30px] ${p.radiusControl} overflow-hidden ${surface}`;
+          })()}
+        >
+          <View
+            onPress={() => {
+              if (!props.scope.canCommit()) return;
+              const head = activeRepository()?.head ?? "";
+              void props.scope.submitCommit(head);
+            }}
+            class={(() => {
+              const p = palette();
+              const disabled = !props.scope.canCommit();
+              return `flex-1 flex-row items-center justify-center px-2.5 ${
+                disabled ? "opacity-55" : `cursor-pointer ${p.accentHoverBg}`
+              }`;
+            })()}
+          >
+            <Text
+              class={(() => {
+                const p = palette();
+                const disabled = !props.scope.canCommit();
+                return `${p.textBody} leading-none font-semibold ${
+                  disabled ? p.textSecondary : p.onAccentText
+                }`;
+              })()}
+            >
+              {() => {
+                const count = props.scope.statusSummary().selectedCount;
+                if (props.scope.committing()) return uiText("提交中…", "Committing…");
+                if (props.scope.amend()) return uiText(`修订 (${count})`, `Amend (${count})`);
+                return uiText(`提交 (${count})`, `Commit (${count})`);
+              }}
+            </Text>
+          </View>
+          <View
+            class={`w-[1px] my-[5px] ${
+              props.scope.canCommit() ? "bg-white/25" : palette().border
+            }`}
+          />
+          <View
+            tooltip={makeTooltip(() => uiText("更多提交与推送操作", "More commit & push actions"))}
+            onPress={(ev?: PointerPositionEvent) => {
+              if (!props.scope.committing()) openCommitActionMenu(ev);
+            }}
+            class={(() => {
+              const p = palette();
+              const disabled = props.scope.committing();
+              const canCommit = props.scope.canCommit();
+              return `w-[26px] items-center justify-center ${
+                disabled
+                  ? "opacity-45"
+                  : canCommit
+                    ? `cursor-pointer ${p.accentHoverBg}`
+                    : `cursor-pointer ${p.hoverSurface}`
+              }`;
+            })()}
+          >
+            <Icon
+              name="chevronDown"
+              size={12}
+              tone={() => (props.scope.canCommit() ? "onAccent" : "secondary")}
+            />
+          </View>
+        </View>
         <Button
           label={() => uiText("提交并推送", "Commit & Push")}
-          variant="secondary"
+          icon="upload"
+          variant="ghost"
           size="sm"
+          class={palette().surfaceRaised}
           disabled={() => !props.scope.canCommit()}
           onPress={() => {
             const head = activeRepository()?.head ?? "";
             void props.scope.submitCommitAndPush(head);
           }}
-        />
-        <IconButton
-          svgIcon="chevronDown"
-          iconSize={12}
-          variant="secondary"
-          size="sm"
-          tooltip={() => uiText("更多提交与推送操作", "More commit & push actions")}
-          disabled={() => props.scope.committing()}
-          onPress={(ev?: PointerPositionEvent) => openCommitActionMenu(ev)}
         />
       </View>
     </View>

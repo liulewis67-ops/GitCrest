@@ -149,9 +149,12 @@ impl NativeComponent for NativeDiffView {
             .clone();
         let pal = current_palette();
         let bg = rgb(pal.surface);
-        let header_bg = NativeThemePalette::with_alpha(pal.accent, if pal.is_dark { 0x26 } else { 0x1c });
-        let header_fg = rgb(pal.accent_strong);
+        let header_bg = rgb(pal.surface_soft);
+        let header_range_fg = rgb(pal.text_muted);
+        let header_ctx_fg = rgb(pal.text_secondary);
         let border_col = rgb(pal.line);
+        let header_border =
+            NativeThemePalette::with_alpha(pal.line, if pal.is_dark { 0x99 } else { 0xaa });
         let muted = rgb(pal.text_muted);
         let fg = rgb(pal.text);
         let code_size = pal.code_font_size;
@@ -193,9 +196,12 @@ impl NativeComponent for NativeDiffView {
         } else {
             self.hunk_action_label.clone()
         });
-        let hunk_btn_bg = rgb(pal.surface_raised);
-        let hunk_btn_border = rgb(pal.line_strong);
+        let hunk_btn_bg =
+            NativeThemePalette::with_alpha(pal.accent, if pal.is_dark { 0x22 } else { 0x14 });
+        let hunk_btn_hover_bg =
+            NativeThemePalette::with_alpha(pal.accent, if pal.is_dark { 0x36 } else { 0x24 });
         let hunk_btn_fg = rgb(pal.accent_strong);
+        let hunk_btn_radius = (4.0 * pal.radius_scale).round().clamp(2.0, 6.0);
 
         let mut list = uniform_list("gitcrest-native-diff-list", row_count, move |range, _, cx| {
             let _rev = *state_entity.read(cx);
@@ -220,6 +226,7 @@ impl NativeComponent for NativeDiffView {
                     let is_selected = guard.selected_rows.contains(&source_row_idx);
                     if unified_kind == UnifiedDiffRowKind::HunkHeader || row.is_hunk_header {
                         let hunk_idx = row.hunk_index;
+                        let (range_part, context_part) = split_hunk_header(&row.old_text);
                         let mut hdr = div()
                             .id(("diff-hdr", display_idx))
                             .h(px(row_height))
@@ -227,21 +234,43 @@ impl NativeComponent for NativeDiffView {
                             .px(px(12.0))
                             .bg(header_bg)
                             .border_b_1()
-                            .border_color(border_col)
+                            .border_color(header_border)
                             .flex()
                             .flex_row()
                             .items_center()
                             .justify_between()
                             .gap(px(8.0))
-                            .text_size(px(12.0))
-                            .text_color(header_fg)
+                            .text_size(px(12.0));
+                        if display_idx > 0 {
+                            hdr = hdr.border_t_1();
+                        }
+                        let mut label_row = div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(10.0))
                             .child(
                                 div()
+                                    .flex_shrink_0()
+                                    .text_color(header_range_fg)
+                                    .child(SharedString::from(range_part.to_owned())),
+                            );
+                        if !context_part.is_empty() {
+                            label_row = label_row.child(
+                                div()
                                     .flex_1()
+                                    .min_w_0()
                                     .overflow_hidden()
                                     .whitespace_nowrap()
-                                    .child(SharedString::from(row.old_text.clone())),
+                                    .text_color(header_ctx_fg)
+                                    .child(SharedString::from(context_part.to_owned())),
                             );
+                        }
+                        hdr = hdr.child(label_row);
                         if interactive {
                             let ctx_hunk = context.clone();
                             let role_hunk = role_for_list.clone();
@@ -249,12 +278,11 @@ impl NativeComponent for NativeDiffView {
                             hdr = hdr.child(
                                 div()
                                     .id(("diff-hunk-stage", display_idx))
-                                    .px(px(8.0))
-                                    .h(px((row_height - 4.0).max(18.0)))
-                                    .rounded(px(4.0))
+                                    .px(px(9.0))
+                                    .h(px((row_height - 5.0).max(18.0)))
+                                    .rounded(px(hunk_btn_radius))
                                     .bg(hunk_btn_bg)
-                                    .border_1()
-                                    .border_color(hunk_btn_border)
+                                    .hover(move |s| s.bg(hunk_btn_hover_bg))
                                     .flex()
                                     .items_center()
                                     .justify_center()
@@ -362,6 +390,16 @@ impl NativeComponent for NativeDiffView {
     }
 }
 
+fn split_hunk_header(raw: &str) -> (&str, &str) {
+    if let Some(rest) = raw.strip_prefix("@@")
+        && let Some(end_idx) = rest.find("@@")
+    {
+        let split_at = 2 + end_idx + 2;
+        return (&raw[..split_at], raw[split_at..].trim_start());
+    }
+    (raw, "")
+}
+
 fn render_split_row(
     row: &DiffRenderRow,
     pal: &NativeThemePalette,
@@ -371,10 +409,22 @@ fn render_split_row(
     muted: gpui_kit::Rgba,
     border_col: gpui_kit::Rgba,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
-    let del_bg = NativeThemePalette::with_alpha(pal.git_deleted, if pal.is_dark { 0x2e } else { 0x22 });
-    let add_bg = NativeThemePalette::with_alpha(pal.git_added, if pal.is_dark { 0x2e } else { 0x22 });
-    let filler_bg = NativeThemePalette::with_alpha(pal.canvas, if pal.is_dark { 0x80 } else { 0x70 });
-    let sel_ring = NativeThemePalette::with_alpha(pal.accent, if pal.is_dark { 0x3a } else { 0x28 });
+    let del_bg =
+        NativeThemePalette::with_alpha(pal.git_deleted, if pal.is_dark { 0x24 } else { 0x18 });
+    let add_bg =
+        NativeThemePalette::with_alpha(pal.git_added, if pal.is_dark { 0x24 } else { 0x18 });
+    let filler_bg =
+        NativeThemePalette::with_alpha(pal.canvas, if pal.is_dark { 0x70 } else { 0x5c });
+    let sel_ring =
+        NativeThemePalette::with_alpha(pal.accent, if pal.is_dark { 0x36 } else { 0x24 });
+    let gutter_neutral =
+        NativeThemePalette::with_alpha(pal.surface_soft, if pal.is_dark { 0x70 } else { 0x8a });
+    let gutter_del =
+        NativeThemePalette::with_alpha(pal.git_deleted, if pal.is_dark { 0x30 } else { 0x22 });
+    let gutter_add =
+        NativeThemePalette::with_alpha(pal.git_added, if pal.is_dark { 0x30 } else { 0x22 });
+    let gutter_line =
+        NativeThemePalette::with_alpha(pal.line, if pal.is_dark { 0x55 } else { 0x70 });
 
     let left_is_del = row.is_change && row.old_line.is_some();
     let right_is_add = row.is_change && row.new_line.is_some();
@@ -398,6 +448,24 @@ fn render_split_row(
         filler_bg
     } else {
         rgba(0x00000000)
+    };
+    let left_gutter_bg = if is_selected {
+        sel_ring
+    } else if left_is_del {
+        gutter_del
+    } else if left_is_filler {
+        filler_bg
+    } else {
+        gutter_neutral
+    };
+    let right_gutter_bg = if is_selected {
+        sel_ring
+    } else if right_is_add {
+        gutter_add
+    } else if right_is_filler {
+        filler_bg
+    } else {
+        gutter_neutral
     };
     let left_marker = if left_is_del {
         rgb(pal.git_deleted)
@@ -462,16 +530,22 @@ fn render_split_row(
                 .overflow_hidden()
                 .child(
                     div()
-                        .w(px(3.0))
+                        .w(px(2.5))
                         .flex_shrink_0()
                         .h_full()
                         .bg(left_marker),
                 )
                 .child(
                     div()
-                        .w(px(47.0))
+                        .w(px(48.0))
+                        .h_full()
                         .flex_shrink_0()
+                        .flex()
+                        .items_center()
                         .px(px(6.0))
+                        .bg(left_gutter_bg)
+                        .border_r_1()
+                        .border_color(gutter_line)
                         .text_color(left_num_color)
                         .child(SharedString::from(old_no)),
                 )
@@ -479,6 +553,7 @@ fn render_split_row(
                     div()
                         .flex_1()
                         .min_w_0()
+                        .pl(px(10.0))
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .text_color(fg)
@@ -503,16 +578,22 @@ fn render_split_row(
                 .overflow_hidden()
                 .child(
                     div()
-                        .w(px(3.0))
+                        .w(px(2.5))
                         .flex_shrink_0()
                         .h_full()
                         .bg(right_marker),
                 )
                 .child(
                     div()
-                        .w(px(47.0))
+                        .w(px(48.0))
+                        .h_full()
                         .flex_shrink_0()
+                        .flex()
+                        .items_center()
                         .px(px(6.0))
+                        .bg(right_gutter_bg)
+                        .border_r_1()
+                        .border_color(gutter_line)
                         .text_color(right_num_color)
                         .child(SharedString::from(new_no)),
                 )
@@ -520,6 +601,7 @@ fn render_split_row(
                     div()
                         .flex_1()
                         .min_w_0()
+                        .pl(px(10.0))
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .text_color(fg)
@@ -542,14 +624,25 @@ fn render_unified_row(
     let is_deletion = kind == UnifiedDiffRowKind::Deletion;
     let is_addition = kind == UnifiedDiffRowKind::Addition;
     let row_bg = if is_selected {
-        NativeThemePalette::with_alpha(pal.accent, if pal.is_dark { 0x3a } else { 0x28 })
+        NativeThemePalette::with_alpha(pal.accent, if pal.is_dark { 0x36 } else { 0x24 })
     } else if is_deletion {
-        NativeThemePalette::with_alpha(pal.git_deleted, if pal.is_dark { 0x2e } else { 0x22 })
+        NativeThemePalette::with_alpha(pal.git_deleted, if pal.is_dark { 0x24 } else { 0x18 })
     } else if is_addition {
-        NativeThemePalette::with_alpha(pal.git_added, if pal.is_dark { 0x2e } else { 0x22 })
+        NativeThemePalette::with_alpha(pal.git_added, if pal.is_dark { 0x24 } else { 0x18 })
     } else {
         rgba(0x00000000)
     };
+    let gutter_bg = if is_selected {
+        row_bg
+    } else if is_deletion {
+        NativeThemePalette::with_alpha(pal.git_deleted, if pal.is_dark { 0x30 } else { 0x22 })
+    } else if is_addition {
+        NativeThemePalette::with_alpha(pal.git_added, if pal.is_dark { 0x30 } else { 0x22 })
+    } else {
+        NativeThemePalette::with_alpha(pal.surface_soft, if pal.is_dark { 0x70 } else { 0x8a })
+    };
+    let gutter_line =
+        NativeThemePalette::with_alpha(pal.line, if pal.is_dark { 0x55 } else { 0x70 });
     let edge_marker = if is_deletion {
         rgb(pal.git_deleted)
     } else if is_addition {
@@ -602,30 +695,42 @@ fn render_unified_row(
         .overflow_hidden()
         .child(
             div()
-                .w(px(3.0))
+                .w(px(2.5))
                 .flex_shrink_0()
                 .h_full()
                 .bg(edge_marker),
         )
         .child(
             div()
-                .w(px(45.0))
+                .h_full()
                 .flex_shrink_0()
-                .px(px(4.0))
-                .text_color(if is_deletion { rgb(pal.git_deleted) } else { muted })
-                .child(SharedString::from(old_no)),
+                .flex()
+                .flex_row()
+                .items_center()
+                .bg(gutter_bg)
+                .border_r_1()
+                .border_color(gutter_line)
+                .child(
+                    div()
+                        .w(px(45.0))
+                        .flex_shrink_0()
+                        .px(px(4.0))
+                        .text_color(if is_deletion { rgb(pal.git_deleted) } else { muted })
+                        .child(SharedString::from(old_no)),
+                )
+                .child(
+                    div()
+                        .w(px(48.0))
+                        .flex_shrink_0()
+                        .px(px(4.0))
+                        .text_color(if is_addition { rgb(pal.git_added) } else { muted })
+                        .child(SharedString::from(new_no)),
+                ),
         )
         .child(
             div()
-                .w(px(48.0))
-                .flex_shrink_0()
-                .px(px(4.0))
-                .text_color(if is_addition { rgb(pal.git_added) } else { muted })
-                .child(SharedString::from(new_no)),
-        )
-        .child(
-            div()
-                .w(px(16.0))
+                .w(px(22.0))
+                .pl(px(8.0))
                 .flex_shrink_0()
                 .text_color(prefix_color)
                 .child(SharedString::from(prefix)),

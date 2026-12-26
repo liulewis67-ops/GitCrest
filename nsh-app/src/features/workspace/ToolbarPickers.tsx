@@ -620,11 +620,13 @@ function BranchPickerPanel(props: { repoId: string }) {
 
       {/* Search + Quick Actions / Batch Toolbar */}
       <View class={`px-3 py-2 border-b ${palette().border} flex-col gap-2`}>
-        <View class="flex-row items-center gap-2">
-          <Icon name="search" size={14} tone="muted" />
+        <View class="relative flex-row items-center">
+          <View class="absolute left-2.5 z-10 pointer-events-none items-center justify-center">
+            <Icon name="search" size={13} tone="muted" />
+          </View>
           <Input
             autoFocus={true}
-            class={`flex-1 h-[30px] px-2.5 ${palette().inputClass}`}
+            class={`flex-1 h-[30px] pl-7 pr-6 ${palette().softInputClass}`}
             placeholder={t("bs.filterPlaceholder")}
             value={filter()}
             onChange={({ value }: { value: string }) => filter.set(value)}
@@ -1145,15 +1147,27 @@ function WorktreePickerPanel(props: { repoId: string }) {
 
       {/* Filter + Selection Bar */}
       <View class={`px-3 py-2 border-b ${palette().border} flex-col gap-2`}>
-        <View class="flex-row items-center gap-2">
-          <Icon name="search" size={14} tone="muted" />
+        <View class="relative flex-row items-center">
+          <View class="absolute left-2.5 z-10 pointer-events-none items-center justify-center">
+            <Icon name="search" size={13} tone="muted" />
+          </View>
           <Input
             autoFocus={true}
-            class={`flex-1 h-[30px] px-2.5 ${palette().inputClass}`}
+            class={`flex-1 h-[30px] pl-7 pr-6 ${palette().softInputClass}`}
             placeholder={t("wts.filter")}
             value={filter()}
             onChange={({ value }: { value: string }) => filter.set(value)}
           />
+          {() =>
+            filter().length > 0 ? (
+              <View
+                onPress={() => filter.set("")}
+                class={`absolute right-1.5 z-10 w-[18px] h-[18px] items-center justify-center rounded-full cursor-pointer ${palette().hoverSurface}`}
+              >
+                <Icon name="close" size={11} tone="muted" />
+              </View>
+            ) : null
+          }
         </View>
 
         {() => {

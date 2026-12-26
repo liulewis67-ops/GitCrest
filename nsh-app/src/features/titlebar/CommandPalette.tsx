@@ -3,7 +3,7 @@
 import { computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { GitCrest } from "../../api/native";
-import { Icon, Kbd } from "../../components";
+import { Icon, Kbd, type IconName } from "../../components";
 import { t, uiText } from "../../domain/i18n";
 import {
   displayShortcut,
@@ -30,6 +30,31 @@ import {
   type WorkspaceMode,
 } from "../../stores";
 import { palette } from "../../theme/tokens";
+
+function commandIcon(id: string): IconName {
+  if (id.includes("clone")) return "download";
+  if (id.includes("init")) return "folderPlus";
+  if (id.startsWith("repo.")) return "repo";
+  if (id.includes("settings")) return "settings";
+  if (id.includes("welcome")) return "repo";
+  if (id.includes("changes")) return "changes";
+  if (id.includes("history")) return "history";
+  if (id.includes("branch") || id.includes("checkout")) return "branch";
+  if (id.includes("worktree")) return "folder";
+  if (id.includes("push")) return "arrowUp";
+  if (id.includes("pull")) return "arrowDown";
+  if (id.includes("fetch") || id.includes("refresh")) return "refresh";
+  if (id.includes("shelve") || id.includes("stash")) return "shelve";
+  if (id.includes("sidebar")) return "sidebar";
+  if (id.includes("inspector")) return "inspector";
+  if (id.includes("focus")) return "maximize";
+  if (id.includes("theme")) return "sun";
+  if (id.includes("ai") || id.includes("generate")) return "sparkles";
+  if (id.includes("tag")) return "tag";
+  if (id.includes("task")) return "tasks";
+  if (id.includes("help") || id.includes("guide")) return "help";
+  return "cornerDownRight";
+}
 
 export interface CommandPaletteProps {
   setActiveMode: (mode: WorkspaceMode) => void;
@@ -334,9 +359,9 @@ export function CommandPalette(props: CommandPaletteProps) {
         commandPaletteOpen() ? (
           <View class="absolute inset-0 z-50 items-center pt-[120px] px-5">
             {/* Click-outside backdrop sibling (never intercepts clicks inside the palette card) */}
-            <View onPress={close} class="absolute inset-0 bg-black/48" />
+            <View onPress={close} class={`absolute inset-0 ${palette().scrimBg}`} />
             <View
-              class={`relative w-[540px] max-w-full rounded-[8px] border ${palette().borderStrong} ${palette().surfaceRaised} shadow-2xl overflow-hidden flex-col`}
+              class={`relative w-[540px] max-w-full ${palette().radiusDialog} border ${palette().border} ${palette().surfaceRaised} ${palette().shadowOverlay} overflow-hidden flex-col`}
             >
               {/* Search Header matching `.paletteSearch` */}
               <View
@@ -386,25 +411,37 @@ export function CommandPalette(props: CommandPaletteProps) {
                               close();
                               cmd.run();
                             }}
-                            class={`flex-row items-center justify-between gap-3 px-2.5 py-2 rounded-[5px] cursor-pointer ${
+                            class={`flex-row items-center justify-between gap-3 pl-2 pr-2.5 py-2 ${palette().radiusControl} cursor-pointer ${
                               isSelected ? palette().accentSoftBg : palette().hoverAccentSoft
                             }`}
                           >
-                            <View class="flex-col gap-0.5 flex-1 min-w-0">
-                              <Text
-                                class={`text-[13px] truncate ${
-                                  isSelected
-                                    ? `font-semibold ${palette().text}`
-                                    : `font-medium ${palette().text}`
+                            <View class="flex-row items-center gap-2.5 flex-1 min-w-0">
+                              <View
+                                class={`w-[2px] h-[16px] rounded-full shrink-0 ${
+                                  isSelected ? palette().accentBg : "bg-transparent"
                                 }`}
-                              >
-                                {cmd.title}
-                              </Text>
-                              {isSelected && cmd.subtitle ? (
-                                <Text class={`text-[12px] truncate ${palette().textSecondary}`}>
-                                  {cmd.subtitle}
+                              />
+                              <Icon
+                                name={commandIcon(cmd.id)}
+                                size={14}
+                                tone={isSelected ? "accentStrong" : "muted"}
+                              />
+                              <View class="flex-col gap-0.5 flex-1 min-w-0">
+                                <Text
+                                  class={`text-[13px] truncate ${
+                                    isSelected
+                                      ? `font-semibold ${palette().text}`
+                                      : `font-medium ${palette().text}`
+                                  }`}
+                                >
+                                  {cmd.title}
                                 </Text>
-                              ) : null}
+                                {isSelected && cmd.subtitle ? (
+                                  <Text class={`text-[12px] truncate ${palette().textSecondary}`}>
+                                    {cmd.subtitle}
+                                  </Text>
+                                ) : null}
+                              </View>
                             </View>
                             {cmd.shortcut ? <Kbd label={cmd.shortcut} /> : null}
                           </View>

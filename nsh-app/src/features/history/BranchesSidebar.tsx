@@ -4,19 +4,18 @@
 // sync badges, star favorite toggle, plus Worktrees, Tags, Submodules, and Remotes sections.
 
 import { computed, Scroll, signal, Text, View } from "nsh";
-import { Input } from "nsh/base";
 import { GitCrest, type BranchDto, type TagDto, type WorktreeDto } from "../../api/native";
 import {
   Badge,
   Button,
   Icon,
   IconButton,
+  SearchField,
   type MenuActionItem,
 } from "../../components";
 import { formatCoreError, t, uiText } from "../../domain/i18n";
 import {
   eventMenuPoint,
-  openBranchPicker,
   openDialog,
   openFloatingContextMenu,
   pushNotice,
@@ -368,42 +367,55 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
     });
   }
 
+  function openBranchesHeaderMenu(event?: PointerPositionEvent) {
+    const pt = eventMenuPoint(event, 180, 110);
+    openFloatingContextMenu({
+      x: pt.x,
+      y: pt.y,
+      width: 204,
+      items: [
+        {
+          id: "create-branch",
+          label: uiText("新建分支…", "Create branch…"),
+          icon: "branch",
+          onSelect: () => openDialog({ kind: "createBranch", repoId: props.scope.repoId }),
+        },
+        {
+          id: "refresh-branches",
+          label: uiText("刷新分支列表", "Refresh branches"),
+          icon: "refresh",
+          onSelect: () => void props.scope.refreshBranches(),
+        },
+      ],
+    });
+  }
+
   return (
     <View
       class={`flex-1 min-h-0 min-w-0 ${palette().surface} flex-col`}
     >
-      {/* 36px Side Panel Header (v0.1.13 `.sidePanelHeader`) */}
-      <View class="h-[36px] flex-row items-center justify-between pl-3 pr-2 gap-1.5">
-        <View class="flex-row items-center gap-1.5">
-          <Text class={`text-[13px] font-semibold ${palette().text}`}>
+      {/* 36px Side Panel Header (clean title + monospace count; right-click to create branch) */}
+      <View
+        onContextMenu={(event?: PointerPositionEvent) => openBranchesHeaderMenu(event)}
+        class="h-[36px] flex-row items-center justify-between px-3 gap-1.5 min-w-0"
+      >
+        <View class="flex-row items-center gap-1.5 flex-1 min-w-0">
+          <Text class={`text-[13px] font-semibold truncate ${palette().text}`}>
             {() => t("nav.branches")}
           </Text>
-          <Badge label={() => String(props.scope.branches().length)} />
-        </View>
-        <View class="flex-row items-center gap-1">
-          <Button
-            label={() => t("bs.switcher")}
-            size="xs"
-            variant="secondary"
-            onPress={() => openBranchPicker(props.scope.repoId)}
-          />
-          <IconButton
-            svgIcon="plus"
-            iconSize={13}
-            size="xs"
-            tooltip={() => uiText("新建分支", "Create branch")}
-            onPress={() => openDialog({ kind: "createBranch", repoId: props.scope.repoId })}
-          />
+          <Text class={`text-[12px] font-mono shrink-0 ${palette().textMuted}`}>
+            {() => String(props.scope.branches().length)}
+          </Text>
         </View>
       </View>
 
       {/* Compact Filter Field (`.sidePanelFilter`) */}
-      <View class="px-3 pb-2">
-        <Input
-          class={`w-full h-[28px] px-2 ${palette().inputClass}`}
-          placeholder={t("bs.filterPlaceholder")}
-          value={filter()}
-          onChange={({ value }: { value: string }) => filter.set(value)}
+      <View class="px-2.5 pb-2">
+        <SearchField
+          size="xs"
+          placeholder={() => t("bs.filterPlaceholder")}
+          value={() => filter()}
+          onChange={(value) => filter.set(value)}
         />
       </View>
 
@@ -415,10 +427,10 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
             props.scope.historyBranchFilter.set("");
             void props.scope.loadHistory(0, 100);
           }}
-          class={`flex-row items-center justify-between min-h-[28px] px-2 rounded-[5px] border cursor-pointer mb-1 ${
+          class={`flex-row items-center justify-between min-h-[28px] px-2 ${palette().radiusControl} cursor-pointer mb-1.5 ${
             props.scope.historyBranchFilter() === ""
-              ? `${palette().accentSoftBg} ${palette().accentBorderSoft}`
-              : `border-transparent ${palette().hoverAccentSoft}`
+              ? palette().accentSoftBg
+              : palette().hoverSoft
           }`}
         >
           <View class="flex-row items-center gap-1.5">
@@ -442,7 +454,8 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
         {/* Local Branches Group */}
         <View
           onPress={() => localOpen.set(!localOpen())}
-          class={`flex-row items-center justify-between min-h-[28px] px-1 rounded-[4px] cursor-pointer ${palette().hoverSurface}`}
+          onContextMenu={(event?: PointerPositionEvent) => openBranchesHeaderMenu(event)}
+          class={`flex-row items-center justify-between min-h-[26px] px-1.5 rounded-[4px] cursor-pointer ${palette().hoverSurface}`}
         >
           <View class="flex-row items-center gap-1.5">
             <Icon
@@ -450,11 +463,13 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
               size={12}
               tone="muted"
             />
-            <Text class={`text-[13px] font-semibold ${palette().text}`}>
+            <Text class={`text-[12px] font-semibold uppercase tracking-wide ${palette().textMuted}`}>
               {() => t("bs.local")}
             </Text>
           </View>
-          <Badge label={() => String(localBranches().length)} />
+          <Text class={`text-[12px] font-mono ${palette().textMuted}`}>
+            {() => String(localBranches().length)}
+          </Text>
         </View>
 
         {() =>
@@ -464,12 +479,12 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                 return (
                   <View
                     onContextMenu={(event?: PointerPositionEvent) => openBranchContextMenu(branch, event)}
-                    class={`flex-row items-center justify-between min-h-[28px] ml-2.5 pl-2 pr-1 rounded-[5px] border gap-1 cursor-pointer ${
+                    class={`flex-row items-center justify-between min-h-[28px] ml-2.5 pl-2 pr-1 ${palette().radiusControl} gap-1 cursor-pointer ${
                       isSelected()
-                        ? `${palette().accentSoftBg} ${palette().accentBorderSoft}`
+                        ? palette().accentSoftBg
                         : branch.isCurrent
-                          ? `${palette().surfaceRaised} ${palette().border}`
-                          : `border-transparent ${palette().hoverAccentSoft}`
+                          ? palette().surfaceSoft
+                          : palette().hoverSoft
                     }`}
                   >
                     <View
@@ -477,7 +492,7 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                         props.scope.historyBranchFilter.set(branch.name);
                         void props.scope.loadHistory(0, 100);
                       }}
-                      class="flex-row items-center gap-1.5 flex-1 min-w-0"
+                      class="flex-row items-center gap-1.5 flex-1 min-w-0 overflow-hidden"
                     >
                       <Icon
                         name="branch"
@@ -485,7 +500,7 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                         tone={branch.isCurrent ? "accentStrong" : "muted"}
                       />
                       <Text
-                        class={`text-[13px] truncate ${
+                        class={`text-[13px] flex-1 min-w-0 truncate ${
                           branch.isCurrent
                             ? `font-semibold ${palette().text}`
                             : isSelected()
@@ -497,12 +512,10 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                       </Text>
                     </View>
 
-                    <View class="flex-row items-center gap-1">
+                    <View class="flex-row items-center gap-1 shrink-0">
                       {branch.isCurrent ? (
-                        <View
-                          class={`px-1.5 py-[1px] rounded-[4px] border ${palette().border} ${palette().surfaceSoft}`}
-                        >
-                          <Text class={`text-[12px] leading-tight font-semibold ${palette().textSecondary}`}>
+                        <View class={`px-1.5 py-[1px] rounded-[4px] ${palette().accentSoftBg}`}>
+                          <Text class={`text-[12px] leading-tight font-semibold ${palette().accentStrongText}`}>
                             HEAD
                           </Text>
                         </View>
@@ -521,7 +534,9 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                         onPress={() =>
                           void props.scope.toggleBranchFavorite(branch.fullName, !branch.isFavorite)
                         }
-                        class={`w-[20px] h-[20px] items-center justify-center rounded-[4px] ${palette().hoverSurface}`}
+                        class={`w-[20px] h-[20px] items-center justify-center rounded-[4px] ${
+                          branch.isFavorite ? "opacity-100" : "opacity-35 hover:opacity-100"
+                        } ${palette().hoverSurface}`}
                       >
                         <Icon
                           name={branch.isFavorite ? "starFilled" : "star"}
@@ -531,7 +546,7 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                       </View>
                       <View
                         onPress={(event?: PointerPositionEvent) => openBranchContextMenu(branch, event)}
-                        class={`w-[20px] h-[20px] items-center justify-center rounded-[4px] ${palette().hoverSurface}`}
+                        class={`w-[20px] h-[20px] items-center justify-center rounded-[4px] opacity-40 hover:opacity-100 ${palette().hoverSurface}`}
                       >
                         <Icon name="more" size={12} tone="muted" />
                       </View>
@@ -545,7 +560,7 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
         {/* Remote Branches Group */}
         <View
           onPress={() => remoteOpen.set(!remoteOpen())}
-          class={`flex-row items-center justify-between min-h-[28px] px-1 mt-2 pt-1.5 border-t cursor-pointer ${palette().border} ${palette().hoverSurface}`}
+          class={`flex-row items-center justify-between min-h-[26px] px-1.5 mt-2.5 pt-2 border-t cursor-pointer ${palette().border} ${palette().hoverSurface}`}
         >
           <View class="flex-row items-center gap-1.5">
             <Icon
@@ -553,11 +568,13 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
               size={12}
               tone="muted"
             />
-            <Text class={`text-[13px] font-semibold ${palette().text}`}>
+            <Text class={`text-[12px] font-semibold uppercase tracking-wide ${palette().textMuted}`}>
               {() => t("bs.remote")}
             </Text>
           </View>
-          <Badge label={() => String(remoteBranches().length)} />
+          <Text class={`text-[12px] font-mono ${palette().textMuted}`}>
+            {() => String(remoteBranches().length)}
+          </Text>
         </View>
 
         {() =>
@@ -579,23 +596,23 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                         props.scope.historyBranchFilter.set(branch.name);
                         void props.scope.loadHistory(0, 100);
                       }}
-                      class="flex-row items-center gap-1.5 flex-1 min-w-0"
+                      class="flex-row items-center gap-1.5 flex-1 min-w-0 overflow-hidden"
                     >
                       <Icon name="cloud" size={13} tone="muted" />
-                      <View class="flex-row items-center flex-1 min-w-0">
+                      <View class="flex-row items-center flex-1 min-w-0 overflow-hidden">
                         {slash > 0 ? (
-                          <Text class={`text-[13px] ${palette().textMuted}`}>
+                          <Text class={`text-[13px] shrink-0 ${palette().textMuted}`}>
                             {branch.name.slice(0, slash + 1)}
                           </Text>
                         ) : null}
-                        <Text class={`text-[13px] truncate ${palette().textSecondary}`}>
+                        <Text class={`text-[13px] flex-1 min-w-0 truncate ${palette().textSecondary}`}>
                           {slash > 0 ? branch.name.slice(slash + 1) : branch.name}
                         </Text>
                       </View>
                     </View>
                     <View
                       onPress={(event?: PointerPositionEvent) => openBranchContextMenu(branch, event)}
-                      class={`w-[20px] h-[20px] items-center justify-center rounded-[4px] ${palette().hoverSurface}`}
+                      class={`w-[20px] h-[20px] shrink-0 items-center justify-center rounded-[4px] opacity-40 hover:opacity-100 ${palette().hoverSurface}`}
                     >
                       <Icon name="more" size={12} tone="muted" />
                     </View>
@@ -607,18 +624,18 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
 
         {/* Tags Section */}
         <View
-          class={`flex-row items-center justify-between mt-3 pt-2.5 px-1 border-t ${palette().border}`}
+          onPress={() => tagsOpen.set(!tagsOpen())}
+          class={`flex-row items-center justify-between min-h-[26px] mt-2.5 pt-2 px-1.5 border-t cursor-pointer ${palette().border} ${palette().hoverSurface}`}
         >
-          <View
-            onPress={() => tagsOpen.set(!tagsOpen())}
-            class="flex-row items-center gap-1.5 flex-1 cursor-pointer"
-          >
+          <View class="flex-row items-center gap-1.5 flex-1">
             <Icon name={() => (tagsOpen() ? "chevronDown" : "chevronRight")} size={12} tone="muted" />
-            <Text class={`text-[13px] font-semibold ${palette().text}`}>
+            <Text class={`text-[12px] font-semibold uppercase tracking-wide ${palette().textMuted}`}>
               {() => uiText("标签", "Tags")}
             </Text>
-            <Badge label={() => String(props.scope.tags().length)} />
           </View>
+          <Text class={`text-[12px] font-mono ${palette().textMuted}`}>
+            {() => String(props.scope.tags().length)}
+          </Text>
         </View>
 
         {() =>
@@ -770,21 +787,23 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                   <View
                     onPress={() => void props.scope.inspectCommit(tag.targetOid)}
                     onContextMenu={(event?: PointerPositionEvent) => openTagMenu(event)}
-                    class={`flex-row items-center justify-between min-h-[26px] px-2 rounded-[4px] cursor-pointer ${palette().hoverSurface}`}
+                    class={`flex-row items-center justify-between min-h-[28px] ml-2.5 pl-2 pr-1 ${palette().radiusControl} cursor-pointer ${palette().hoverSoft}`}
                   >
                     <View class="flex-row items-center gap-1.5 flex-1 min-w-0">
-                      <Icon name="tag" size={12} tone="accentStrong" />
+                      <Icon name="tag" size={12} tone="warning" />
                       <Text class={`text-[13px] truncate ${palette().text}`}>{tag.name}</Text>
                     </View>
                     <View class="flex-row items-center gap-1">
                       <Text class={`text-[12px] font-mono ${palette().textMuted}`}>{tag.shortOid}</Text>
-                      <IconButton
-                        svgIcon="more"
-                        iconSize={12}
-                        size="xs"
-                        tooltip={() => uiText("更多标签操作", "More tag actions")}
-                        onPress={(event?: PointerPositionEvent) => openTagMenu(event)}
-                      />
+                      <View class="opacity-45 hover:opacity-100">
+                        <IconButton
+                          svgIcon="more"
+                          iconSize={12}
+                          size="xs"
+                          tooltip={() => uiText("更多标签操作", "More tag actions")}
+                          onPress={(event?: PointerPositionEvent) => openTagMenu(event)}
+                        />
+                      </View>
                     </View>
                   </View>
                 );
@@ -794,7 +813,7 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
 
         {/* Worktrees Section */}
         <View
-          class={`flex-row items-center justify-between mt-3 pt-2.5 px-1 border-t ${palette().border}`}
+          class={`flex-row items-center justify-between min-h-[26px] mt-2.5 pt-2 px-1.5 border-t ${palette().border}`}
         >
           <View
             onPress={() => worktreesOpen.set(!worktreesOpen())}
@@ -805,12 +824,14 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
               size={12}
               tone="muted"
             />
-            <Text class={`text-[13px] font-semibold ${palette().text}`}>
+            <Text class={`text-[12px] font-semibold uppercase tracking-wide ${palette().textMuted}`}>
               {() => uiText("工作树", "Worktrees")}
             </Text>
-            <Badge label={() => String(props.scope.worktrees().length)} />
           </View>
-          <View class="flex-row items-center gap-0.5">
+          <View class="flex-row items-center gap-1">
+            <Text class={`text-[12px] font-mono ${palette().textMuted}`}>
+              {() => String(props.scope.worktrees().length)}
+            </Text>
             <IconButton
               svgIcon="refresh"
               iconSize={12}
@@ -846,7 +867,7 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                 return (
                   <View
                     onContextMenu={(event?: PointerPositionEvent) => openWorktreeContextMenu(wt, event)}
-                    class={`flex-row items-center justify-between px-2 py-1.5 rounded-[5px] gap-1 ${
+                    class={`flex-row items-center justify-between ml-2.5 pl-2 pr-1 py-1.5 ${palette().radiusControl} gap-1 ${
                       wt.isCurrent ? palette().accentSoftBg : palette().hoverSoft
                     }`}
                   >
@@ -881,13 +902,15 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                         {wtName}
                       </Text>
                     </View>
-                    <IconButton
-                      svgIcon="more"
-                      iconSize={12}
-                      size="xs"
-                      tooltip={() => uiText("工作树操作", "Worktree actions")}
-                      onPress={(event?: PointerPositionEvent) => openWorktreeContextMenu(wt, event)}
-                    />
+                    <View class="opacity-45 hover:opacity-100">
+                      <IconButton
+                        svgIcon="more"
+                        iconSize={12}
+                        size="xs"
+                        tooltip={() => uiText("工作树操作", "Worktree actions")}
+                        onPress={(event?: PointerPositionEvent) => openWorktreeContextMenu(wt, event)}
+                      />
+                    </View>
                   </View>
                 );
               })
@@ -896,7 +919,7 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
 
         {/* Submodules & Remotes Section */}
         <View
-          class={`flex-row items-center justify-between mt-3 pt-2.5 px-1 border-t ${palette().border}`}
+          class={`flex-row items-center justify-between min-h-[26px] mt-2.5 pt-2 px-1.5 border-t ${palette().border}`}
         >
           <View
             onPress={() => submodulesOpen.set(!submodulesOpen())}
@@ -907,23 +930,27 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
               size={12}
               tone="muted"
             />
-            <Text class={`text-[13px] font-semibold ${palette().text}`}>
+            <Text class={`text-[12px] font-semibold uppercase tracking-wide ${palette().textMuted}`}>
               {() => uiText("子模块", "Submodules")}
             </Text>
-            <Badge label={() => String(props.scope.submodules().length)} />
           </View>
-          <Button
-            label={() => uiText("管理", "Manage")}
-            size="xs"
-            variant="ghost"
-            onPress={() => openDialog({ kind: "submodules", repoId: props.scope.repoId })}
-          />
+          <View class="flex-row items-center gap-1">
+            <Text class={`text-[12px] font-mono ${palette().textMuted}`}>
+              {() => String(props.scope.submodules().length)}
+            </Text>
+            <Button
+              label={() => uiText("管理", "Manage")}
+              size="xs"
+              variant="ghost"
+              onPress={() => openDialog({ kind: "submodules", repoId: props.scope.repoId })}
+            />
+          </View>
         </View>
 
         {() =>
           submodulesOpen()
             ? props.scope.submodules().map((sub) => (
-                <View class="flex-row items-center justify-between px-2 py-1 rounded-[4px]">
+                <View class="flex-row items-center justify-between ml-2.5 pl-2 pr-1 py-1 rounded-[4px]">
                   <Text class={`text-[12px] truncate ${palette().text}`}>{sub.path}</Text>
                   <Badge
                     label={sub.state}
@@ -941,8 +968,8 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
         }
 
         {/* Remotes quick trigger */}
-        <View class={`mt-3 pt-2.5 px-1 border-t ${palette().border} flex-row items-center justify-between`}>
-          <Text class={`text-[13px] font-semibold ${palette().text}`}>
+        <View class={`mt-2.5 pt-2 px-1.5 border-t ${palette().border} flex-row items-center justify-between`}>
+          <Text class={`text-[12px] font-semibold uppercase tracking-wide ${palette().textMuted}`}>
             {() => uiText("远程仓库", "Remotes")}
           </Text>
           <Button

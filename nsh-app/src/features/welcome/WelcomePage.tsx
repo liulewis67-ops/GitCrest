@@ -4,9 +4,8 @@
 // star favorite toggle, locate/remove actions, and minimal privacy footer.
 
 import { computed, Scroll, signal, Text, View } from "nsh";
-import { Input } from "nsh/base";
 import { GitCrest } from "../../api/native";
-import { Button, Icon, IconButton } from "../../components";
+import { BrandMark, Button, Icon, IconButton, SearchField } from "../../components";
 import { t } from "../../domain/i18n";
 import {
   catalogLoading,
@@ -69,21 +68,29 @@ export function WelcomePage(props: WelcomePageProps) {
       <View class="w-[960px] max-w-full flex-1 flex-col min-h-0">
         {/* Heading & Single Action Row (v0.1.13 D4: Recent repositories leads when populated) */}
         <View class="flex-col">
-          <Text class={`text-[22px] font-semibold tracking-tight ${palette().text}`}>
-            {() =>
-              sortedRecentRepositories().length > 0
-                ? t("welcome.recent")
-                : `${t("welcome.title1")} ${t("welcome.title2")}`
-            }
-          </Text>
-
-          {() =>
-            sortedRecentRepositories().length === 0 ? (
-              <Text class={`text-[13px] mt-2.5 leading-relaxed ${palette().textSecondary}`}>
-                {() => t("welcome.subtitle")}
+          <View class="flex-row items-center gap-3">
+            <View
+              class={`w-[36px] h-[36px] ${palette().radiusDialog} ${palette().surfaceSoft} border ${palette().border} items-center justify-center shrink-0`}
+            >
+              <BrandMark size={22} />
+            </View>
+            <View class="flex-col">
+              <Text class={`text-[22px] font-semibold tracking-tight leading-tight ${palette().text}`}>
+                {() =>
+                  sortedRecentRepositories().length > 0
+                    ? t("welcome.recent")
+                    : `${t("welcome.title1")} ${t("welcome.title2")}`
+                }
               </Text>
-            ) : null
-          }
+              {() =>
+                sortedRecentRepositories().length === 0 ? (
+                  <Text class={`text-[13px] mt-1 leading-relaxed ${palette().textSecondary}`}>
+                    {() => t("welcome.subtitle")}
+                  </Text>
+                ) : null
+              }
+            </View>
+          </View>
 
           <View class="flex-row items-center gap-2 mt-5 mb-6">
             <Button
@@ -119,15 +126,19 @@ export function WelcomePage(props: WelcomePageProps) {
             const all = sortedRecentRepositories();
             if (all.length === 0) {
               return (
-                <View class="flex-col gap-2 pt-2">
-                  <Text class={`text-[14px] font-semibold ${palette().text}`}>
-                    {() => t("welcome.recent")}
-                  </Text>
-                  <View class="py-8 flex-col gap-1.5">
-                    <Text class={`text-[14px] font-medium ${palette().text}`}>
+                <View
+                  class={`flex-1 items-center justify-center ${palette().radiusLg} border ${palette().border} ${palette().surface} p-10`}
+                >
+                  <View class="items-center flex-col gap-3 max-w-[380px]">
+                    <View
+                      class={`w-[56px] h-[56px] rounded-full ${palette().surfaceSoft} border ${palette().border} items-center justify-center`}
+                    >
+                      <BrandMark size={30} />
+                    </View>
+                    <Text class={`text-[15px] font-semibold text-center ${palette().text}`}>
                       {() => t("welcome.emptyTitle")}
                     </Text>
-                    <Text class={`text-[13px] ${palette().textSecondary}`}>
+                    <Text class={`text-[13px] text-center leading-relaxed ${palette().textSecondary}`}>
                       {() => t("welcome.emptyBody")}
                     </Text>
                   </View>
@@ -139,17 +150,13 @@ export function WelcomePage(props: WelcomePageProps) {
               <View class="flex-1 flex-col min-h-0">
                 {/* Search Header */}
                 <View class="flex-row items-center justify-between gap-3 pb-3">
-                  <View
-                    class={`flex-row items-center gap-2 w-[400px] max-w-full h-[34px] px-2.5 rounded-[6px] border ${palette().borderStrong} ${palette().surfaceRaised}`}
-                  >
-                    <Icon name="search" size={14} tone="muted" />
-                    <Input
-                      class={`flex-1 h-[30px] bg-transparent border-0 text-[13px] ${palette().text} placeholder:text-[${palette().hex.textMuted}]`}
-                      placeholder={t("welcome.searchRecent")}
-                      value={searchQuery()}
-                      onChange={({ value }: { value: string }) => searchQuery.set(value)}
-                    />
-                  </View>
+                  <SearchField
+                    size="sm"
+                    class="w-[380px] max-w-full"
+                    placeholder={() => t("welcome.searchRecent")}
+                    value={() => searchQuery()}
+                    onChange={(value) => searchQuery.set(value)}
+                  />
                   <Text class={`text-[12px] ${palette().textMuted}`}>
                     {() => t("welcome.favoritesFirst")}
                   </Text>
@@ -188,12 +195,16 @@ export function WelcomePage(props: WelcomePageProps) {
                               idx > 0 ? `border-t ${palette().border}` : ""
                             } ${palette().hoverSurface}`}
                           >
-                          {/* State Indicator Icon */}
-                          <View class="w-4 items-center justify-center">
+                          {/* State Indicator Icon (calm repo mark when ready; amber strictly for exceptions) */}
+                          <View
+                            class={`w-[28px] h-[28px] ${palette().radiusControl} items-center justify-center shrink-0 ${
+                              state === "ready" ? palette().surfaceSoft : palette().warningBg
+                            }`}
+                          >
                             <Icon
-                              name={state === "ready" ? "circle" : "warning"}
-                              size={state === "ready" ? 11 : 15}
-                              tone={state === "ready" ? "success" : "warning"}
+                              name={state === "ready" ? "repo" : "warning"}
+                              size={14}
+                              tone={state === "ready" ? "secondary" : "warning"}
                             />
                           </View>
 
@@ -235,12 +246,12 @@ export function WelcomePage(props: WelcomePageProps) {
                               </Text>
                             </View>
 
-                            {/* Quiet Branch Pill */}
+                            {/* Quiet Tonal Branch Pill */}
                             <View
-                              class={`flex-row items-center gap-1.5 px-2.5 py-1 rounded-[5px] border max-w-[240px] ${
+                              class={`flex-row items-center gap-1.5 px-2.5 py-1 ${palette().radiusControl} max-w-[240px] ${
                                 missing
-                                  ? `${palette().warningBorder} ${palette().warningBg}`
-                                  : `${palette().border} ${palette().surfaceRaised}`
+                                  ? `${palette().warningBg}`
+                                  : palette().surfaceSoft
                               }`}
                             >
                               {!missing && !repo.detached && repo.head ? (
@@ -252,7 +263,7 @@ export function WelcomePage(props: WelcomePageProps) {
                               ) : null}
                               <Text
                                 class={`text-[12px] font-mono truncate ${
-                                  missing ? palette().warningText : palette().text
+                                  missing ? palette().warningText : palette().textSecondary
                                 }`}
                               >
                                 {missing
@@ -265,10 +276,12 @@ export function WelcomePage(props: WelcomePageProps) {
                           </View>
 
                           {/* Row Actions */}
-                          <View class="flex-row items-center gap-1">
+                          <View class="flex-row items-center gap-1 shrink-0">
                             <View
                               onPress={() => void toggleRepositoryFavorite(repo.repoId)}
-                              class={`w-[30px] h-[30px] items-center justify-center rounded-[4px] cursor-pointer ${palette().hoverSurface}`}
+                              class={`w-[28px] h-[28px] items-center justify-center ${palette().radiusControl} cursor-pointer ${
+                                repo.isFavorite ? "opacity-100" : "opacity-45 hover:opacity-100"
+                              } ${palette().hoverSurface}`}
                             >
                               <Icon
                                 name={repo.isFavorite ? "starFilled" : "star"}
@@ -284,18 +297,21 @@ export function WelcomePage(props: WelcomePageProps) {
                                 onPress={() => void handleLocateRepo()}
                               />
                             ) : null}
-                            <Button
-                              label={() => t("welcome.remove")}
-                              size="xs"
-                              variant="ghost"
-                              onPress={() =>
-                                openDialog({
-                                  kind: "confirmRemoveRepo",
-                                  repoId: repo.repoId,
-                                  repoName: repo.name,
-                                })
-                              }
-                            />
+                            <View class="opacity-45 hover:opacity-100">
+                              <IconButton
+                                svgIcon="close"
+                                iconSize={13}
+                                size="xs"
+                                tooltip={() => t("welcome.remove")}
+                                onPress={() =>
+                                  openDialog({
+                                    kind: "confirmRemoveRepo",
+                                    repoId: repo.repoId,
+                                    repoName: repo.name,
+                                  })
+                                }
+                              />
+                            </View>
                           </View>
                         </View>
                       );

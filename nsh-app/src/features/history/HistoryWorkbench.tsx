@@ -11,6 +11,7 @@ import {
   Icon,
   IconButton,
   Popover,
+  SearchField,
 } from "../../components";
 import { t, uiText } from "../../domain/i18n";
 import {
@@ -90,19 +91,14 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
           class={`h-[36px] flex-row items-center justify-between px-3 border-b ${palette().border} ${palette().surface} gap-2`}
         >
           <View class="flex-row items-center gap-1.5 flex-1 min-w-0">
-            <View class="flex-row items-center gap-1.5 flex-1 max-w-[360px]">
-              <Icon name="search" size={14} tone="muted" />
-              <Input
-                class={`flex-1 h-[26px] px-2 ${palette().inputClass}`}
-                placeholder={uiText("搜索提交信息、SHA…", "Search commits, SHA, or message…")}
-                value={props.scope.historySearchQuery()}
-                onChange={({ value }: { value: string }) =>
-                  props.scope.historySearchQuery.set(value)
-                }
-                onSubmit={runSearch}
-              />
-            </View>
-            <Button label={() => uiText("搜索", "Search")} size="xs" variant="secondary" onPress={runSearch} />
+            <SearchField
+              size="xs"
+              class="flex-1 max-w-[340px]"
+              placeholder={() => uiText("搜索提交信息、SHA…（回车搜索）", "Search commits, SHA, or message…")}
+              value={() => props.scope.historySearchQuery()}
+              onChange={(value) => props.scope.historySearchQuery.set(value)}
+              onSubmit={runSearch}
+            />
 
             {/* Dismissible Advanced Filter Popover (Author / Path) */}
             <View class="relative">
@@ -201,7 +197,8 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
                 <Button
                   label={() => uiText("加载更多", "Load more")}
                   size="xs"
-                  variant="secondary"
+                  variant="ghost"
+                  class={palette().surfaceSoft}
                   onPress={() =>
                     void props.scope.loadHistory(props.scope.historyNextOffset(), 100)
                   }
@@ -220,12 +217,12 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
           if (!branch && !author && !path && !q) return null;
           return (
             <View
-              class={`flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().accentSoftBg} gap-2`}
+              class={`flex-row items-center justify-between px-3 py-1.5 border-b ${palette().border} ${palette().surfaceSoft} gap-2`}
             >
-              <View class="flex-row items-center gap-2 flex-wrap flex-1 min-w-0">
+              <View class="flex-row items-center gap-1.5 flex-wrap flex-1 min-w-0">
                 {q ? (
                   <View
-                    class={`flex-row items-center gap-1.5 px-2 py-0.5 rounded-[4px] border ${palette().borderStrong} ${palette().surfaceRaised}`}
+                    class={`flex-row items-center gap-1.5 px-2 py-0.5 ${palette().radiusSm} ${palette().surfaceRaised}`}
                   >
                     <Icon name="search" size={11} tone="muted" />
                     <Text class={`text-[12px] ${palette().textSecondary}`}>
@@ -244,7 +241,7 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
                 ) : null}
                 {branch ? (
                   <View
-                    class={`flex-row items-center gap-1.5 px-2 py-0.5 rounded-[4px] border ${palette().borderStrong} ${palette().surfaceRaised}`}
+                    class={`flex-row items-center gap-1.5 px-2 py-0.5 ${palette().radiusSm} ${palette().accentSoftBg}`}
                   >
                     <Icon name="branch" size={11} tone="accentStrong" />
                     <Text class={`text-[12px] font-medium ${palette().accentStrongText}`}>
@@ -257,13 +254,13 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
                       }}
                       class="cursor-pointer"
                     >
-                      <Icon name="close" size={11} tone="muted" />
+                      <Icon name="close" size={11} tone="accentStrong" />
                     </View>
                   </View>
                 ) : null}
                 {author ? (
                   <View
-                    class={`flex-row items-center gap-1.5 px-2 py-0.5 rounded-[4px] border ${palette().borderStrong} ${palette().surfaceRaised}`}
+                    class={`flex-row items-center gap-1.5 px-2 py-0.5 ${palette().radiusSm} ${palette().surfaceRaised}`}
                   >
                     <Text class={`text-[12px] ${palette().textSecondary}`}>
                       {() => uiText(`作者：${author}`, `Author: ${author}`)}
@@ -281,7 +278,7 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
                 ) : null}
                 {path ? (
                   <View
-                    class={`flex-row items-center gap-1.5 px-2 py-0.5 rounded-[4px] border ${palette().borderStrong} ${palette().surfaceRaised}`}
+                    class={`flex-row items-center gap-1.5 px-2 py-0.5 ${palette().radiusSm} ${palette().surfaceRaised}`}
                   >
                     <Text class={`text-[12px] font-mono ${palette().textSecondary}`}>
                       {() => uiText(`路径：${path}`, `Path: ${path}`)}

@@ -16,7 +16,17 @@ import {
   type SigningDto,
   type SigningTestDto,
 } from "../../api/native";
-import { Badge, Button, Icon, IconButton, Kbd, ShortcutRecorder } from "../../components";
+import {
+  Badge,
+  Button,
+  Icon,
+  IconButton,
+  Kbd,
+  SegmentedControl,
+  ShortcutRecorder,
+  ToggleSwitch,
+  type IconName,
+} from "../../components";
 import { formatCoreError, localeSignal, setLocale, t, uiText, type MessageKey } from "../../domain/i18n";
 import { displayShortcut, shortcutActions, shortcutGroups } from "../../domain/shortcuts";
 import {
@@ -58,15 +68,20 @@ import { palette } from "../../theme/tokens";
 import { AutomationsPanel } from "../pipelines/AutomationsPanel";
 import { AppearanceSection } from "./AppearanceSection";
 
-const SETTINGS_SECTIONS: ReadonlyArray<{ id: SettingsSectionId; labelKey: MessageKey }> = [
-  { id: "general", labelKey: "settings.section.general" },
-  { id: "accounts", labelKey: "settings.section.accounts" },
-  { id: "appearance", labelKey: "settings.section.appearance" },
-  { id: "languages", labelKey: "settings.section.languages" },
-  { id: "shortcuts", labelKey: "settings.section.shortcuts" },
-  { id: "ai", labelKey: "settings.section.ai" },
-  { id: "automations", labelKey: "settings.section.automations" },
-  { id: "updates", labelKey: "settings.section.updates" },
+const SETTINGS_SECTIONS: ReadonlyArray<{
+  id: SettingsSectionId;
+  labelKey: MessageKey;
+  icon: IconName;
+  dividerBefore?: boolean;
+}> = [
+  { id: "general", labelKey: "settings.section.general", icon: "settings" },
+  { id: "accounts", labelKey: "settings.section.accounts", icon: "cloud" },
+  { id: "appearance", labelKey: "settings.section.appearance", icon: "sun", dividerBefore: true },
+  { id: "languages", labelKey: "settings.section.languages", icon: "changes" },
+  { id: "shortcuts", labelKey: "settings.section.shortcuts", icon: "sliders" },
+  { id: "ai", labelKey: "settings.section.ai", icon: "sparkles", dividerBefore: true },
+  { id: "automations", labelKey: "settings.section.automations", icon: "tasks" },
+  { id: "updates", labelKey: "settings.section.updates", icon: "download", dividerBefore: true },
 ];
 
 const BUILTIN_LANGUAGES: ReadonlyArray<{ name: string; exts: string }> = [
@@ -81,31 +96,6 @@ const BUILTIN_LANGUAGES: ReadonlyArray<{ name: string; exts: string }> = [
   { name: "TOML", exts: ".toml" },
   { name: "Markdown", exts: ".md" },
 ];
-
-function SegmentedOption(props: {
-  label: () => string;
-  selected: () => boolean;
-  onPress: () => void;
-}) {
-  return (
-    <View
-      onPress={props.onPress}
-      class={`px-3 h-[28px] items-center justify-center rounded-[4px] cursor-pointer ${
-        props.selected()
-          ? `${palette().surfaceRaised} border ${palette().borderStrong}`
-          : palette().hoverSoft
-      }`}
-    >
-      <Text
-        class={`text-[13px] ${
-          props.selected() ? `font-semibold ${palette().text}` : palette().textSecondary
-        }`}
-      >
-        {() => props.label()}
-      </Text>
-    </View>
-  );
-}
 
 export function SettingsPage() {
   const section = settingsSection;
@@ -411,26 +401,36 @@ export function SettingsPage() {
 
       {/* Body Grid: 212px Left Nav Rail + Centered Balanced Right Content Column */}
       <View class="flex-1 flex-row min-h-0 min-w-0">
-        {/* Left Navigation Rail matching Electron `.settingsNav` */}
+        {/* Left Navigation Rail matching Electron `.settingsNav` with quiet icons & logical groups */}
         <View
-          class={`w-[212px] shrink-0 flex-col border-r ${palette().border} ${palette().surface} py-5 px-3 gap-1 min-h-0`}
+          class={`w-[212px] shrink-0 flex-col border-r ${palette().border} ${palette().surface} py-5 px-3 gap-0.5 min-h-0`}
         >
           {SETTINGS_SECTIONS.map((item) => (
-            <View
-              onPress={() => section.set(item.id)}
-              class={`px-3 py-2 rounded-[6px] cursor-pointer flex-row items-center ${
-                section() === item.id ? palette().accentSoftBg : palette().hoverSurface
-              }`}
-            >
-              <Text
-                class={`text-[13px] ${
-                  section() === item.id
-                    ? `font-semibold ${palette().text}`
-                    : `font-normal ${palette().textSecondary}`
+            <View class="flex-col">
+              {item.dividerBefore ? (
+                <View class={`my-2 mx-2 border-t ${palette().border}`} />
+              ) : null}
+              <View
+                onPress={() => section.set(item.id)}
+                class={`px-2.5 py-2 ${palette().radiusMd} cursor-pointer flex-row items-center gap-2.5 ${
+                  section() === item.id ? palette().accentSoftBg : palette().hoverSurface
                 }`}
               >
-                {() => t(item.labelKey)}
-              </Text>
+                <Icon
+                  name={item.icon}
+                  size={14}
+                  tone={() => (section() === item.id ? "accentStrong" : "muted")}
+                />
+                <Text
+                  class={`text-[13px] ${
+                    section() === item.id
+                      ? `font-semibold ${palette().text}`
+                      : `font-normal ${palette().textSecondary}`
+                  }`}
+                >
+                  {() => t(item.labelKey)}
+                </Text>
+              </View>
             </View>
           ))}
         </View>
@@ -454,280 +454,280 @@ export function SettingsPage() {
                       {() => t("settings.section.general")}
                     </Text>
 
-                    {/* Subgroup 1: Git & Identity */}
-                    <Text class={`text-[13px] font-semibold mt-1 ${palette().textSecondary}`}>
+                    {/* Subgroup 1: Git & Identity (Unified Grouped Surface) */}
+                    <Text class={`text-[12px] font-semibold mt-1 uppercase tracking-wide ${palette().textMuted}`}>
                       {() => t("settings.subgroup.gitIdentity")}
                     </Text>
 
-                    {/* Commit Author Card (Global + Repo Override) */}
                     <View
-                      class={`p-5 rounded-[8px] border ${palette().border} ${palette().surface} flex-col gap-4`}
+                      class={`rounded-[8px] border ${palette().border} ${palette().surface} flex-col`}
                     >
-                      <View class="flex-col gap-0.5">
-                        <Text class={`text-[13px] font-semibold ${palette().text}`}>
-                          {() => t("id.title")}
-                        </Text>
-                        <Text class={`text-[12px] ${palette().textMuted}`}>
-                          {() =>
-                            uiText(
-                              "全局身份写入 ~/.gitconfig；也可针对当前打开的仓库设置本地覆盖。",
-                              "Global identity writes to ~/.gitconfig; you can also override it per repository.",
-                            )
-                          }
-                        </Text>
-                      </View>
-
-                      <View class="flex-row items-end gap-3">
-                        <View class="flex-1 flex-col gap-1.5">
-                          <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
-                            {() => uiText("全局作者名", "Global author name")}
-                          </Text>
-                          <Input
-                            class={`w-full h-[30px] px-2.5 ${palette().inputClass}`}
-                            placeholder={uiText("例如：Zhang San", "Author name")}
-                            value={gName()}
-                            onChange={({ value }: { value: string }) => gName.set(value)}
-                          />
-                        </View>
-                        <View class="flex-1 flex-col gap-1.5">
-                          <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
-                            {() => uiText("全局邮箱", "Global email")}
-                          </Text>
-                          <Input
-                            class={`w-full h-[30px] px-2.5 ${palette().inputClass}`}
-                            placeholder="name@example.com"
-                            value={gEmail()}
-                            onChange={({ value }: { value: string }) => gEmail.set(value)}
-                          />
-                        </View>
-                        <Button
-                          label={() => uiText("保存全局", "Save global")}
-                          size="sm"
-                          variant="primary"
-                          class="w-[96px]"
-                          onPress={async () => {
-                            try {
-                              const updated = await GitCrest.setIdentity(
-                                "",
-                                gName().trim(),
-                                gEmail().trim(),
-                              );
-                              globalIdentity.set(updated);
-                              const active = activeRepository();
-                              if (active) void getRepoScope(active.repoId)?.refreshCommitContext();
-                              pushNotice("success", uiText("已保存全局 Git 身份", "Saved global Git identity"));
-                            } catch (err) {
-                              pushNotice(
-                                "error",
-                                uiText("保存全局身份失败", "Failed to save global identity"),
-                                formatCoreError(err),
-                              );
-                            }
-                          }}
-                        />
-                      </View>
-
-                      {/* Repository Local Override */}
-                      <View class={`pt-4 border-t ${palette().border} flex-col gap-2.5`}>
-                        <View class="flex-row items-center justify-between gap-2">
+                      {/* Row 1: Commit Author (Global + Repo Override) */}
+                      <View class="p-5 flex-col gap-4">
+                        <View class="flex-col gap-0.5">
                           <Text class={`text-[13px] font-semibold ${palette().text}`}>
+                            {() => t("id.title")}
+                          </Text>
+                          <Text class={`text-[12px] ${palette().textMuted}`}>
                             {() =>
-                              repo
-                                ? uiText(`当前仓库覆盖（${repo.name}）`, `Repository override (${repo.name})`)
-                                : uiText("当前仓库覆盖（未打开仓库）", "Repository override (no active repo)")
+                              uiText(
+                                "全局身份写入 ~/.gitconfig；也可针对当前打开的仓库设置本地覆盖。",
+                                "Global identity writes to ~/.gitconfig; you can also override it per repository.",
+                              )
                             }
                           </Text>
+                        </View>
+
+                        <View class="flex-row items-end gap-3">
+                          <View class="flex-1 flex-col gap-1.5">
+                            <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
+                              {() => uiText("全局作者名", "Global author name")}
+                            </Text>
+                            <Input
+                              class={`w-full h-[30px] px-2.5 ${palette().inputClass}`}
+                              placeholder={uiText("例如：Zhang San", "Author name")}
+                              value={gName()}
+                              onChange={({ value }: { value: string }) => gName.set(value)}
+                            />
+                          </View>
+                          <View class="flex-1 flex-col gap-1.5">
+                            <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
+                              {() => uiText("全局邮箱", "Global email")}
+                            </Text>
+                            <Input
+                              class={`w-full h-[30px] px-2.5 ${palette().inputClass}`}
+                              placeholder="name@example.com"
+                              value={gEmail()}
+                              onChange={({ value }: { value: string }) => gEmail.set(value)}
+                            />
+                          </View>
+                          <Button
+                            label={() => uiText("保存全局", "Save global")}
+                            size="sm"
+                            variant="primary"
+                            class="w-[96px]"
+                            onPress={async () => {
+                              try {
+                                const updated = await GitCrest.setIdentity(
+                                  "",
+                                  gName().trim(),
+                                  gEmail().trim(),
+                                );
+                                globalIdentity.set(updated);
+                                const active = activeRepository();
+                                if (active) void getRepoScope(active.repoId)?.refreshCommitContext();
+                                pushNotice("success", uiText("已保存全局 Git 身份", "Saved global Git identity"));
+                              } catch (err) {
+                                pushNotice(
+                                  "error",
+                                  uiText("保存全局身份失败", "Failed to save global identity"),
+                                  formatCoreError(err),
+                                );
+                              }
+                            }}
+                          />
+                        </View>
+
+                        {/* Repository Local Override */}
+                        <View class={`pt-4 border-t ${palette().border} flex-col gap-2.5`}>
+                          <View class="flex-row items-center justify-between gap-2">
+                            <Text class={`text-[13px] font-semibold ${palette().text}`}>
+                              {() =>
+                                repo
+                                  ? uiText(`当前仓库覆盖（${repo.name}）`, `Repository override (${repo.name})`)
+                                  : uiText("当前仓库覆盖（未打开仓库）", "Repository override (no active repo)")
+                              }
+                            </Text>
+                            {repo ? (
+                              <Button
+                                label={() => uiText("清除本地覆盖", "Clear local override")}
+                                size="xs"
+                                variant="ghost"
+                                onPress={async () => {
+                                  try {
+                                    await GitCrest.clearRepoIdentity(repo.repoId);
+                                    pushNotice("info", uiText("已清除仓库本地身份覆盖", "Cleared local identity override"));
+                                    await loadIdentitySection();
+                                  } catch (err) {
+                                    pushNotice(
+                                      "error",
+                                      uiText("清除本地覆盖失败", "Failed to clear override"),
+                                      formatCoreError(err),
+                                    );
+                                  }
+                                }}
+                              />
+                            ) : null}
+                          </View>
+
+                          {repo ? (
+                            <View class="flex-row items-end gap-3">
+                              <View class="flex-1 flex-col gap-1.5">
+                                <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
+                                  {() => uiText("本地作者名", "Local name")}
+                                </Text>
+                                <Input
+                                  class={`w-full h-[30px] px-2.5 ${palette().inputClass}`}
+                                  placeholder={globalIdentity().name || uiText("继承全局", "Inherit global")}
+                                  value={rName()}
+                                  onChange={({ value }: { value: string }) => rName.set(value)}
+                                />
+                              </View>
+                              <View class="flex-1 flex-col gap-1.5">
+                                <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
+                                  {() => uiText("本地邮箱", "Local email")}
+                                </Text>
+                                <Input
+                                  class={`w-full h-[30px] px-2.5 ${palette().inputClass}`}
+                                  placeholder={globalIdentity().email || uiText("继承全局", "Inherit global")}
+                                  value={rEmail()}
+                                  onChange={({ value }: { value: string }) => rEmail.set(value)}
+                                />
+                              </View>
+                              <Button
+                                label={() => uiText("保存本地", "Save local")}
+                                size="sm"
+                                variant="secondary"
+                                class="w-[96px]"
+                                onPress={async () => {
+                                  try {
+                                    const updated = await GitCrest.setIdentity(
+                                      repo.repoId,
+                                      rName().trim(),
+                                      rEmail().trim(),
+                                    );
+                                    repoIdentity.set(updated);
+                                    void getRepoScope(repo.repoId)?.refreshCommitContext();
+                                    pushNotice("success", uiText("已保存仓库 Git 身份", "Saved repository Git identity"));
+                                  } catch (err) {
+                                    pushNotice(
+                                      "error",
+                                      uiText("保存本地身份失败", "Failed to save local identity"),
+                                      formatCoreError(err),
+                                    );
+                                  }
+                                }}
+                              />
+                            </View>
+                          ) : (
+                            <Text class={`text-[12px] ${palette().textMuted}`}>
+                              {() =>
+                                uiText(
+                                  "打开任意仓库后，可在此配置仓库级提交身份并测试签名。",
+                                  "Open a repository to configure repository-specific identity and test commit signing.",
+                                )
+                              }
+                            </Text>
+                          )}
+                        </View>
+                      </View>
+
+                      {/* Row 2: Commit Signing */}
+                      <View class={`p-4 border-t ${palette().border} flex-col gap-3`}>
+                        <View class="flex-row items-center justify-between gap-3">
+                          <View class="flex-col gap-0.5 flex-1">
+                            <Text class={`text-[13px] font-semibold ${palette().text}`}>
+                              {() => t("sg.title")}
+                            </Text>
+                            <Text class={`text-[12px] ${palette().textMuted}`}>
+                              {() =>
+                                uiText(
+                                  "检查当前仓库的 GPG / SSH 签名配置并验证签名环境。",
+                                  "Inspect GPG / SSH commit signing configuration and verify your signing setup.",
+                                )
+                              }
+                            </Text>
+                          </View>
                           {repo ? (
                             <Button
-                              label={() => uiText("清除本地覆盖", "Clear local override")}
-                              size="xs"
-                              variant="ghost"
+                              label={() =>
+                                signingTesting()
+                                  ? uiText("测试中…", "Testing…")
+                                  : uiText("测试签名", "Test signing")
+                              }
+                              size="sm"
+                              variant="secondary"
+                              disabled={() => signingTesting()}
                               onPress={async () => {
+                                signingTesting.set(true);
                                 try {
-                                  await GitCrest.clearRepoIdentity(repo.repoId);
-                                  pushNotice("info", uiText("已清除仓库本地身份覆盖", "Cleared local identity override"));
-                                  await loadIdentitySection();
+                                  signingTest.set(await GitCrest.testSigning(repo.repoId));
                                 } catch (err) {
                                   pushNotice(
                                     "error",
-                                    uiText("清除本地覆盖失败", "Failed to clear override"),
+                                    uiText("签名测试失败", "Signing test error"),
                                     formatCoreError(err),
                                   );
+                                } finally {
+                                  signingTesting.set(false);
                                 }
                               }}
                             />
                           ) : null}
                         </View>
 
-                        {repo ? (
-                          <View class="flex-row items-end gap-3">
-                            <View class="flex-1 flex-col gap-1.5">
-                              <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
-                                {() => uiText("本地作者名", "Local name")}
-                              </Text>
-                              <Input
-                                class={`w-full h-[30px] px-2.5 ${palette().inputClass}`}
-                                placeholder={globalIdentity().name || uiText("继承全局", "Inherit global")}
-                                value={rName()}
-                                onChange={({ value }: { value: string }) => rName.set(value)}
-                              />
-                            </View>
-                            <View class="flex-1 flex-col gap-1.5">
-                              <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
-                                {() => uiText("本地邮箱", "Local email")}
-                              </Text>
-                              <Input
-                                class={`w-full h-[30px] px-2.5 ${palette().inputClass}`}
-                                placeholder={globalIdentity().email || uiText("继承全局", "Inherit global")}
-                                value={rEmail()}
-                                onChange={({ value }: { value: string }) => rEmail.set(value)}
-                              />
-                            </View>
-                            <Button
-                              label={() => uiText("保存本地", "Save local")}
-                              size="sm"
-                              variant="secondary"
-                              class="w-[96px]"
-                              onPress={async () => {
-                                try {
-                                  const updated = await GitCrest.setIdentity(
-                                    repo.repoId,
-                                    rName().trim(),
-                                    rEmail().trim(),
-                                  );
-                                  repoIdentity.set(updated);
-                                  void getRepoScope(repo.repoId)?.refreshCommitContext();
-                                  pushNotice("success", uiText("已保存仓库 Git 身份", "Saved repository Git identity"));
-                                } catch (err) {
-                                  pushNotice(
-                                    "error",
-                                    uiText("保存本地身份失败", "Failed to save local identity"),
-                                    formatCoreError(err),
-                                  );
+                        {sig ? (
+                          <View class="flex-col gap-1.5">
+                            <View class="flex-row items-center gap-2">
+                              <Badge label={sig.format.toUpperCase()} tone="accent" />
+                              <Badge
+                                label={
+                                  sig.enabled
+                                    ? uiText("默认启用签名 (commit.gpgsign = true)", "commit.gpgsign = true")
+                                    : uiText("默认不签名", "Sign by default: off")
                                 }
-                              }}
-                            />
+                                tone={sig.enabled ? "success" : "neutral"}
+                              />
+                            </View>
+                            <Text class={`text-[12px] font-mono ${palette().textMuted}`}>
+                              {() =>
+                                uiText(
+                                  `签名密钥：${sig.signingKey || "（未配置）"} · 签名程序：${sig.program || "默认"}`,
+                                  `Signing key: ${sig.signingKey || "(not configured)"} · Program: ${sig.program || "default"}`,
+                                )
+                              }
+                            </Text>
                           </View>
                         ) : (
                           <Text class={`text-[12px] ${palette().textMuted}`}>
                             {() =>
                               uiText(
-                                "打开任意仓库后，可在此配置仓库级提交身份并测试签名。",
-                                "Open a repository to configure repository-specific identity and test commit signing.",
+                                "当前未加载仓库签名配置，请先打开一个仓库。",
+                                "No active repository signing configuration loaded.",
                               )
                             }
                           </Text>
                         )}
-                      </View>
-                    </View>
 
-                    {/* Commit Signing Card */}
-                    <View
-                      class={`p-4 rounded-[8px] border ${palette().border} ${palette().surface} flex-col gap-3`}
-                    >
-                      <View class="flex-row items-center justify-between gap-3">
-                        <View class="flex-col gap-0.5 flex-1">
-                          <Text class={`text-[13px] font-semibold ${palette().text}`}>
-                            {() => t("sg.title")}
-                          </Text>
-                          <Text class={`text-[12px] ${palette().textMuted}`}>
-                            {() =>
-                              uiText(
-                                "检查当前仓库的 GPG / SSH 签名配置并验证签名环境。",
-                                "Inspect GPG / SSH commit signing configuration and verify your signing setup.",
-                              )
-                            }
-                          </Text>
-                        </View>
-                        {repo ? (
-                          <Button
-                            label={() =>
-                              signingTesting()
-                                ? uiText("测试中…", "Testing…")
-                                : uiText("测试签名", "Test signing")
-                            }
-                            size="sm"
-                            variant="secondary"
-                            disabled={() => signingTesting()}
-                            onPress={async () => {
-                              signingTesting.set(true);
-                              try {
-                                signingTest.set(await GitCrest.testSigning(repo.repoId));
-                              } catch (err) {
-                                pushNotice(
-                                  "error",
-                                  uiText("签名测试失败", "Signing test error"),
-                                  formatCoreError(err),
-                                );
-                              } finally {
-                                signingTesting.set(false);
-                              }
-                            }}
-                          />
-                        ) : null}
-                      </View>
-
-                      {sig ? (
-                        <View class="flex-col gap-1.5">
-                          <View class="flex-row items-center gap-2">
-                            <Badge label={sig.format.toUpperCase()} tone="accent" />
-                            <Badge
-                              label={
-                                sig.enabled
-                                  ? uiText("默认启用签名 (commit.gpgsign = true)", "commit.gpgsign = true")
-                                  : uiText("默认不签名", "Sign by default: off")
-                              }
-                              tone={sig.enabled ? "success" : "neutral"}
-                            />
-                          </View>
-                          <Text class={`text-[12px] font-mono ${palette().textMuted}`}>
-                            {() =>
-                              uiText(
-                                `签名密钥：${sig.signingKey || "（未配置）"} · 签名程序：${sig.program || "默认"}`,
-                                `Signing key: ${sig.signingKey || "(not configured)"} · Program: ${sig.program || "default"}`,
-                              )
-                            }
-                          </Text>
-                        </View>
-                      ) : (
-                        <Text class={`text-[12px] ${palette().textMuted}`}>
-                          {() =>
-                            uiText(
-                              "当前未加载仓库签名配置，请先打开一个仓库。",
-                              "No active repository signing configuration loaded.",
-                            )
-                          }
-                        </Text>
-                      )}
-
-                      {testRes ? (
-                        <View
-                          class={`p-2.5 rounded-[5px] border ${
-                            testRes.ok
-                              ? `${palette().successBorder} ${palette().successBg}`
-                              : `${palette().dangerBorder} ${palette().dangerBg}`
-                          }`}
-                        >
-                          <Text
-                            class={`text-[12px] ${
-                              testRes.ok ? palette().successText : palette().dangerText
+                        {testRes ? (
+                          <View
+                            class={`p-2.5 rounded-[5px] border ${
+                              testRes.ok
+                                ? `${palette().successBorder} ${palette().successBg}`
+                                : `${palette().dangerBorder} ${palette().dangerBg}`
                             }`}
                           >
-                            {testRes.message} {testRes.detail ? `— ${testRes.detail}` : ""}
-                          </Text>
-                        </View>
-                      ) : null}
+                            <Text
+                              class={`text-[12px] ${
+                                testRes.ok ? palette().successText : palette().dangerText
+                              }`}
+                            >
+                              {testRes.message} {testRes.detail ? `— ${testRes.detail}` : ""}
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
                     </View>
 
-                    {/* Subgroup 2: Workflows & Sync (Diff Viewer Defaults) */}
-                    <Text class={`text-[13px] font-semibold mt-2 ${palette().textSecondary}`}>
+                    {/* Subgroup 2: Workflows & Sync (Unified Grouped Surface) */}
+                    <Text class={`text-[12px] font-semibold mt-2 uppercase tracking-wide ${palette().textMuted}`}>
                       {() => t("settings.subgroup.workflowSync")}
                     </Text>
 
                     <View
-                      class={`p-4 rounded-[8px] border ${palette().border} ${palette().surface} flex-col gap-3.5`}
+                      class={`rounded-[8px] border ${palette().border} ${palette().surface} flex-col`}
                     >
-                      <View class="flex-row items-center justify-between gap-4">
+                      <View class="p-4 flex-row items-center justify-between gap-4">
                         <View class="flex-col gap-0.5 flex-1">
                           <Text class={`text-[13px] font-semibold ${palette().text}`}>
                             {() => uiText("默认差异布局", "Default diff layout")}
@@ -741,24 +741,19 @@ export function SettingsPage() {
                             }
                           </Text>
                         </View>
-                        <View
-                          class={`flex-row items-center gap-0.5 p-[2px] rounded-[6px] border ${palette().borderStrong} ${palette().canvas}`}
-                        >
-                          <SegmentedOption
-                            label={() => t("dw.split")}
-                            selected={() => diffLayout() === "split"}
-                            onPress={() => setDiffLayout("split")}
-                          />
-                          <SegmentedOption
-                            label={() => t("dw.unified")}
-                            selected={() => diffLayout() === "unified"}
-                            onPress={() => setDiffLayout("unified")}
-                          />
-                        </View>
+                        <SegmentedControl
+                          surface="canvas"
+                          options={[
+                            { value: "split", label: () => t("dw.split") },
+                            { value: "unified", label: () => t("dw.unified") },
+                          ]}
+                          value={() => diffLayout()}
+                          onChange={(v) => setDiffLayout(v)}
+                        />
                       </View>
 
-                      <View class={`pt-3 border-t ${palette().border} flex-row items-center justify-between`}>
-                        <View class="flex-col gap-0.5">
+                      <View class={`p-4 border-t ${palette().border} flex-row items-center justify-between gap-4`}>
+                        <View class="flex-col gap-0.5 flex-1">
                           <Text class={`text-[13px] font-medium ${palette().text}`}>
                             {() => uiText("完整文件上下文", "Full-file context")}
                           </Text>
@@ -766,331 +761,283 @@ export function SettingsPage() {
                             {() => uiText("显示完整文件内容而非仅显示变更代码块。", "Show entire files instead of changed hunks only.")}
                           </Text>
                         </View>
-                        <Button
-                          label={() => (fullFileDiffMode() ? uiText("已开启", "On") : uiText("已关闭", "Off"))}
-                          size="xs"
-                          active={() => fullFileDiffMode()}
-                          onPress={toggleFullFileDiffMode}
+                        <ToggleSwitch
+                          checked={() => fullFileDiffMode()}
+                          onChange={() => toggleFullFileDiffMode()}
                         />
                       </View>
-                    </View>
 
-                    {/* Branch Switch Change Policy Card (v0.1.13 parity) */}
-                    <View
-                      class={`p-4 rounded-[8px] border ${palette().border} ${palette().surface} flex-row items-center justify-between gap-4`}
-                    >
-                      <View class="flex-col gap-0.5 flex-1">
-                        <Text class={`text-[13px] font-semibold ${palette().text}`}>
-                          {() => uiText("切换分支时的未提交改动策略", "Uncommitted changes on branch switch")}
-                        </Text>
-                        <Text class={`text-[12px] ${palette().textMuted}`}>
-                          {() =>
-                            uiText(
-                              "默认采用本地优先携带切换（不阻断）：无重叠直接带过去，有重叠自动保护并三方合并到目标分支；也可切换为自动搁置或每次询问。",
-                              "Local-first carry by default (non-blocking): carries uncommitted edits to the target branch with automatic backup & 3-way merge on overlap, or choose auto-shelve / ask.",
-                            )
-                          }
-                        </Text>
-                      </View>
-                      <View
-                        class={`flex-row items-center gap-0.5 p-[2px] rounded-[6px] border ${palette().borderStrong} ${palette().canvas}`}
-                      >
-                        {(
-                          [
-                            { id: "carry", zh: "携带切换", en: "Carry" },
-                            { id: "keep", zh: "自动搁置", en: "Shelve" },
-                            { id: "ask", zh: "每次询问", en: "Ask" },
-                          ] as ReadonlyArray<{ id: BranchChangePolicy; zh: string; en: string }>
-                        ).map((opt) => (
-                          <SegmentedOption
-                            label={() => uiText(opt.zh, opt.en)}
-                            selected={() => branchChangePolicy() === opt.id}
-                            onPress={() => branchChangePolicy.set(opt.id)}
-                          />
-                        ))}
-                      </View>
-                    </View>
-
-                    {/* Background Fetch Card (v0.1.13 parity) */}
-                    <View
-                      class={`p-4 rounded-[8px] border ${palette().border} ${palette().surface} flex-col gap-3`}
-                    >
-                      <View class="flex-row items-center justify-between gap-4">
+                      <View class={`p-4 border-t ${palette().border} flex-row items-center justify-between gap-4`}>
                         <View class="flex-col gap-0.5 flex-1">
                           <Text class={`text-[13px] font-semibold ${palette().text}`}>
-                            {() => uiText("自动后台拉取 (Background Fetch)", "Background fetch")}
+                            {() => uiText("切换分支时的未提交改动策略", "Uncommitted changes on branch switch")}
                           </Text>
                           <Text class={`text-[12px] ${palette().textMuted}`}>
                             {() =>
                               uiText(
-                                "在空闲时定期执行静默 git fetch，实时更新分支领先/落后计数。",
-                                "Periodically fetch remotes silently in the background to keep ahead/behind badges fresh.",
+                                "默认采用本地优先携带切换（不阻断）：无重叠直接带过去，有重叠自动保护并三方合并到目标分支；也可切换为自动搁置或每次询问。",
+                                "Local-first carry by default (non-blocking): carries uncommitted edits to the target branch with automatic backup & 3-way merge on overlap, or choose auto-shelve / ask.",
                               )
                             }
                           </Text>
                         </View>
-                        <Button
-                          label={() =>
-                            backgroundFetchEnabled()
-                              ? uiText("已开启", "Enabled")
-                              : uiText("已关闭", "Off")
-                          }
-                          size="xs"
-                          active={() => backgroundFetchEnabled()}
-                          onPress={() => backgroundFetchEnabled.set(!backgroundFetchEnabled())}
+                        <SegmentedControl<BranchChangePolicy>
+                          surface="canvas"
+                          options={[
+                            { value: "carry", label: () => uiText("携带切换", "Carry") },
+                            { value: "keep", label: () => uiText("自动搁置", "Shelve") },
+                            { value: "ask", label: () => uiText("每次询问", "Ask") },
+                          ]}
+                          value={() => branchChangePolicy()}
+                          onChange={(v) => branchChangePolicy.set(v)}
                         />
                       </View>
 
-                      {() =>
-                        backgroundFetchEnabled() ? (
-                          <View class={`pt-3 border-t ${palette().border} flex-col gap-3`}>
-                            <View class="flex-row items-center justify-between gap-4">
-                              <Text class={`text-[12.5px] font-medium ${palette().textSecondary}`}>
-                                {() => uiText("拉取间隔", "Fetch interval")}
-                              </Text>
-                              <View
-                                class={`flex-row items-center gap-0.5 p-[2px] rounded-[6px] border ${palette().borderStrong} ${palette().canvas}`}
-                              >
-                                {BACKGROUND_FETCH_INTERVALS.map((minutes) => (
-                                  <SegmentedOption
-                                    label={() => uiText(`${minutes} 分钟`, `${minutes}m`)}
-                                    selected={() => backgroundFetchIntervalMinutes() === minutes}
-                                    onPress={() => backgroundFetchIntervalMinutes.set(minutes)}
-                                  />
-                                ))}
-                              </View>
-                            </View>
-                            {repo ? (
+                      <View class={`p-4 border-t ${palette().border} flex-col gap-3`}>
+                        <View class="flex-row items-center justify-between gap-4">
+                          <View class="flex-col gap-0.5 flex-1">
+                            <Text class={`text-[13px] font-semibold ${palette().text}`}>
+                              {() => uiText("自动后台拉取 (Background Fetch)", "Background fetch")}
+                            </Text>
+                            <Text class={`text-[12px] ${palette().textMuted}`}>
+                              {() =>
+                                uiText(
+                                  "在空闲时定期执行静默 git fetch，实时更新分支领先/落后计数。",
+                                  "Periodically fetch remotes silently in the background to keep ahead/behind badges fresh.",
+                                )
+                              }
+                            </Text>
+                          </View>
+                          <ToggleSwitch
+                            checked={() => backgroundFetchEnabled()}
+                            onChange={(next) => backgroundFetchEnabled.set(next)}
+                          />
+                        </View>
+
+                        {() =>
+                          backgroundFetchEnabled() ? (
+                            <View class={`pt-3 border-t ${palette().border} flex-col gap-3`}>
                               <View class="flex-row items-center justify-between gap-4">
-                                <Text class={`text-[12.5px] ${palette().textSecondary}`}>
-                                  {() =>
-                                    uiText(
-                                      `对当前仓库（${repo.name}）启用后台拉取`,
-                                      `Enable background fetch for ${repo.name}`,
-                                    )
-                                  }
+                                <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
+                                  {() => uiText("拉取间隔", "Fetch interval")}
                                 </Text>
-                                <Button
-                                  label={() =>
-                                    isBackgroundFetchEnabledForRepo(repo.repoId)
-                                      ? uiText("已启用", "On")
-                                      : uiText("已排除", "Paused")
-                                  }
+                                <SegmentedControl
+                                  surface="canvas"
                                   size="xs"
-                                  active={() => isBackgroundFetchEnabledForRepo(repo.repoId)}
-                                  onPress={() =>
-                                    setBackgroundFetchForRepo(
-                                      repo.repoId,
-                                      !isBackgroundFetchEnabledForRepo(repo.repoId),
-                                    )
-                                  }
+                                  options={BACKGROUND_FETCH_INTERVALS.map((minutes) => ({
+                                    value: String(minutes),
+                                    label: () => uiText(`${minutes} 分钟`, `${minutes}m`),
+                                  }))}
+                                  value={() => String(backgroundFetchIntervalMinutes())}
+                                  onChange={(v) => backgroundFetchIntervalMinutes.set(Number(v) as (typeof BACKGROUND_FETCH_INTERVALS)[number])}
                                 />
                               </View>
-                            ) : null}
-                          </View>
-                        ) : null
-                      }
+                              {repo ? (
+                                <View class="flex-row items-center justify-between gap-4">
+                                  <Text class={`text-[12px] ${palette().textSecondary}`}>
+                                    {() =>
+                                      uiText(
+                                        `对当前仓库（${repo.name}）启用后台拉取`,
+                                        `Enable background fetch for ${repo.name}`,
+                                      )
+                                    }
+                                  </Text>
+                                  <ToggleSwitch
+                                    checked={() => isBackgroundFetchEnabledForRepo(repo.repoId)}
+                                    onChange={(next) => setBackgroundFetchForRepo(repo.repoId, next)}
+                                  />
+                                </View>
+                              ) : null}
+                            </View>
+                          ) : null
+                        }
+                      </View>
                     </View>
 
-                    {/* Subgroup 3: App & Notifications */}
-                    <Text class={`text-[13px] font-semibold mt-2 ${palette().textSecondary}`}>
+                    {/* Subgroup 3: App & Notifications (Unified Grouped Surface) */}
+                    <Text class={`text-[12px] font-semibold mt-2 uppercase tracking-wide ${palette().textMuted}`}>
                       {() => t("settings.subgroup.appPrefs")}
                     </Text>
 
-                    {/* Display Language Card */}
                     <View
-                      class={`p-4 rounded-[8px] border ${palette().border} ${palette().surface} flex-row items-center justify-between gap-4`}
+                      class={`rounded-[8px] border ${palette().border} ${palette().surface} flex-col`}
                     >
-                      <View class="flex-col gap-0.5 flex-1">
-                        <Text class={`text-[13px] font-semibold ${palette().text}`}>
-                          {() => t("language.label")}
-                        </Text>
-                        <Text class={`text-[12px] ${palette().textMuted}`}>
-                          {() => uiText("立即切换整个桌面工作台的界面语言。", "Switch interface language across all windows immediately.")}
-                        </Text>
-                      </View>
-                      <View
-                        class={`flex-row items-center gap-0.5 p-[2px] rounded-[6px] border ${palette().borderStrong} ${palette().canvas}`}
-                      >
-                        <SegmentedOption
-                          label={() => t("language.zh")}
-                          selected={() => localeSignal() === "zh"}
-                          onPress={() => setLocale("zh")}
-                        />
-                        <SegmentedOption
-                          label={() => t("language.en")}
-                          selected={() => localeSignal() === "en"}
-                          onPress={() => setLocale("en")}
-                        />
-                      </View>
-                    </View>
-
-                    {/* External Editor & Terminal Card */}
-                    <View
-                      class={`p-4 rounded-[8px] border ${palette().border} ${palette().surface} flex-col gap-3`}
-                    >
-                      <View class="flex-row items-center justify-between gap-3">
+                      {/* Row 1: Display Language */}
+                      <View class="p-4 flex-row items-center justify-between gap-4">
                         <View class="flex-col gap-0.5 flex-1">
                           <Text class={`text-[13px] font-semibold ${palette().text}`}>
-                            {() => t("tools.title")}
+                            {() => t("language.label")}
                           </Text>
                           <Text class={`text-[12px] ${palette().textMuted}`}>
-                            {() => t("tools.description")}
+                            {() => uiText("立即切换整个桌面工作台的界面语言。", "Switch interface language across all windows immediately.")}
                           </Text>
                         </View>
-                        {repo ? (
-                          <View class="flex-row items-center gap-1.5">
-                            <Button
-                              label={() => uiText("打开编辑器", "Open editor")}
-                              size="xs"
-                              variant="ghost"
-                              onPress={() => {
-                                try {
-                                  openPathInExternalEditor(repo.path);
-                                } catch (err) {
-                                  pushNotice("error", formatCoreError(err));
-                                }
-                              }}
-                            />
-                            <Button
-                              label={() => uiText("打开终端", "Open terminal")}
-                              size="xs"
-                              variant="ghost"
-                              onPress={() => {
-                                try {
-                                  openPathInExternalTerminal(repo.path);
-                                } catch (err) {
-                                  pushNotice("error", formatCoreError(err));
-                                }
-                              }}
-                            />
-                          </View>
-                        ) : null}
+                        <SegmentedControl
+                          surface="canvas"
+                          options={[
+                            { value: "zh", label: () => t("language.zh") },
+                            { value: "en", label: () => t("language.en") },
+                          ]}
+                          value={() => localeSignal()}
+                          onChange={(code) => setLocale(code)}
+                        />
                       </View>
-                      <View class="flex-row items-start gap-3">
-                        <View class="flex-1 flex-col gap-1.5">
-                          <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
-                            {() => uiText("外部编辑器命令", "External editor command")}
-                          </Text>
-                          <Input
-                            class={`w-full h-[30px] px-2.5 ${palette().inputClass}`}
-                            placeholder="code"
-                            value={externalEditor()}
-                            onChange={({ value }: { value: string }) => externalEditor.set(value)}
-                          />
-                          <View class="flex-row items-center gap-1 flex-wrap pt-0.5">
-                            {[
-                              { label: "VS Code", cmd: "code" },
-                              { label: "Cursor", cmd: "cursor" },
-                              { label: "Zed", cmd: "zed" },
-                              { label: "Sublime", cmd: "subl" },
-                            ].map((preset) => (
+
+                      {/* Row 2: External Editor & Terminal */}
+                      <View class={`p-4 border-t ${palette().border} flex-col gap-3`}>
+                        <View class="flex-row items-center justify-between gap-3">
+                          <View class="flex-col gap-0.5 flex-1">
+                            <Text class={`text-[13px] font-semibold ${palette().text}`}>
+                              {() => t("tools.title")}
+                            </Text>
+                            <Text class={`text-[12px] ${palette().textMuted}`}>
+                              {() => t("tools.description")}
+                            </Text>
+                          </View>
+                          {repo ? (
+                            <View class="flex-row items-center gap-1.5">
                               <Button
-                                label={preset.label}
+                                label={() => uiText("打开编辑器", "Open editor")}
                                 size="xs"
                                 variant="ghost"
-                                active={() => externalEditor().trim() === preset.cmd}
-                                onPress={() => externalEditor.set(preset.cmd)}
+                                onPress={() => {
+                                  try {
+                                    openPathInExternalEditor(repo.path);
+                                  } catch (err) {
+                                    pushNotice("error", formatCoreError(err));
+                                  }
+                                }}
                               />
-                            ))}
-                          </View>
+                              <Button
+                                label={() => uiText("打开终端", "Open terminal")}
+                                size="xs"
+                                variant="ghost"
+                                onPress={() => {
+                                  try {
+                                    openPathInExternalTerminal(repo.path);
+                                  } catch (err) {
+                                    pushNotice("error", formatCoreError(err));
+                                  }
+                                }}
+                              />
+                            </View>
+                          ) : null}
                         </View>
-                        <View class="flex-1 flex-col gap-1.5">
-                          <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
-                            {() => uiText("外部终端命令", "External terminal command")}
-                          </Text>
-                          <Input
-                            class={`w-full h-[30px] px-2.5 ${palette().inputClass}`}
-                            placeholder={hostPlatform() === "macos" ? "Terminal" : "wt"}
-                            value={externalTerminal()}
-                            onChange={({ value }: { value: string }) => externalTerminal.set(value)}
-                          />
-                          <View class="flex-row items-center gap-1 flex-wrap pt-0.5">
-                            {(hostPlatform() === "macos"
-                              ? [
-                                  { label: "Terminal", cmd: "Terminal" },
-                                  { label: "iTerm", cmd: "iTerm" },
-                                  { label: "Warp", cmd: "Warp" },
-                                ]
-                              : hostPlatform() === "linux"
+                        <View class="flex-row items-start gap-3">
+                          <View class="flex-1 flex-col gap-1.5">
+                            <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
+                              {() => uiText("外部编辑器命令", "External editor command")}
+                            </Text>
+                            <Input
+                              class={`w-full h-[30px] px-2.5 ${palette().inputClass}`}
+                              placeholder="code"
+                              value={externalEditor()}
+                              onChange={({ value }: { value: string }) => externalEditor.set(value)}
+                            />
+                            <View class="flex-row items-center gap-1 flex-wrap pt-0.5">
+                              {[
+                                { label: "VS Code", cmd: "code" },
+                                { label: "Cursor", cmd: "cursor" },
+                                { label: "Zed", cmd: "zed" },
+                                { label: "Sublime", cmd: "subl" },
+                              ].map((preset) => (
+                                <Button
+                                  label={preset.label}
+                                  size="xs"
+                                  variant="ghost"
+                                  active={() => externalEditor().trim() === preset.cmd}
+                                  onPress={() => externalEditor.set(preset.cmd)}
+                                />
+                              ))}
+                            </View>
+                          </View>
+                          <View class="flex-1 flex-col gap-1.5">
+                            <Text class={`text-[12px] font-medium ${palette().textSecondary}`}>
+                              {() => uiText("外部终端命令", "External terminal command")}
+                            </Text>
+                            <Input
+                              class={`w-full h-[30px] px-2.5 ${palette().inputClass}`}
+                              placeholder={hostPlatform() === "macos" ? "Terminal" : "wt"}
+                              value={externalTerminal()}
+                              onChange={({ value }: { value: string }) => externalTerminal.set(value)}
+                            />
+                            <View class="flex-row items-center gap-1 flex-wrap pt-0.5">
+                              {(hostPlatform() === "macos"
                                 ? [
-                                    { label: "Default", cmd: "x-terminal-emulator" },
-                                    { label: "Kitty", cmd: "kitty" },
-                                    { label: "Alacritty", cmd: "alacritty" },
+                                    { label: "Terminal", cmd: "Terminal" },
+                                    { label: "iTerm", cmd: "iTerm" },
+                                    { label: "Warp", cmd: "Warp" },
                                   ]
-                                : [
-                                    { label: "Win Terminal", cmd: "wt" },
-                                    { label: "PowerShell", cmd: "pwsh" },
-                                    { label: "CMD", cmd: "cmd" },
-                                  ]
-                            ).map((preset) => (
-                              <Button
-                                label={preset.label}
-                                size="xs"
-                                variant="ghost"
-                                active={() => externalTerminal().trim() === preset.cmd}
-                                onPress={() => externalTerminal.set(preset.cmd)}
-                              />
-                            ))}
+                                : hostPlatform() === "linux"
+                                  ? [
+                                      { label: "Default", cmd: "x-terminal-emulator" },
+                                      { label: "Kitty", cmd: "kitty" },
+                                      { label: "Alacritty", cmd: "alacritty" },
+                                    ]
+                                  : [
+                                      { label: "Win Terminal", cmd: "wt" },
+                                      { label: "PowerShell", cmd: "pwsh" },
+                                      { label: "CMD", cmd: "cmd" },
+                                    ]
+                              ).map((preset) => (
+                                <Button
+                                  label={preset.label}
+                                  size="xs"
+                                  variant="ghost"
+                                  active={() => externalTerminal().trim() === preset.cmd}
+                                  onPress={() => externalTerminal.set(preset.cmd)}
+                                />
+                              ))}
+                            </View>
                           </View>
                         </View>
                       </View>
-                    </View>
 
-                    {/* Task Notifications Card */}
-                    <View
-                      class={`p-4 rounded-[8px] border ${palette().border} ${palette().surface} flex-row items-center justify-between gap-4`}
-                    >
-                      <View class="flex-col gap-0.5 flex-1">
-                        <Text class={`text-[13px] font-semibold ${palette().text}`}>
-                          {() => uiText("后台任务通知", "Task completion notices")}
-                        </Text>
-                        <Text class={`text-[12px] ${palette().textMuted}`}>
-                          {() =>
-                            uiText(
-                              "当推送、拉取或变基等长时间 Git 任务完成或失败时显示提示。",
-                              "Show feedback when background Git operations finish or require attention.",
-                            )
-                          }
-                        </Text>
+                      {/* Row 3: Task Notifications */}
+                      <View class={`p-4 border-t ${palette().border} flex-row items-center justify-between gap-4`}>
+                        <View class="flex-col gap-0.5 flex-1">
+                          <Text class={`text-[13px] font-semibold ${palette().text}`}>
+                            {() => uiText("后台任务通知", "Task completion notices")}
+                          </Text>
+                          <Text class={`text-[12px] ${palette().textMuted}`}>
+                            {() =>
+                              uiText(
+                                "当推送、拉取或变基等长时间 Git 任务完成或失败时显示提示。",
+                                "Show feedback when background Git operations finish or require attention.",
+                              )
+                            }
+                          </Text>
+                        </View>
+                        <ToggleSwitch
+                          checked={() => notificationsEnabled()}
+                          onChange={(next) => notificationsEnabled.set(next)}
+                        />
                       </View>
-                      <Button
-                        label={() =>
-                          notificationsEnabled() ? uiText("已开启", "On") : uiText("已关闭", "Off")
-                        }
-                        size="xs"
-                        active={() => notificationsEnabled()}
-                        onPress={() => notificationsEnabled.set(!notificationsEnabled())}
-                      />
-                    </View>
 
-                    {/* Task History Retention Card */}
-                    <View
-                      class={`p-4 rounded-[8px] border ${palette().border} ${palette().surface} flex-row items-center justify-between gap-4`}
-                    >
-                      <View class="flex-col gap-0.5 flex-1">
-                        <Text class={`text-[13px] font-semibold ${palette().text}`}>
-                          {() => uiText("任务历史保留时长", "Task history retention")}
-                        </Text>
-                        <Text class={`text-[12px] ${palette().textMuted}`}>
-                          {() =>
-                            uiText(
-                              "在本地 SQLite 中保留已完成后台 Git 任务日志的天数。",
-                              "How long completed background Git task logs stay in local SQLite.",
-                            )
-                          }
-                        </Text>
-                      </View>
-                      <View
-                        class={`flex-row items-center gap-0.5 p-[2px] rounded-[6px] border ${palette().borderStrong} ${palette().canvas}`}
-                      >
-                        {[7, 15, 30, 90].map((days) => (
-                          <SegmentedOption
-                            label={() => uiText(`${days} 天`, `${days}d`)}
-                            selected={() => taskRetentionDays() === days}
-                            onPress={() => void saveTaskRetentionDays(days)}
-                          />
-                        ))}
+                      {/* Row 4: Task History Retention */}
+                      <View class={`p-4 border-t ${palette().border} flex-row items-center justify-between gap-4`}>
+                        <View class="flex-col gap-0.5 flex-1">
+                          <Text class={`text-[13px] font-semibold ${palette().text}`}>
+                            {() => uiText("任务历史保留时长", "Task history retention")}
+                          </Text>
+                          <Text class={`text-[12px] ${palette().textMuted}`}>
+                            {() =>
+                              uiText(
+                                "在本地 SQLite 中保留已完成后台 Git 任务日志的天数。",
+                                "How long completed background Git task logs stay in local SQLite.",
+                              )
+                            }
+                          </Text>
+                        </View>
+                        <SegmentedControl
+                          surface="canvas"
+                          options={[7, 15, 30, 90].map((days) => ({
+                            value: String(days),
+                            label: () => uiText(`${days} 天`, `${days}d`),
+                          }))}
+                          value={() => String(taskRetentionDays())}
+                          onChange={(v) => void saveTaskRetentionDays(Number(v))}
+                        />
                       </View>
                     </View>
                   </View>
@@ -1243,26 +1190,18 @@ export function SettingsPage() {
                           <Text class={`text-[13px] font-semibold ${palette().text}`}>
                             {() => uiText("使用个人访问令牌 (PAT) 登录", "Sign in with Personal Access Token")}
                           </Text>
-                          <View
-                            class={`flex-row items-center gap-0.5 p-[2px] rounded-[6px] border ${palette().borderStrong} ${palette().canvas}`}
-                          >
-                            <SegmentedOption
-                              label={() => "GitHub"}
-                              selected={() => accProvider() === "github"}
-                              onPress={() => {
-                                accProvider.set("github");
-                                accHost.set("github.com");
-                              }}
-                            />
-                            <SegmentedOption
-                              label={() => "GitLab"}
-                              selected={() => accProvider() === "gitlab"}
-                              onPress={() => {
-                                accProvider.set("gitlab");
-                                accHost.set("gitlab.com");
-                              }}
-                            />
-                          </View>
+                          <SegmentedControl
+                            surface="canvas"
+                            options={[
+                              { value: "github", label: "GitHub" },
+                              { value: "gitlab", label: "GitLab" },
+                            ]}
+                            value={() => accProvider()}
+                            onChange={(v) => {
+                              accProvider.set(v);
+                              accHost.set(v === "github" ? "github.com" : "gitlab.com");
+                            }}
+                          />
                         </View>
 
                         <View class="flex-row items-end gap-2.5">
@@ -1855,25 +1794,16 @@ export function SettingsPage() {
                                 : t("aip.add")
                             }
                           </Text>
-                          <View
-                            class={`flex-row items-center gap-0.5 p-[2px] rounded-[6px] border ${palette().borderStrong} ${palette().canvas}`}
-                          >
-                            <SegmentedOption
-                              label={() => "OpenAI Chat"}
-                              selected={() => aiFormat() === "openAiChatCompletions"}
-                              onPress={() => aiFormat.set("openAiChatCompletions")}
-                            />
-                            <SegmentedOption
-                              label={() => "OpenAI Responses"}
-                              selected={() => aiFormat() === "openAiResponses"}
-                              onPress={() => aiFormat.set("openAiResponses")}
-                            />
-                            <SegmentedOption
-                              label={() => "Anthropic"}
-                              selected={() => aiFormat() === "anthropicMessages"}
-                              onPress={() => aiFormat.set("anthropicMessages")}
-                            />
-                          </View>
+                          <SegmentedControl
+                            surface="canvas"
+                            options={[
+                              { value: "openAiChatCompletions", label: "OpenAI Chat" },
+                              { value: "openAiResponses", label: "OpenAI Responses" },
+                              { value: "anthropicMessages", label: "Anthropic" },
+                            ]}
+                            value={() => aiFormat()}
+                            onChange={(v) => aiFormat.set(v)}
+                          />
                         </View>
 
                         <View class="flex-row items-end gap-3">

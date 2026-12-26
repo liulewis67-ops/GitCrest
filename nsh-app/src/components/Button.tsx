@@ -1,7 +1,7 @@
 // Atomic Button, IconButton, Badge, and Kbd primitives matching v0.1.13 `.gcButton` & `DESIGN.md`.
 
 import { Text, View } from "nsh";
-import { Tooltip } from "nsh/base";
+import { Input, Tooltip } from "nsh/base";
 import { palette } from "../theme/tokens";
 import { Icon, type IconName, type IconTone } from "./Icon";
 
@@ -139,7 +139,7 @@ export function Button(props: ButtonProps) {
                   : variant === "ghost"
                     ? p.textSecondary
                     : p.text;
-          return `${textSize} leading-none ${weight} ${color}`;
+          return `${textSize} leading-tight ${weight} ${color}`;
         })()}
       >
         {() => readString(props.label)}
@@ -270,6 +270,158 @@ export function Badge(props: BadgeProps) {
       >
         {() => readString(props.label)}
       </Text>
+    </View>
+  );
+}
+
+export interface SegmentedOptionItem<T extends string> {
+  value: T;
+  label: string | (() => string);
+  icon?: IconName;
+  tooltip?: string | (() => string);
+}
+
+export interface SegmentedControlProps<T extends string> {
+  options: ReadonlyArray<SegmentedOptionItem<T>>;
+  value: () => T;
+  onChange: (value: T) => void;
+  size?: "xs" | "sm";
+  fullWidth?: boolean;
+  surface?: "soft" | "canvas";
+  class?: string;
+}
+
+/** Unified borderless soft-pill segmented control (replaces legacy double-bordered tracks). */
+export function SegmentedControl<T extends string>(props: SegmentedControlProps<T>) {
+  const size = props.size ?? "sm";
+  const surface = props.surface ?? "soft";
+  const trackBg = () => (surface === "canvas" ? palette().canvas : palette().surfaceSoft);
+  const itemHeight = size === "xs" ? "h-[24px] px-2" : "h-[26px] px-2.5";
+
+  return (
+    <View
+      class={`flex-row items-center gap-0.5 p-[2px] ${palette().radiusMd} ${trackBg()} ${
+        props.fullWidth ? "w-full" : ""
+      }${props.class ? ` ${props.class}` : ""}`}
+    >
+      {props.options.map((opt) => {
+        const isActive = () => props.value() === opt.value;
+        return (
+          <View
+            tooltip={makeTooltip(opt.tooltip)}
+            onPress={() => props.onChange(opt.value)}
+            class={`${props.fullWidth ? "flex-1 " : ""}flex-row items-center justify-center gap-1 ${itemHeight} ${palette().radiusControl} cursor-pointer ${
+              isActive() ? palette().surfaceRaised : palette().hoverSurface
+            }`}
+          >
+            {opt.icon ? (
+              <Icon
+                name={opt.icon}
+                size={size === "xs" ? 12 : 13}
+                tone={() => (isActive() ? "accentStrong" : "muted")}
+              />
+            ) : null}
+            <Text
+              class={`text-[12px] leading-none whitespace-nowrap ${
+                isActive()
+                  ? `font-semibold ${palette().text}`
+                  : `font-medium ${palette().textSecondary}`
+              }`}
+            >
+              {() => readString(opt.label)}
+            </Text>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+export interface ToggleSwitchProps {
+  checked: () => boolean;
+  onChange: (next: boolean) => void;
+  disabled?: boolean | (() => boolean);
+  tooltip?: string | (() => string);
+}
+
+/** Tactile 34×20px native pill switch replacing rectangular On/Off buttons in preferences. */
+export function ToggleSwitch(props: ToggleSwitchProps) {
+  return (
+    <View
+      tooltip={makeTooltip(props.tooltip)}
+      onPress={() => {
+        if (!readBool(props.disabled)) props.onChange(!props.checked());
+      }}
+      class={(() => {
+        const p = palette();
+        const on = props.checked();
+        const isDisabled = readBool(props.disabled);
+        return `w-[34px] h-[20px] rounded-full p-[2px] flex-row items-center shrink-0 ${
+          on
+            ? `${p.accentBg} justify-end`
+            : `${p.surfaceSoft} border ${p.borderStrong} justify-start`
+        } ${isDisabled ? "opacity-45" : "cursor-pointer"}`;
+      })()}
+    >
+      <View
+        class={(() => {
+          const p = palette();
+          const on = props.checked();
+          return `w-[14px] h-[14px] rounded-full ${
+            on
+              ? p.mode === "dark"
+                ? `bg-[${p.hex.onAccent}]`
+                : "bg-white"
+              : `bg-[${p.hex.textMuted}]`
+          }`;
+        })()}
+      />
+    </View>
+  );
+}
+
+export interface SearchFieldProps {
+  value: () => string;
+  onChange: (value: string) => void;
+  onSubmit?: () => void;
+  placeholder: string | (() => string);
+  size?: "xs" | "sm";
+  outlined?: boolean;
+  class?: string;
+}
+
+/** Integrated search input with leading search glyph and contextual clear button. */
+export function SearchField(props: SearchFieldProps) {
+  const size = props.size ?? "sm";
+  const height = size === "xs" ? "h-[26px]" : "h-[30px]";
+
+  return (
+    <View class={`relative flex-row items-center ${props.class ?? "w-full"}`}>
+      <View class="absolute left-2.5 z-10 pointer-events-none items-center justify-center">
+        <Icon name="search" size={13} tone="muted" />
+      </View>
+      <Input
+        class={`w-full ${height} pl-7 pr-6 ${
+          props.outlined ? palette().inputClass : palette().softInputClass
+        }`}
+        placeholder={readString(props.placeholder)}
+        value={props.value()}
+        onChange={({ value }: { value: string }) => props.onChange(value)}
+        onSubmit={props.onSubmit}
+      />
+      {() =>
+        props.value().length > 0 ? (
+          <View
+            onPress={() => {
+              props.onChange("");
+              props.onSubmit?.();
+            }}
+            class={`absolute right-1.5 z-10 w-[18px] h-[18px] items-center justify-center rounded-full cursor-pointer ${palette().hoverSurface}`}
+          >
+            <Icon name="close" size={11} tone="muted" />
+          </View>
+        ) : null
+      }
     </View>
   );
 }
