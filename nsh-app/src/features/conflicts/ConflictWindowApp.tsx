@@ -9,6 +9,7 @@ import {
   NativeConflictView,
   type ConflictSessionMetaDto,
   type ConflictSuggestionDto,
+  type TaskDto,
   type WorkflowRecoveryDto,
 } from "../../api/native";
 import {
@@ -136,12 +137,34 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
     }
   }
 
+  async function awaitConflictAction(
+    submitted: TaskDto,
+    allowWaitingForInput = false,
+  ): Promise<TaskDto> {
+    const settled = await GitCrest.waitConflictTask(repoId, taskId, submitted.taskId, 30_000);
+    if (
+      settled.status === "succeeded" ||
+      (allowWaitingForInput && settled.status === "waitingForInput")
+    ) {
+      return settled;
+    }
+    if (settled.status === "queued" || settled.status === "running") {
+      throw new Error(
+        uiText("冲突操作超时，请刷新状态后重试。", "Conflict action timed out. Refresh state and retry."),
+      );
+    }
+    throw new Error(
+      settled.message ||
+        uiText("冲突操作未能成功完成。", "Conflict action did not succeed."),
+    );
+  }
+
   async function saveCurrentFile(): Promise<boolean> {
     const current = meta();
     if (!current) return false;
     busy.set(true);
     try {
-      await GitCrest.saveConflictSession(
+      const task = await GitCrest.saveConflictSession(
         repoId,
         taskId,
         current.path,
@@ -151,9 +174,10 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
         current.resultRevision,
         true,
       );
+      await awaitConflictAction(task);
       dirty.set(false);
       pushNotice("success", "Saved conflict result", current.path);
-      // Re-open to refresh resultRevision after disk write.
+      // Re-open to refresh resultRevision after disk write completes.
       await loadConflictFile(current.path);
       return true;
     } catch (err) {
@@ -183,7 +207,7 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
     }
     busy.set(true);
     try {
-      await GitCrest.markConflictResolved(
+      const task = await GitCrest.markConflictResolved(
         repoId,
         taskId,
         latest.path,
@@ -192,6 +216,7 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
         latest.resultRevision,
         true,
       );
+      await awaitConflictAction(task);
       dirty.set(false);
       pushNotice("success", "Marked resolved", latest.path);
       await refreshRecovery();
@@ -207,7 +232,7 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
     if (!current) return;
     busy.set(true);
     try {
-      await GitCrest.chooseConflictSide(
+      const task = await GitCrest.chooseConflictSide(
         repoId,
         taskId,
         current.path,
@@ -217,6 +242,7 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
         side,
         true,
       );
+      await awaitConflictAction(task);
       pushNotice("success", `Resolved binary conflict (${side})`, current.path);
       await refreshRecovery();
     } catch (err) {
@@ -271,7 +297,7 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
     if (!rec) return;
     busy.set(true);
     try {
-      await GitCrest.recoverWorkflow(
+      const task = await GitCrest.recoverWorkflow(
         repoId,
         taskId,
         action,
@@ -280,8 +306,37 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
         rec.conflictedPaths,
         true,
       );
-      pushNotice("success", `Workflow ${action} started`, `${rec.operation}`);
-      await refreshRecovery();
+      const settled = await awaitConflictAction(task, true);
+      if (settled.status === "waitingForInput") {
+        pushNotice(
+          "warning",
+          uiText("仍有后续冲突待处理", "More conflicts require resolution"),
+          settled.message || rec.operation,
+        );
+        await refreshRecovery();
+      } else {
+        pushNotice("success", `Workflow ${action} completed`, rec.operation);
+        try {
+          const next = await GitCrest.readWorkflowRecoveryPreflight(repoId, taskId, true);
+          recovery.set(next);
+          if (next.conflictedPaths.length > 0) {
+            await loadConflictFile(next.conflictedPaths[0]);
+          } else {
+            meta.set(null);
+            selectedPath.set("");
+            dirty.set(false);
+            remainingBlocks.set(0);
+          }
+        } catch {
+          // Waiting conflict task has completed cleanly; clear remaining conflict UI state.
+          recovery.set(null);
+          meta.set(null);
+          selectedPath.set("");
+          dirty.set(false);
+          remainingBlocks.set(0);
+          errorBanner.set("");
+        }
+      }
     } catch (err) {
       pushNotice("error", `Workflow ${action} failed`, formatCoreError(err));
     } finally {

@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 use nsh_core::element::EngineContext;
 use nsh_platform_gpui::{App as NshApp, AppOptions, AppView, Appearance, AssetBase, Bundle};
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
 pub fn appearance_for_mode(mode: ThemeMode) -> Appearance {
     if mode.is_dark() {
@@ -255,13 +255,8 @@ impl WindowManager {
             repo_id: repo_id.clone(),
         };
         let opening = cx.open_window(window_options, move |window, cx| {
-            let surface = open_nsh_surface(
-                asset_dir.as_deref(),
-                diff_capability,
-                params,
-                window,
-                cx,
-            );
+            let surface =
+                open_nsh_surface(asset_dir.as_deref(), diff_capability, params, window, cx);
             window.focus(&surface.focus_handle(cx), cx);
             surface
         });
@@ -503,35 +498,73 @@ fn launch_external_tool(command: &str, target_path: &str) {
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
         let normalized_target = target_trimmed.replace('/', "\\");
-        let lower = program.to_ascii_lowercase();
+        let bin_name = Path::new(program)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(program)
+            .to_ascii_lowercase();
         let is_terminal = matches!(
-            lower.as_str(),
-            "wt" | "wt.exe" | "pwsh" | "pwsh.exe" | "powershell" | "powershell.exe" | "cmd" | "cmd.exe"
+            bin_name.as_str(),
+            "wt" | "wt.exe"
+                | "pwsh"
+                | "pwsh.exe"
+                | "powershell"
+                | "powershell.exe"
+                | "cmd"
+                | "cmd.exe"
         );
         let mut proc = if is_terminal {
             let mut c = std::process::Command::new(program);
             c.args(extra_args);
-            if lower.starts_with("wt") && extra_args.is_empty() {
+            if bin_name.starts_with("wt") && extra_args.is_empty() {
                 c.args(["-d", &working_dir.to_string_lossy()]);
-            } else if lower.starts_with("cmd") && extra_args.is_empty() {
-                c.current_dir(&working_dir);
             } else {
+                c.creation_flags(CREATE_NEW_CONSOLE);
                 c.current_dir(&working_dir);
             }
             c
         } else {
-            // Run via cmd /C start /B or direct spawn so `.cmd` shims like `code.cmd` / `cursor.cmd` resolve via PATH.
-            let mut c = std::process::Command::new("cmd.exe");
-            c.creation_flags(CREATE_NO_WINDOW);
-            c.arg("/C").arg(program);
-            c.args(extra_args);
-            c.arg(&normalized_target);
-            c.current_dir(&working_dir);
-            c
+            let resolved = resolve_windows_program(program);
+            let is_batch_shim = resolved
+                .as_deref()
+                .and_then(|p| p.extension())
+                .and_then(|e| e.to_str())
+                .is_some_and(|ext| {
+                    ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat")
+                });
+            if is_batch_shim {
+                let batch_path = resolved.as_deref().unwrap_or_else(|| Path::new(program));
+                let Some(cmdline) =
+                    build_safe_cmd_command_line(batch_path, extra_args, &normalized_target)
+                else {
+                    log::warn!(
+                        "Refused to launch batch shim '{cmd_trimmed}' for '{target_trimmed}': unsafe characters in path or arguments; configure an .exe editor path instead"
+                    );
+                    return;
+                };
+                let mut c = std::process::Command::new("cmd.exe");
+                c.creation_flags(CREATE_NO_WINDOW);
+                c.args(["/d", "/s", "/c"]);
+                c.raw_arg(cmdline);
+                c.current_dir(&working_dir);
+                c
+            } else {
+                let mut c = match resolved {
+                    Some(path) => std::process::Command::new(path),
+                    None => std::process::Command::new(program),
+                };
+                c.args(extra_args);
+                c.arg(&normalized_target);
+                c.current_dir(&working_dir);
+                c
+            }
         };
         if let Err(err) = proc.spawn() {
-            log::warn!("Failed to launch external tool '{cmd_trimmed}' for '{target_trimmed}': {err}");
+            log::warn!(
+                "Failed to launch external tool '{cmd_trimmed}' for '{target_trimmed}': {err}"
+            );
         }
     }
     #[cfg(target_os = "macos")]
@@ -543,19 +576,27 @@ fn launch_external_tool(command: &str, target_path: &str) {
             c
         } else {
             let mut c = std::process::Command::new(program);
-            c.args(extra_args).arg(target_trimmed).current_dir(&working_dir);
+            c.args(extra_args)
+                .arg(target_trimmed)
+                .current_dir(&working_dir);
             c
         };
         if let Err(err) = proc.spawn() {
-            log::warn!("Failed to launch external tool '{cmd_trimmed}' for '{target_trimmed}': {err}");
+            log::warn!(
+                "Failed to launch external tool '{cmd_trimmed}' for '{target_trimmed}': {err}"
+            );
         }
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         let mut proc = std::process::Command::new(program);
-        proc.args(extra_args).arg(target_trimmed).current_dir(&working_dir);
+        proc.args(extra_args)
+            .arg(target_trimmed)
+            .current_dir(&working_dir);
         if let Err(err) = proc.spawn() {
-            log::warn!("Failed to launch external tool '{cmd_trimmed}' for '{target_trimmed}': {err}");
+            log::warn!(
+                "Failed to launch external tool '{cmd_trimmed}' for '{target_trimmed}': {err}"
+            );
         }
     }
 }
@@ -602,5 +643,123 @@ fn reveal_path_in_os(path: &str) {
             .parent()
             .unwrap_or_else(|| Path::new(trimmed));
         let _ = std::process::Command::new("xdg-open").arg(parent).spawn();
+    }
+}
+
+#[cfg(windows)]
+fn resolve_windows_program(program: &str) -> Option<PathBuf> {
+    let raw = Path::new(program);
+    let pathext_raw = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_owned());
+    let exts: Vec<String> = pathext_raw
+        .split(';')
+        .map(str::trim)
+        .filter(|ext| !ext.is_empty())
+        .map(|ext| {
+            if ext.starts_with('.') {
+                ext.to_owned()
+            } else {
+                format!(".{ext}")
+            }
+        })
+        .collect();
+
+    let probe_candidate = |base: PathBuf| -> Option<PathBuf> {
+        if base.is_file() {
+            return Some(base);
+        }
+        if base.extension().is_none() {
+            for ext in &exts {
+                let mut with_ext = base.as_os_str().to_os_string();
+                with_ext.push(ext);
+                let candidate = PathBuf::from(with_ext);
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
+            }
+        }
+        None
+    };
+
+    if program.contains('\\') || program.contains('/') || raw.is_absolute() {
+        return probe_candidate(raw.to_path_buf());
+    }
+    let path_env = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path_env) {
+        if let Some(found) = probe_candidate(dir.join(program)) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+/// Build an argument string for `cmd.exe /d /s /c <raw_arg>` when launching a `.cmd`/`.bat` shim.
+/// Rejects characters that can break out of double quotes or trigger `cmd.exe` batch expansion
+/// (`\0`, `\r`, `\n`, `"`, `%`) so untrusted repository paths cannot inject commands.
+#[cfg(windows)]
+fn build_safe_cmd_command_line(
+    batch_path: &Path,
+    extra_args: &[String],
+    target: &str,
+) -> Option<String> {
+    let is_safe_token = |s: &str| {
+        !s.is_empty()
+            && !s
+                .chars()
+                .any(|c| matches!(c, '\0' | '\r' | '\n' | '"' | '%'))
+    };
+    let batch_str = batch_path.to_str()?;
+    if !is_safe_token(batch_str) || !is_safe_token(target) {
+        return None;
+    }
+    for arg in extra_args {
+        if !is_safe_token(arg) {
+            return None;
+        }
+    }
+    let mut inner = String::new();
+    inner.push('"');
+    inner.push_str(batch_str);
+    inner.push('"');
+    for arg in extra_args {
+        inner.push(' ');
+        inner.push('"');
+        inner.push_str(arg);
+        inner.push('"');
+    }
+    inner.push(' ');
+    inner.push('"');
+    inner.push_str(target);
+    inner.push('"');
+    // Wrap the entire command in one outer quote pair so `cmd.exe /s /c` strips only that pair.
+    Some(format!("\"{inner}\""))
+}
+
+#[cfg(all(test, windows))]
+mod windows_launch_tests {
+    use std::path::Path;
+
+    use super::build_safe_cmd_command_line;
+
+    #[test]
+    fn build_safe_cmd_command_line_wraps_spaces_and_metacharacters_safely() {
+        let cmdline = build_safe_cmd_command_line(
+            Path::new(r"C:\Program Files\VS Code\bin\code.cmd"),
+            &["--reuse-window".to_owned()],
+            r"E:\work\repo & calc\src (1)\app.ts",
+        )
+        .expect("path without quotes or percent should succeed");
+        assert_eq!(
+            cmdline,
+            r#"""C:\Program Files\VS Code\bin\code.cmd" "--reuse-window" "E:\work\repo & calc\src (1)\app.ts"""#
+        );
+    }
+
+    #[test]
+    fn build_safe_cmd_command_line_rejects_injection_characters() {
+        let shim = Path::new(r"C:\tools\code.cmd");
+        assert!(build_safe_cmd_command_line(shim, &[], "a\" & calc").is_none());
+        assert!(build_safe_cmd_command_line(shim, &[], "%COMSPEC%").is_none());
+        assert!(build_safe_cmd_command_line(shim, &[], "ok\ncalc").is_none());
+        assert!(build_safe_cmd_command_line(shim, &["bad\rarg".to_owned()], "ok").is_none());
     }
 }

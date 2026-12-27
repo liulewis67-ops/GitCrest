@@ -134,7 +134,9 @@ it("preserves CRLF and missing final newlines through editor choices, saving and
     expect(await readFile(resolve(fixture.path, "mixed.txt"), "utf8")).toBe("top\r\nincoming\nbottom\r\nend");
     expect(await git(fixture.path, "ls-files", "--unmerged")).toBe("");
   } finally {
-    await app?.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((window) => window.destroy()));
+    await app?.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows().forEach((window: { destroy: () => void }) => window.destroy()),
+    );
     await app?.close(); app = undefined;
     await fixture.cleanup(); await rm(appDataPath, { recursive: true, force: true });
   }

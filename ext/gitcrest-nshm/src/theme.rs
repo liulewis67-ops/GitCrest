@@ -291,15 +291,12 @@ pub fn set_default_for_mode(dark: bool) {
 /// Apply a full resolved theme payload from JS (`{ isDark, palette: { ... }, graphColorLanes, graphRowHeight, codeFontSize }`).
 /// Returns the resolved `is_dark` flag.
 pub fn apply_native_palette_json(json_str: &str) -> Result<bool, String> {
-    let root: Value = serde_json::from_str(json_str)
-        .map_err(|e| format!("Invalid native palette JSON: {e}"))?;
+    let root: Value =
+        serde_json::from_str(json_str).map_err(|e| format!("Invalid native palette JSON: {e}"))?;
     let Some(obj) = root.as_object() else {
         return Err("Native palette payload must be a JSON object".to_owned());
     };
-    let is_dark = obj
-        .get("isDark")
-        .and_then(Value::as_bool)
-        .unwrap_or(true);
+    let is_dark = obj.get("isDark").and_then(Value::as_bool).unwrap_or(true);
     let mut next = if is_dark {
         NativeThemePalette::dark_default()
     } else {
@@ -414,6 +411,8 @@ mod tests {
         assert_eq!(p.code_font_size, 15.0);
         assert_eq!(p.effective_lanes(), [0xe09060; 6]);
         // Restore default for subsequent tests.
-        let _ = apply_native_palette_json(r#"{"isDark":true,"graphColorLanes":true,"graphRowHeight":32,"codeFontSize":13}"#);
+        let _ = apply_native_palette_json(
+            r#"{"isDark":true,"graphColorLanes":true,"graphRowHeight":32,"codeFontSize":13}"#,
+        );
     }
 }

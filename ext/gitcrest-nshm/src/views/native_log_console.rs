@@ -1,7 +1,6 @@
 use gpui_kit::{
-    AnyElement, App, FocusHandle, IntoElement, ParentElement, ScrollStrategy,
-    SharedString, Styled, UniformListScrollHandle, Window, div, px, rgb,
-    uniform_list,
+    AnyElement, App, FocusHandle, IntoElement, ParentElement, ScrollStrategy, SharedString, Styled,
+    UniformListScrollHandle, Window, div, px, rgb, uniform_list,
 };
 use nsh_platform_gpui::{ComponentContext, NativeComponent};
 use serde_json::Value;
@@ -97,16 +96,19 @@ impl NativeComponent for NativeLogConsole {
         let Some(console_arc) = SESSIONS.get_log_console(&self.console_id) else {
             return Some(
                 div()
-                .flex()
-                .flex_col()
-                .size_full()
-                .items_center()
-                .justify_center()
-                .bg(bg)
-                .text_color(fg_muted)
-                .text_size(px(12.0))
-                .child(ui_text("暂无执行日志输出。", "No execution log output yet."))
-                .into_any_element(),
+                    .flex()
+                    .flex_col()
+                    .size_full()
+                    .items_center()
+                    .justify_center()
+                    .bg(bg)
+                    .text_color(fg_muted)
+                    .text_size(px(12.0))
+                    .child(ui_text(
+                        "暂无执行日志输出。",
+                        "No execution log output yet.",
+                    ))
+                    .into_any_element(),
             );
         };
 
@@ -188,51 +190,45 @@ impl NativeComponent for NativeLogConsole {
                 .border_color(border)
                 .rounded(px(container_radius))
                 .overflow_hidden()
-            .child(
-                div()
-                    .h(px(28.0))
-                    .w_full()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .px(px(10.0))
-                    .bg(header_bg)
-                    .border_b_1()
-                    .border_color(border)
-                    .text_size(px(12.0))
-                    .child(
-                        div()
-                            .text_color(fg_text)
-                            .child(SharedString::from(if title.is_empty() {
+                .child(
+                    div()
+                        .h(px(28.0))
+                        .w_full()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .px(px(10.0))
+                        .bg(header_bg)
+                        .border_b_1()
+                        .border_color(border)
+                        .text_size(px(12.0))
+                        .child(div().text_color(fg_text).child(SharedString::from(
+                            if title.is_empty() {
                                 ui_text("执行日志", "Execution Log").to_owned()
                             } else {
                                 title
-                            })),
-                    )
-                    .child(
-                        div()
-                            .text_color(fg_muted)
-                            .child(SharedString::from(format!(
-                                "{line_count} {}",
-                                ui_text("行", "lines")
-                            ))),
-                    ),
-            )
-            .child(if line_count == 0 {
-                div()
-                    .flex()
-                    .flex_1()
-                    .items_center()
-                    .justify_center()
-                    .text_size(px(12.0))
-                    .text_color(fg_muted)
-                    .child(ui_text("等待输出…", "Waiting for output…"))
-                    .into_any_element()
-            } else {
-                list.into_any_element()
-            })
-            .into_any_element(),
+                            },
+                        )))
+                        .child(div().text_color(fg_muted).child(SharedString::from(format!(
+                            "{line_count} {}",
+                            ui_text("行", "lines")
+                        )))),
+                )
+                .child(if line_count == 0 {
+                    div()
+                        .flex()
+                        .flex_1()
+                        .items_center()
+                        .justify_center()
+                        .text_size(px(12.0))
+                        .text_color(fg_muted)
+                        .child(ui_text("等待输出…", "Waiting for output…"))
+                        .into_any_element()
+                } else {
+                    list.into_any_element()
+                })
+                .into_any_element(),
         )
     }
 }

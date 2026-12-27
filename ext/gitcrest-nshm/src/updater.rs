@@ -6,7 +6,7 @@ use std::{
 
 use base64::Engine as _;
 use nsh_core::prelude::JsObject;
-use ring::signature::{UnparsedPublicKey, ED25519};
+use ring::signature::{ED25519, UnparsedPublicKey};
 use semver::Version;
 use serde_json::Value;
 
@@ -283,7 +283,12 @@ pub fn parse_linux_update_manifest(raw: &str) -> Option<Value> {
         }
         let indent = raw_line.bytes().take_while(|b| *b == b' ').count();
         if indent == 0 {
-            flush_list(&mut root, &mut current_list_key, &mut current_list, &mut current_item);
+            flush_list(
+                &mut root,
+                &mut current_list_key,
+                &mut current_list,
+                &mut current_item,
+            );
             let (key, val) = trimmed_line.split_once(':')?;
             let key = key.trim().to_owned();
             let val_trimmed = val.trim();
@@ -310,7 +315,12 @@ pub fn parse_linux_update_manifest(raw: &str) -> Option<Value> {
             }
         }
     }
-    flush_list(&mut root, &mut current_list_key, &mut current_list, &mut current_item);
+    flush_list(
+        &mut root,
+        &mut current_list_key,
+        &mut current_list,
+        &mut current_item,
+    );
     Some(Value::Object(root))
 }
 
@@ -632,7 +642,10 @@ mod tests {
         let mut tampered = signed.clone();
         tampered["version"] = Value::String("0.2.1".to_owned());
         assert!(!verify_linux_update_manifest_signature(&tampered, &pub_b64));
-        assert!(!verify_linux_update_manifest_signature(&signed, "not-valid-b64"));
+        assert!(!verify_linux_update_manifest_signature(
+            &signed,
+            "not-valid-b64"
+        ));
 
         // YAML parsing + multi-key rotation + forward version handling
         let yaml_manifest = format!(

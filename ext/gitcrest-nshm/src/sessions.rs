@@ -5,14 +5,14 @@ use std::{
 };
 
 use gitcrest_core::{
+    DiffDocument, DiffRowKind, StatusFile,
     layout::{
         BlockChoice, CommitGraphNodeInput, ConflictBuffer, IncrementalCommitGraphLayout,
         SmartMergeOutcome,
     },
-    DiffDocument, DiffRowKind, StatusFile,
 };
 use gitcrest_syntax::{
-    highlight_source, BuiltinLanguageId, HighlightSpan, HighlightTokenKind, SyntaxRegistry,
+    BuiltinLanguageId, HighlightSpan, HighlightTokenKind, SyntaxRegistry, highlight_source,
 };
 use ropey::Rope;
 
@@ -255,7 +255,8 @@ impl SessionRegistry {
         let mut lru = self.diff_lru.write().unwrap_or_else(|e| e.into_inner());
         map.retain(|k, _| {
             !k.starts_with(&prefix)
-                && !(k.starts_with(&range_worktree_prefix) && k.contains("::full:") || k.starts_with(&range_worktree_prefix) && k.contains("::hunks:"))
+                && !(k.starts_with(&range_worktree_prefix) && k.contains("::full:")
+                    || k.starts_with(&range_worktree_prefix) && k.contains("::hunks:"))
         });
         lru.retain(|k| map.contains_key(k));
     }
@@ -314,12 +315,7 @@ impl SessionRegistry {
             .cloned()
     }
 
-    pub fn put_log_console(
-        &self,
-        console_id: String,
-        title: String,
-        lines: Vec<String>,
-    ) -> u64 {
+    pub fn put_log_console(&self, console_id: String, title: String, lines: Vec<String>) -> u64 {
         let mut map = self.log_consoles.write().unwrap_or_else(|e| e.into_inner());
         if let Some(existing) = map.get(&console_id) {
             let mut guard = existing.write().unwrap_or_else(|e| e.into_inner());
@@ -914,7 +910,11 @@ mod tests {
 
     #[test]
     fn unified_rows_group_contiguous_deletions_before_additions() {
-        let make = |index: usize, is_hunk: bool, is_change: bool, old_line: Option<u32>, new_line: Option<u32>| DiffRenderRow {
+        let make = |index: usize,
+                    is_hunk: bool,
+                    is_change: bool,
+                    old_line: Option<u32>,
+                    new_line: Option<u32>| DiffRenderRow {
             index,
             hunk_index: 0,
             hunk_row_index: if is_hunk { None } else { Some(index) },
@@ -940,13 +940,34 @@ mod tests {
         assert_eq!(
             unified,
             vec![
-                UnifiedDiffRow { source_row_idx: 0, kind: UnifiedDiffRowKind::HunkHeader },
-                UnifiedDiffRow { source_row_idx: 1, kind: UnifiedDiffRowKind::Context },
-                UnifiedDiffRow { source_row_idx: 2, kind: UnifiedDiffRowKind::Deletion },
-                UnifiedDiffRow { source_row_idx: 3, kind: UnifiedDiffRowKind::Deletion },
-                UnifiedDiffRow { source_row_idx: 2, kind: UnifiedDiffRowKind::Addition },
-                UnifiedDiffRow { source_row_idx: 3, kind: UnifiedDiffRowKind::Addition },
-                UnifiedDiffRow { source_row_idx: 4, kind: UnifiedDiffRowKind::Context },
+                UnifiedDiffRow {
+                    source_row_idx: 0,
+                    kind: UnifiedDiffRowKind::HunkHeader
+                },
+                UnifiedDiffRow {
+                    source_row_idx: 1,
+                    kind: UnifiedDiffRowKind::Context
+                },
+                UnifiedDiffRow {
+                    source_row_idx: 2,
+                    kind: UnifiedDiffRowKind::Deletion
+                },
+                UnifiedDiffRow {
+                    source_row_idx: 3,
+                    kind: UnifiedDiffRowKind::Deletion
+                },
+                UnifiedDiffRow {
+                    source_row_idx: 2,
+                    kind: UnifiedDiffRowKind::Addition
+                },
+                UnifiedDiffRow {
+                    source_row_idx: 3,
+                    kind: UnifiedDiffRowKind::Addition
+                },
+                UnifiedDiffRow {
+                    source_row_idx: 4,
+                    kind: UnifiedDiffRowKind::Context
+                },
             ]
         );
     }
@@ -963,9 +984,15 @@ mod tests {
 
         // Fill beyond MAX_CACHED_DIFF_SESSIONS and confirm oldest entries are evicted.
         for i in 0..(MAX_CACHED_DIFF_SESSIONS + 5) {
-            reg.put_diff(make_session(&format!("diff:repo-a:workingTree:hunks:f{i}.rs"), "repo-a"));
+            reg.put_diff(make_session(
+                &format!("diff:repo-a:workingTree:hunks:f{i}.rs"),
+                "repo-a",
+            ));
         }
-        assert!(reg.get_diff("diff:repo-a:workingTree:hunks:f0.rs").is_none());
+        assert!(
+            reg.get_diff("diff:repo-a:workingTree:hunks:f0.rs")
+                .is_none()
+        );
         assert!(
             reg.get_diff(&format!(
                 "diff:repo-a:workingTree:hunks:f{}.rs",
@@ -975,8 +1002,14 @@ mod tests {
         );
 
         // Insert immutable commit diff + another repo's worktree diff.
-        reg.put_diff(make_session("commit-diff:repo-a:abc123:hunks:main.rs", "repo-a"));
-        reg.put_diff(make_session("diff:repo-b:workingTree:hunks:other.rs", "repo-b"));
+        reg.put_diff(make_session(
+            "commit-diff:repo-a:abc123:hunks:main.rs",
+            "repo-a",
+        ));
+        reg.put_diff(make_session(
+            "diff:repo-b:workingTree:hunks:other.rs",
+            "repo-b",
+        ));
 
         // Invalidating repo-a worktree diffs clears repo-a workingTree/index entries
         // while preserving immutable commit diffs and repo-b entries.
@@ -988,7 +1021,13 @@ mod tests {
             ))
             .is_none()
         );
-        assert!(reg.get_diff("commit-diff:repo-a:abc123:hunks:main.rs").is_some());
-        assert!(reg.get_diff("diff:repo-b:workingTree:hunks:other.rs").is_some());
+        assert!(
+            reg.get_diff("commit-diff:repo-a:abc123:hunks:main.rs")
+                .is_some()
+        );
+        assert!(
+            reg.get_diff("diff:repo-b:workingTree:hunks:other.rs")
+                .is_some()
+        );
     }
 }

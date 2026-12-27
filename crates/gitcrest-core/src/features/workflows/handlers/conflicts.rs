@@ -49,7 +49,7 @@ pub(in crate::features::workflows) async fn read_workflow_conflict_file(
             "The workflow task is no longer available.",
         )
     })?;
-    let Some(task_operation) =
+    let Some(_task_operation) =
         crate::features::workflows::recovery::workflow_operation_for_task(&task.operation)
     else {
         return Err(ApiError::new(
@@ -80,7 +80,11 @@ pub(in crate::features::workflows) async fn read_workflow_conflict_file(
         &target.repository_path,
     )
     .await?;
-    if preview.operation != task_operation || !preview.conflicted_paths.contains(&query.path) {
+    if !crate::features::workflows::recovery::task_matches_operation(
+        &task.operation,
+        preview.operation,
+    ) || !preview.conflicted_paths.contains(&query.path)
+    {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
             ApiErrorCode::WorkflowRecoveryStale,
@@ -174,7 +178,7 @@ async fn read_reviewed_conflict_for_suggestion(
             "The workflow task is no longer available.",
         )
     })?;
-    let Some(task_operation) =
+    let Some(_task_operation) =
         crate::features::workflows::recovery::workflow_operation_for_task(&task.operation)
     else {
         return Err(ApiError::new(
@@ -185,7 +189,10 @@ async fn read_reviewed_conflict_for_suggestion(
     };
     if task.repo_id.as_deref() != Some(repo_id)
         || task.status != TaskStatus::WaitingForInput
-        || task_operation != request.expected_operation
+        || !crate::features::workflows::recovery::task_matches_operation(
+            &task.operation,
+            request.expected_operation,
+        )
     {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
@@ -709,7 +716,7 @@ async fn inspect_waiting_conflict(
             "The waiting workflow task is unavailable.",
         )
     })?;
-    let task_operation =
+    let _task_operation =
         crate::features::workflows::recovery::workflow_operation_for_task(&task.operation)
             .ok_or_else(|| {
                 ApiError::new(
@@ -737,8 +744,10 @@ async fn inspect_waiting_conflict(
         &target.repository_path,
     )
     .await?;
-    if preview.operation != task_operation
-        || !preview.conflicted_paths.iter().any(|entry| entry == path)
+    if !crate::features::workflows::recovery::task_matches_operation(
+        &task.operation,
+        preview.operation,
+    ) || !preview.conflicted_paths.iter().any(|entry| entry == path)
     {
         return Err(ApiError::new(
             StatusCode::CONFLICT,

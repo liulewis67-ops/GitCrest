@@ -186,7 +186,12 @@ impl GitCommandService {
         if !applied_cleanly {
             if let Err(error) = run_command(
                 &self.git_program,
-                vec!["stash".into(), "apply".into(), "--quiet".into(), stash.into()],
+                vec![
+                    "stash".into(),
+                    "apply".into(),
+                    "--quiet".into(),
+                    stash.into(),
+                ],
                 None,
                 None,
                 Vec::new(),

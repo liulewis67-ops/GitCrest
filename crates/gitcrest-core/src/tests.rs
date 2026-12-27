@@ -9582,7 +9582,11 @@ async fn branch_switch_carry_changes_preserves_and_restores_overlapping_edits_wi
     git(&["init", "--quiet"]);
     git(&["config", "user.name", "GitCrest Test"]);
     git(&["config", "user.email", "gitcrest-test@example.invalid"]);
-    std::fs::write(root.join("shared.txt"), "line1\nline2\nline3\nline4\nline5\n").unwrap();
+    std::fs::write(
+        root.join("shared.txt"),
+        "line1\nline2\nline3\nline4\nline5\n",
+    )
+    .unwrap();
     git(&["add", "."]);
     git(&["commit", "--quiet", "-m", "base"]);
     let base_branch = git(&["branch", "--show-current"]);
@@ -9764,7 +9768,10 @@ async fn pull_with_preserve_changes_carries_local_edits_across_rebase() {
     std::fs::create_dir(&local).unwrap();
     run(&local, &["init", "--quiet"]);
     run(&local, &["config", "user.name", "GitCrest Test"]);
-    run(&local, &["config", "user.email", "gitcrest-test@example.invalid"]);
+    run(
+        &local,
+        &["config", "user.email", "gitcrest-test@example.invalid"],
+    );
     std::fs::write(local.join("app.txt"), "line1\nline2\nline3\nline4\nline5\n").unwrap();
     run(&local, &["add", "."]);
     run(&local, &["commit", "--quiet", "-m", "initial"]);
@@ -9774,13 +9781,22 @@ async fn pull_with_preserve_changes_carries_local_edits_across_rebase() {
 
     // Peer pushes an upstream commit touching line5.
     let clone_out = std::process::Command::new("git")
-        .args(["clone", "--quiet", bare.to_str().unwrap(), peer.to_str().unwrap()])
+        .args([
+            "clone",
+            "--quiet",
+            bare.to_str().unwrap(),
+            peer.to_str().unwrap(),
+        ])
         .output()
         .unwrap();
     assert!(clone_out.status.success());
     run(&peer, &["config", "user.name", "Peer"]);
     run(&peer, &["config", "user.email", "peer@example.invalid"]);
-    std::fs::write(peer.join("app.txt"), "line1\nline2\nline3\nline4\nline5-remote\n").unwrap();
+    std::fs::write(
+        peer.join("app.txt"),
+        "line1\nline2\nline3\nline4\nline5-remote\n",
+    )
+    .unwrap();
     run(&peer, &["commit", "-am", "remote edit"]);
     run(&peer, &["push", "origin", &branch]);
 
@@ -9788,7 +9804,11 @@ async fn pull_with_preserve_changes_carries_local_edits_across_rebase() {
     run(&local, &["fetch", "origin"]);
     let local_oid = run(&local, &["rev-parse", "HEAD"]);
     let tracking_oid = run(&local, &["rev-parse", &format!("origin/{branch}")]);
-    std::fs::write(local.join("app.txt"), "line1-local\nline2\nline3\nline4\nline5\n").unwrap();
+    std::fs::write(
+        local.join("app.txt"),
+        "line1-local\nline2\nline3\nline4\nline5\n",
+    )
+    .unwrap();
     std::fs::write(local.join("draft.txt"), "draft\n").unwrap();
 
     let app = test_app(None);
@@ -9843,6 +9863,266 @@ async fn pull_with_preserve_changes_carries_local_edits_across_rebase() {
         "draft"
     );
     assert!(run(&local, &["stash", "list"]).is_empty());
+}
+
+#[tokio::test]
+async fn pull_merge_carry_restore_conflict_can_be_read_saved_resolved_and_completed() {
+    let directory = tempfile::tempdir().unwrap();
+    let local = directory.path().join("local");
+    let peer = directory.path().join("peer");
+    let bare = directory.path().join("origin.git");
+    std::fs::create_dir(&local).unwrap();
+    let run = |dir: &std::path::Path, args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).trim().to_owned()
+    };
+
+    run(&local, &["init"]);
+    run(&local, &["config", "user.name", "Local"]);
+    run(&local, &["config", "user.email", "local@example.invalid"]);
+    std::fs::write(local.join("app.txt"), "base-line\n").unwrap();
+    run(&local, &["add", "."]);
+    run(&local, &["commit", "-m", "initial"]);
+    let branch = run(&local, &["rev-parse", "--abbrev-ref", "HEAD"]);
+
+    let init_bare = std::process::Command::new("git")
+        .args(["init", "--bare"])
+        .arg(&bare)
+        .output()
+        .unwrap();
+    assert!(init_bare.status.success());
+    run(&local, &["remote", "add", "origin", bare.to_str().unwrap()]);
+    run(&local, &["push", "-u", "origin", &branch]);
+
+    let clone_out = std::process::Command::new("git")
+        .args(["clone", bare.to_str().unwrap(), peer.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(clone_out.status.success());
+    run(&peer, &["config", "user.name", "Peer"]);
+    run(&peer, &["config", "user.email", "peer@example.invalid"]);
+    std::fs::write(peer.join("app.txt"), "remote-change\n").unwrap();
+    run(&peer, &["commit", "-am", "remote edit"]);
+    run(&peer, &["push", "origin", &branch]);
+
+    run(&local, &["fetch", "origin"]);
+    let local_oid = run(&local, &["rev-parse", "HEAD"]);
+    let tracking_oid = run(&local, &["rev-parse", &format!("origin/{branch}")]);
+    // Conflicting uncommitted edit on the exact same line so carry-restore conflicts.
+    std::fs::write(local.join("app.txt"), "local-uncommitted-change\n").unwrap();
+
+    let app = test_app(None);
+    let opened = app
+        .clone()
+        .oneshot(json_request(
+            Method::POST,
+            "/api/v1/repositories",
+            &serde_json::json!({ "path": local }).to_string(),
+        ))
+        .await
+        .unwrap();
+    let body = to_bytes(opened.into_body(), usize::MAX).await.unwrap();
+    let repo_id = serde_json::from_slice::<serde_json::Value>(&body).unwrap()["repoId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let pulled = app
+        .clone()
+        .oneshot(json_request(
+            Method::POST,
+            &format!("/api/v1/repositories/{repo_id}/pull"),
+            &serde_json::json!({
+                "expectedLocalOid": local_oid,
+                "expectedTrackingOid": tracking_oid,
+                "strategy": "merge",
+                "preserveChanges": true
+            })
+            .to_string(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(pulled.status(), StatusCode::ACCEPTED);
+    let body = to_bytes(pulled.into_body(), usize::MAX).await.unwrap();
+    let pull_task_id = serde_json::from_slice::<serde_json::Value>(&body).unwrap()["taskId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let settled = wait_for_task_status(&app, &pull_task_id, "waitingForInput").await;
+    assert_eq!(settled["status"], "waitingForInput");
+
+    // 1. Preflight succeeds and reports resolveConflicts.
+    let preflight_resp = app
+        .clone()
+        .oneshot(request(
+            &format!(
+                "/api/v1/repositories/{repo_id}/workflows/recovery-preflight?taskId={pull_task_id}"
+            ),
+            Some(WRITE_TOKEN),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(preflight_resp.status(), StatusCode::OK);
+    let preflight: serde_json::Value = serde_json::from_slice(
+        &to_bytes(preflight_resp.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(preflight["operation"], "resolveConflicts");
+    assert_eq!(preflight["headOid"], tracking_oid);
+    assert_eq!(preflight["conflictedPaths"], serde_json::json!(["app.txt"]));
+
+    // 2. Reading the conflicted file succeeds.
+    let read_resp = app
+        .clone()
+        .oneshot(request(
+            &format!(
+                "/api/v1/repositories/{repo_id}/workflows/conflicts/file?taskId={pull_task_id}&path=app.txt"
+            ),
+            Some(WRITE_TOKEN),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(read_resp.status(), StatusCode::OK);
+    let conflict_file: serde_json::Value =
+        serde_json::from_slice(&to_bytes(read_resp.into_body(), usize::MAX).await.unwrap())
+            .unwrap();
+    let result_rev = conflict_file["resultRevision"].as_str().unwrap().to_owned();
+
+    // 3. Saving resolved content succeeds.
+    let save_resp = app
+        .clone()
+        .oneshot(json_request(
+            Method::PUT,
+            &format!("/api/v1/repositories/{repo_id}/workflows/conflicts/file"),
+            &serde_json::json!({
+                "taskId": pull_task_id,
+                "path": "app.txt",
+                "expectedOperation": "resolveConflicts",
+                "expectedHeadOid": tracking_oid,
+                "expectedResultRevision": result_rev,
+                "content": "merged-both-changes\n"
+            })
+            .to_string(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(save_resp.status(), StatusCode::ACCEPTED);
+    let save_task_id = serde_json::from_slice::<serde_json::Value>(
+        &to_bytes(save_resp.into_body(), usize::MAX).await.unwrap(),
+    )
+    .unwrap()["taskId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        wait_for_task(&app, &save_task_id).await["status"],
+        "succeeded"
+    );
+
+    // Re-read to get updated resultRevision, then mark resolved.
+    let reread = app
+        .clone()
+        .oneshot(request(
+            &format!(
+                "/api/v1/repositories/{repo_id}/workflows/conflicts/file?taskId={pull_task_id}&path=app.txt"
+            ),
+            Some(WRITE_TOKEN),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(reread.status(), StatusCode::OK);
+    let new_rev = serde_json::from_slice::<serde_json::Value>(
+        &to_bytes(reread.into_body(), usize::MAX).await.unwrap(),
+    )
+    .unwrap()["resultRevision"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let resolve_resp = app
+        .clone()
+        .oneshot(json_request(
+            Method::POST,
+            &format!("/api/v1/repositories/{repo_id}/workflows/conflicts/resolved"),
+            &serde_json::json!({
+                "taskId": pull_task_id,
+                "path": "app.txt",
+                "expectedOperation": "resolveConflicts",
+                "expectedHeadOid": tracking_oid,
+                "expectedResultRevision": new_rev
+            })
+            .to_string(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resolve_resp.status(), StatusCode::ACCEPTED);
+    let resolve_task_id = serde_json::from_slice::<serde_json::Value>(
+        &to_bytes(resolve_resp.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    )
+    .unwrap()["taskId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        wait_for_task(&app, &resolve_task_id).await["status"],
+        "succeeded"
+    );
+
+    // 4. Continue workflow recovery completes the waiting pull task.
+    let recover_resp = app
+        .clone()
+        .oneshot(json_request(
+            Method::POST,
+            &format!("/api/v1/repositories/{repo_id}/workflows/recovery"),
+            &serde_json::json!({
+                "taskId": pull_task_id,
+                "action": "continue",
+                "expectedOperation": "resolveConflicts",
+                "expectedHeadOid": tracking_oid,
+                "expectedConflictedPaths": []
+            })
+            .to_string(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(recover_resp.status(), StatusCode::ACCEPTED);
+    let recover_task_id = serde_json::from_slice::<serde_json::Value>(
+        &to_bytes(recover_resp.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    )
+    .unwrap()["taskId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        wait_for_task(&app, &recover_task_id).await["status"],
+        "succeeded"
+    );
+    assert_eq!(
+        wait_for_task(&app, &pull_task_id).await["status"],
+        "succeeded"
+    );
+    assert_eq!(
+        std::fs::read_to_string(local.join("app.txt"))
+            .unwrap()
+            .replace("\r\n", "\n"),
+        "merged-both-changes\n"
+    );
 }
 
 #[tokio::test]

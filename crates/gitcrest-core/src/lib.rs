@@ -38,8 +38,8 @@ pub use engine::{
     RebaseTodoEntry, RemoteBranchDeletePreviewSummary, RemoteInfo, RemoteListSummary,
     ResetPreviewSummary, ScopedCoreHandle, ShelfApplyPreviewSummary, ShelfDetailSummary,
     ShelfSummary, SigningSummary, SigningTestSummary, StashImportSummary, StashPreviewSummary,
-    StashSummary, WindowCapability, WorkflowAdoptionSummary,
-    WorkflowParentSummary, WorkflowPreflightSummary, WorkflowRecoverySummary,
+    StashSummary, WindowCapability, WorkflowAdoptionSummary, WorkflowParentSummary,
+    WorkflowPreflightSummary, WorkflowRecoverySummary,
 };
 pub use events::envelope::EventEnvelope;
 pub use features::{

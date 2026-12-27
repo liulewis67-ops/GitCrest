@@ -1,6 +1,6 @@
 use gitcrest_syntax::{
-    analyze_file_diff, CodeReviewResult, DiffDocumentInput, DiffHunkInput, DiffRowInput,
-    StructureChangeStatus,
+    CodeReviewResult, DiffDocumentInput, DiffHunkInput, DiffRowInput, StructureChangeStatus,
+    analyze_file_diff,
 };
 use nsh_core::prelude::JsObject;
 

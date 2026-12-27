@@ -10,11 +10,7 @@ use crate::{
 
 pub(crate) fn workflow_operation_for_task(operation: &str) -> Option<WorkflowOperation> {
     match operation {
-        "resolveConflicts"
-        | "stashApply"
-        | "stashPop"
-        | "branchSwitch"
-        | "branchSwitchCommit"
+        "resolveConflicts" | "stashApply" | "stashPop" | "branchSwitch" | "branchSwitchCommit"
         | "branchSwitchRemote" => Some(WorkflowOperation::ResolveConflicts),
         "merge" | "pullMerge" | "pullMergeCarry" => Some(WorkflowOperation::Merge),
         "cherryPick" => Some(WorkflowOperation::CherryPick),
@@ -24,6 +20,12 @@ pub(crate) fn workflow_operation_for_task(operation: &str) -> Option<WorkflowOpe
         value if stash_apply_recovery(value).is_some() => Some(WorkflowOperation::ResolveConflicts),
         _ => None,
     }
+}
+
+pub(crate) fn task_matches_operation(task_operation: &str, operation: WorkflowOperation) -> bool {
+    workflow_operation_for_task(task_operation) == Some(operation)
+        || (matches!(task_operation, "pullMergeCarry" | "pullRebaseCarry")
+            && operation == WorkflowOperation::ResolveConflicts)
 }
 
 pub(crate) fn stash_apply_recovery(operation: &str) -> Option<(&str, &str)> {

@@ -4,12 +4,12 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
         Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
 };
 
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
 static FILE_WRITE_LOCK: Mutex<()> = Mutex::new(());
 static TMP_SEQ: AtomicU64 = AtomicU64::new(1);
@@ -547,12 +547,11 @@ fn extract_delimited_utf8_for_key(key: &str, slice: &[u8]) -> Option<String> {
 fn is_plausible_value_for_key(key: &str, val: &str) -> bool {
     match key {
         "gitcrest-locale" => val == "en" || val == "zh",
-        "gitcrest-sidebar-width"
-        | "gitcrest-details-width"
-        | "gitcrest-history-graph-height" => val
-            .trim()
-            .parse::<f64>()
-            .is_ok_and(|n| n.is_finite() && n > 100.0 && n < 2000.0),
+        "gitcrest-sidebar-width" | "gitcrest-details-width" | "gitcrest-history-graph-height" => {
+            val.trim()
+                .parse::<f64>()
+                .is_ok_and(|n| n.is_finite() && n > 100.0 && n < 2000.0)
+        }
         _ => serde_json::from_str::<Value>(val)
             .map(|v| v.is_object())
             .unwrap_or(false),
@@ -670,10 +669,8 @@ mod tests {
 
     #[test]
     fn atomic_write_replaces_existing_file_cleanly() {
-        let dir = std::env::temp_dir().join(format!(
-            "gitcrest-atomic-write-test-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("gitcrest-atomic-write-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let target = dir.join("preferences.json");
@@ -690,9 +687,13 @@ mod tests {
     fn snappy_decompress_handles_literals_and_copies() {
         // Uncompressed length 10 ("abcdeabcde"): literal 5 bytes "abcde", then copy-1 len=5 offset=5.
         let compressed: Vec<u8> = vec![
-            10,           // varint length = 10
-            (4 << 2),     // literal len=5
-            b'a', b'b', b'c', b'd', b'e',
+            10,       // varint length = 10
+            (4 << 2), // literal len=5
+            b'a',
+            b'b',
+            b'c',
+            b'd',
+            b'e',
             (1 << 2) | 1, // copy-1 len=4+1=5, offset high=0
             5,            // offset low=5
         ];

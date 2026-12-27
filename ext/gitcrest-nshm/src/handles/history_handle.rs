@@ -2,8 +2,8 @@ use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 use gitcrest_core::{
-    layout::{CommitGraphNodeInput, IncrementalCommitGraphLayout},
     CommitPage, RefSnapshot,
+    layout::{CommitGraphNodeInput, IncrementalCommitGraphLayout},
 };
 use nsh_core::prelude::JsObject;
 

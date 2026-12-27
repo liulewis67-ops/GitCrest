@@ -145,7 +145,10 @@ END\n"
         .status();
     match status {
         Ok(s) if s.success() && res_file.is_file() => {
-            println!("cargo:rustc-link-arg-bin=gitcrest-desktop={}", res_file.display());
+            println!(
+                "cargo:rustc-link-arg-bin=gitcrest-desktop={}",
+                res_file.display()
+            );
         }
         Ok(s) => {
             println!("cargo:warning=rc.exe exited with status {s}; Windows icon not embedded");

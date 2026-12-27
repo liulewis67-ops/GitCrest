@@ -1020,6 +1020,77 @@ impl ScopedCoreHandle {
         Ok(task)
     }
 
+    /// Wait for a conflict-session-scoped action task (save, mark resolved, choose side,
+    /// or workflow recovery) to settle out of `Queued`/`Running` state.
+    pub async fn wait_conflict_action_task(
+        &self,
+        repo_id: &str,
+        session_task_id: &str,
+        action_task_id: &str,
+        timeout_ms: u64,
+    ) -> Result<TaskSnapshot, EngineError> {
+        self.require_conflict_session(repo_id, session_task_id)?;
+        let initial = self
+            .engine
+            .state
+            .tasks
+            .get(action_task_id)
+            .await
+            .ok_or_else(|| EngineError::Api {
+                status: 404,
+                message: "The conflict action task is no longer available.".to_owned(),
+            })?;
+        let allowed_op = action_task_id == session_task_id
+            || matches!(
+                initial.operation.as_str(),
+                "workflowConflictSave"
+                    | "workflowConflictResolved"
+                    | "workflowContinue"
+                    | "workflowSkip"
+                    | "workflowAbort"
+            );
+        if initial.repo_id.as_deref() != Some(repo_id) || !allowed_op {
+            return Err(EngineError::PermissionDenied(
+                "Window capability does not grant access to this task",
+            ));
+        }
+        let is_settled =
+            |status: TaskStatus| !matches!(status, TaskStatus::Queued | TaskStatus::Running);
+        if is_settled(initial.status) {
+            return Ok(initial);
+        }
+        let mut rx = self.engine.state.events.subscribe();
+        let deadline = tokio::time::Instant::now()
+            + std::time::Duration::from_millis(timeout_ms.clamp(1_000, 120_000));
+        loop {
+            if let Some(current) = self.engine.state.tasks.get(action_task_id).await {
+                if is_settled(current.status) {
+                    return Ok(current);
+                }
+            } else {
+                return Err(EngineError::Api {
+                    status: 404,
+                    message: "The conflict action task is no longer available.".to_owned(),
+                });
+            }
+            let now = tokio::time::Instant::now();
+            if now >= deadline {
+                return self
+                    .engine
+                    .state
+                    .tasks
+                    .get(action_task_id)
+                    .await
+                    .ok_or_else(|| EngineError::Api {
+                        status: 404,
+                        message: "The conflict action task timed out.".to_owned(),
+                    });
+            }
+            let step = (deadline - now).min(std::time::Duration::from_millis(150));
+            let _ = tokio::time::timeout(step, rx.recv()).await;
+        }
+    }
+
     // === Workflow Preflight / Interactive Rebase / Reset Preflight / Durable Operations ===
 
     pub async fn preflight_workflow(
@@ -1142,7 +1213,9 @@ impl ScopedCoreHandle {
                 if full_ref.is_empty() {
                     return Err(EngineError::Api {
                         status: 400,
-                        message: "expected_head_identity_ref is required when head identity is branch.".to_owned(),
+                        message:
+                            "expected_head_identity_ref is required when head identity is branch."
+                                .to_owned(),
                     });
                 }
                 Some(WorkflowHeadIdentityDto::Branch {
@@ -2139,10 +2212,7 @@ impl ScopedCoreHandle {
 
     /// Return the effective pipeline execution mode (`"temporaryWorktree"` | `"switchInPlace"`)
     /// for a repository.
-    pub async fn get_pipeline_execution_mode(
-        &self,
-        repo_id: &str,
-    ) -> Result<String, EngineError> {
+    pub async fn get_pipeline_execution_mode(&self, repo_id: &str) -> Result<String, EngineError> {
         self.require_repo_read(repo_id)?;
         let store = self.engine.state.pipeline_store.clone();
         let rid = repo_id.to_owned();
@@ -2169,7 +2239,12 @@ impl ScopedCoreHandle {
 
     pub async fn export_pipeline_rules_json(&self, repo_id: &str) -> Result<String, EngineError> {
         self.require_repo_read(repo_id)?;
-        let rules = self.engine.state.pipelines.list_project_rules(repo_id).await?;
+        let rules = self
+            .engine
+            .state
+            .pipelines
+            .list_project_rules(repo_id)
+            .await?;
         Ok(sharing::render_document(&sharing::export_document(&rules)))
     }
 
@@ -2181,7 +2256,12 @@ impl ScopedCoreHandle {
             .repository_targets
             .read_target(repo_id)
             .await?;
-        let rules = self.engine.state.pipelines.list_project_rules(repo_id).await?;
+        let rules = self
+            .engine
+            .state
+            .pipelines
+            .list_project_rules(repo_id)
+            .await?;
         let text = sharing::render_document(&sharing::export_document(&rules));
         let folder = target.join(sharing::RULES_FILE_DIRECTORY);
         let dest = folder.join(sharing::RULES_FILE_NAME);
@@ -2241,12 +2321,13 @@ impl ScopedCoreHandle {
                 let path = target
                     .join(sharing::RULES_FILE_DIRECTORY)
                     .join(sharing::RULES_FILE_NAME);
-                let meta = tokio::fs::symlink_metadata(&path).await.map_err(|_| {
-                    EngineError::Api {
-                        status: 404,
-                        message: "This repository has no .gitcrest/pipelines.json.".to_owned(),
-                    }
-                })?;
+                let meta =
+                    tokio::fs::symlink_metadata(&path)
+                        .await
+                        .map_err(|_| EngineError::Api {
+                            status: 404,
+                            message: "This repository has no .gitcrest/pipelines.json.".to_owned(),
+                        })?;
                 if !meta.is_file() {
                     return Err(EngineError::Api {
                         status: 400,
@@ -2283,7 +2364,12 @@ impl ScopedCoreHandle {
                 }
             },
         })?;
-        let existing = self.engine.state.pipelines.list_project_rules(repo_id).await?;
+        let existing = self
+            .engine
+            .state
+            .pipelines
+            .list_project_rules(repo_id)
+            .await?;
         let merged = sharing::merge_imported(&existing, &document.rules).map_err(|err| {
             EngineError::Api {
                 status: 400,

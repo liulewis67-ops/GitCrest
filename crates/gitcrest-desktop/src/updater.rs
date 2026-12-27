@@ -4,7 +4,7 @@
 
 #[allow(unused_imports)]
 pub use gitcrest_nshm::updater::{
-    canonicalize_linux_update_manifest, check_for_updates, current_platform_name,
-    get_cached_update_status, is_newer_version, read_embedded_linux_public_key,
-    verify_linux_update_manifest_signature, UpdateStatusDto, CURRENT_VERSION,
+    CURRENT_VERSION, UpdateStatusDto, canonicalize_linux_update_manifest, check_for_updates,
+    current_platform_name, get_cached_update_status, is_newer_version,
+    read_embedded_linux_public_key, verify_linux_update_manifest_signature,
 };

@@ -15,45 +15,47 @@ use tokio::sync::{oneshot, watch};
 
 use crate::{
     handles::{
-        conflict_handle::{open_conflict_file_session, ConflictSessionMetaDto},
-        diff_handle::{read_diff_structure_outline, StructureOutlineItemDto},
-        events_bridge::{spawn_event_bus_bridge, RepoEventDto, EVENT_BRIDGE},
-        history_handle::{load_real_history_page, read_commit_slice, CommitRowDto, HistoryPageMetaDto},
+        conflict_handle::{ConflictSessionMetaDto, open_conflict_file_session},
+        diff_handle::{StructureOutlineItemDto, read_diff_structure_outline},
+        events_bridge::{EVENT_BRIDGE, RepoEventDto, spawn_event_bus_bridge},
+        history_handle::{
+            CommitRowDto, HistoryPageMetaDto, load_real_history_page, read_commit_slice,
+        },
         phase3_dtos::{
-            blame_to_dtos, commit_detail_to_dto, commit_patch_to_dto, compare_result_to_dto,
-            created_tag_to_dto, ignore_rule_to_dto, image_diff_to_dto, reflog_page_to_dto,
-            submodule_to_dto, suggestion_to_dto, tag_page_to_dtos, worktree_to_dto, BlameLineDto,
-            CommitDetailDto, CommitPatchDto, CommitSuggestionDto, CompareResultDto,
+            BlameLineDto, CommitDetailDto, CommitPatchDto, CommitSuggestionDto, CompareResultDto,
             DiffOpenResultDto, IgnoreRuleDto, ImageDiffDto, ReflogPageDto, SubmoduleDto, TagDto,
-            WorktreeDto,
+            WorktreeDto, blame_to_dtos, commit_detail_to_dto, commit_patch_to_dto,
+            compare_result_to_dto, created_tag_to_dto, ignore_rule_to_dto, image_diff_to_dto,
+            reflog_page_to_dto, submodule_to_dto, suggestion_to_dto, tag_page_to_dtos,
+            worktree_to_dto,
         },
         phase4_dtos::{
-            account_to_dto, ai_provider_test_to_dto, ai_settings_to_dto,
-            branch_switch_preflight_to_dto, conflict_suggestion_to_dto, credential_to_dto,
-            device_flow_to_dto, durable_operation_to_dto, identity_to_dto,
+            AccountItemDto, AiProviderTestDto, AiSettingsDto, BranchSwitchPreflightDto,
+            ConflictActionStateDto, ConflictSuggestionDto, CredentialStatusDto, DeviceFlowDto,
+            DurableOperationDto, IdentityDto, OperationActionResultDto, PipelineImportDto,
+            PipelineRuleDto, PipelineRunDto, PullPreflightDto, PushPreflightDto, RebasePreviewDto,
+            RemoteBranchDeletePreviewDto, RemoteListDto, RemoteTagPreviewDto, ResetPreviewDto,
+            ShelfApplyPreviewDto, ShelfDetailDto, ShelfItemDto, SigningDto, SigningTestDto,
+            StashImportDto, StashItemDto, StashPreviewDto, WorkflowAdoptionDto,
+            WorkflowPreflightDto, WorkflowRecoveryDto, account_to_dto, ai_provider_test_to_dto,
+            ai_settings_to_dto, branch_switch_preflight_to_dto, conflict_suggestion_to_dto,
+            credential_to_dto, device_flow_to_dto, durable_operation_to_dto, identity_to_dto,
             opt_task_to_action_result, pipeline_import_to_dto, pipeline_rule_to_dto,
             pipeline_run_to_dto, pull_preflight_to_dto, push_preflight_to_dto,
             rebase_preview_to_dto, remote_branch_delete_preview_to_dto, remote_list_to_dto,
-            remote_tag_preview_to_dto, reset_preview_to_dto, shelf_apply_preview_to_dto, shelf_detail_to_dto, shelf_to_dto,
-            signing_test_to_dto, signing_to_dto, stash_import_to_dto, stash_preview_to_dto,
-            stash_to_dto, workflow_adoption_to_dto, workflow_preflight_to_dto,
-            workflow_recovery_to_dto, AccountItemDto, AiProviderTestDto, AiSettingsDto,
-            BranchSwitchPreflightDto, ConflictActionStateDto, ConflictSuggestionDto,
-            CredentialStatusDto, DeviceFlowDto, DurableOperationDto, IdentityDto,
-            OperationActionResultDto, PipelineImportDto, PipelineRuleDto, PipelineRunDto,
-            PullPreflightDto, PushPreflightDto, RebasePreviewDto, RemoteBranchDeletePreviewDto,
-            RemoteListDto, RemoteTagPreviewDto, ResetPreviewDto, ShelfApplyPreviewDto, ShelfDetailDto, ShelfItemDto,
-            SigningDto, SigningTestDto, StashImportDto, StashItemDto, StashPreviewDto,
-            WorkflowAdoptionDto, WorkflowPreflightDto, WorkflowRecoveryDto,
+            remote_tag_preview_to_dto, reset_preview_to_dto, shelf_apply_preview_to_dto,
+            shelf_detail_to_dto, shelf_to_dto, signing_test_to_dto, signing_to_dto,
+            stash_import_to_dto, stash_preview_to_dto, stash_to_dto, workflow_adoption_to_dto,
+            workflow_preflight_to_dto, workflow_recovery_to_dto,
         },
-        status_handle::{StatusSummaryDto, VirtualStatusRow, STATUS_HANDLE},
+        status_handle::{STATUS_HANDLE, StatusSummaryDto, VirtualStatusRow},
     },
     host_commands::{
-        send_host_command, ConflictWindowOpenRequest, DiffWindowOpenRequest, HostCommand,
+        ConflictWindowOpenRequest, DiffWindowOpenRequest, HostCommand, send_host_command,
     },
     sessions::{
-        apply_conflict_action, build_benchmark_diff, build_benchmark_graph,
-        build_diff_session_from_document, build_sample_conflict, describe_eol, SESSIONS,
+        SESSIONS, apply_conflict_action, build_benchmark_diff, build_benchmark_graph,
+        build_diff_session_from_document, build_sample_conflict, describe_eol,
     },
 };
 
@@ -312,9 +314,7 @@ pub fn init_host_runtime(
 
 /// Acquire a capability-scoped `ScopedCoreHandle` for secondary native windows (`DiffReadOnly` / `ConflictSession`).
 pub fn scoped_core_handle(capability: WindowCapability) -> Option<ScopedCoreHandle> {
-    HOST_RUNTIME
-        .get()
-        .map(|rt| rt.engine.scoped(capability))
+    HOST_RUNTIME.get().map(|rt| rt.engine.scoped(capability))
 }
 
 pub fn record_first_frame_ms(ms: f64) {
@@ -385,17 +385,14 @@ fn require_repo_read_capability(repo_id: &str) -> Result<WindowCapability, Strin
         | WindowCapability::ConflictSession {
             repo_id: allowed, ..
         } if allowed == repo_id => Ok(cap),
-        WindowCapability::DiffReadOnly { .. } | WindowCapability::ConflictSession { .. } => {
-            Err("Permission denied: WindowCapability does not grant access to this repository"
-                .to_owned())
-        }
+        WindowCapability::DiffReadOnly { .. } | WindowCapability::ConflictSession { .. } => Err(
+            "Permission denied: WindowCapability does not grant access to this repository"
+                .to_owned(),
+        ),
     }
 }
 
-fn require_conflict_capability(
-    repo_id: &str,
-    task_id: &str,
-) -> Result<WindowCapability, String> {
+fn require_conflict_capability(repo_id: &str, task_id: &str) -> Result<WindowCapability, String> {
     let cap = caller_capability()?;
     match &cap {
         WindowCapability::MainReadWrite => Ok(cap),
@@ -599,10 +596,7 @@ impl GitCrest {
     }
 
     /// Refresh fast status snapshot for a repository into `StatusTableHandle`.
-    pub async fn refresh_status(
-        repo_id: String,
-        force: bool,
-    ) -> Result<StatusSummaryDto, String> {
+    pub async fn refresh_status(repo_id: String, force: bool) -> Result<StatusSummaryDto, String> {
         let runtime = require_runtime()?;
         let handle = caller_handle(runtime)?;
         let id_clone = repo_id.clone();
@@ -748,11 +742,7 @@ impl GitCrest {
     }
 
     /// Update file filter query & tree/flat mode inside `StatusTableHandle`.
-    pub fn set_status_filter(
-        repo_id: String,
-        query: String,
-        tree_mode: bool,
-    ) -> StatusSummaryDto {
+    pub fn set_status_filter(repo_id: String, query: String, tree_mode: bool) -> StatusSummaryDto {
         if !is_main_capability_soft() {
             return Self::status_summary(repo_id);
         }
@@ -897,7 +887,11 @@ impl GitCrest {
         let Some(arc) = SESSIONS.get_diff(&session_id) else {
             return Vec::new();
         };
-        let repo_id = arc.read().unwrap_or_else(|e| e.into_inner()).repo_id.clone();
+        let repo_id = arc
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .repo_id
+            .clone();
         if !can_read_repo_soft(&repo_id) {
             return Vec::new();
         }
@@ -991,8 +985,12 @@ impl GitCrest {
         let (page, refs) = runtime
             .tokio_handle
             .spawn(async move {
-                let page_fut =
-                    handle.list_commit_history(&id_clone, offset as usize, (limit as usize).clamp(1, 100), &filters);
+                let page_fut = handle.list_commit_history(
+                    &id_clone,
+                    offset as usize,
+                    (limit as usize).clamp(1, 100),
+                    &filters,
+                );
                 let refs_fut = handle.read_refs(&id_clone);
                 tokio::join!(page_fut, refs_fut)
             })
@@ -1004,7 +1002,9 @@ impl GitCrest {
         let append = offset > 0;
         let meta = runtime
             .tokio_handle
-            .spawn_blocking(move || load_real_history_page(&repo_id_bg, &page, refs.as_ref(), append))
+            .spawn_blocking(move || {
+                load_real_history_page(&repo_id_bg, &page, refs.as_ref(), append)
+            })
             .await
             .map_err(|e| format!("History layout worker failed: {e}"))?;
         STATE.send_modify(|s| {
@@ -1128,7 +1128,11 @@ impl GitCrest {
     }
 
     /// Subscribe to fine-grained desktop state revision updates.
-    pub fn on(event: String, listener: Callback<DesktopState>, cx: CallCx<'_>) -> Result<Stop, String> {
+    pub fn on(
+        event: String,
+        listener: Callback<DesktopState>,
+        cx: CallCx<'_>,
+    ) -> Result<Stop, String> {
         if event != "change" {
             return Err(format!("Unknown GitCrest event: `{event}`"));
         }
@@ -1194,13 +1198,25 @@ impl GitCrest {
         let held = listener.clone();
         cx.start(async move {
             let mut rx = EVENT_BRIDGE.subscribe();
-            while let Ok(ev) = rx.recv().await {
-                if ev.repo_id == repo_id || ev.event_type == "events.resync" {
-                    if let Some(cb) = held.borrow().as_ref() {
-                        cb.post(ev);
-                    } else {
-                        break;
+            loop {
+                match rx.recv().await {
+                    Ok(ev) => {
+                        if ev.repo_id == repo_id || ev.event_type == "events.resync" {
+                            if let Some(cb) = held.borrow().as_ref() {
+                                cb.post(ev);
+                            } else {
+                                break;
+                            }
+                        }
                     }
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                        if let Some(cb) = held.borrow().as_ref() {
+                            cb.post(EVENT_BRIDGE.make_resync_event(repo_id.clone(), skipped));
+                        } else {
+                            break;
+                        }
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                 }
             }
         });
@@ -1219,11 +1235,23 @@ impl GitCrest {
         let held = listener.clone();
         cx.start(async move {
             let mut rx = EVENT_BRIDGE.subscribe();
-            while let Ok(ev) = rx.recv().await {
-                if let Some(cb) = held.borrow().as_ref() {
-                    cb.post(ev);
-                } else {
-                    break;
+            loop {
+                match rx.recv().await {
+                    Ok(ev) => {
+                        if let Some(cb) = held.borrow().as_ref() {
+                            cb.post(ev);
+                        } else {
+                            break;
+                        }
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                        if let Some(cb) = held.borrow().as_ref() {
+                            cb.post(EVENT_BRIDGE.make_resync_event(String::new(), skipped));
+                        } else {
+                            break;
+                        }
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                 }
             }
         });
@@ -1362,10 +1390,7 @@ impl GitCrest {
     }
 
     /// Open a native OS save dialog and write text content (e.g., exported `.patch` file).
-    pub async fn save_text_file(
-        suggested_name: String,
-        content: String,
-    ) -> Result<String, String> {
+    pub async fn save_text_file(suggested_name: String, content: String) -> Result<String, String> {
         require_main_capability()?;
         let (tx, rx) = oneshot::channel();
         send_host_command(HostCommand::SaveTextFile {
@@ -1822,7 +1847,10 @@ impl GitCrest {
             .map_err(|e| e.to_string())?;
         SESSIONS.invalidate_repo_worktree_diffs(&repo_id_for_inval);
         if let Some(arc) = SESSIONS.get_diff(&session_id) {
-            arc.write().unwrap_or_else(|e| e.into_inner()).selected_rows.clear();
+            arc.write()
+                .unwrap_or_else(|e| e.into_inner())
+                .selected_rows
+                .clear();
         }
         Ok(task_to_dto(task))
     }
@@ -1883,7 +1911,9 @@ impl GitCrest {
                 .filter(|(_, r)| r.hunk_index == target_hunk)
                 .map(|(i, _)| i)
                 .collect();
-            guard.selected_rows.retain(|idx| !target_indices.contains(idx));
+            guard
+                .selected_rows
+                .retain(|idx| !target_indices.contains(idx));
         }
         Ok(task_to_dto(task))
     }
@@ -1992,7 +2022,11 @@ impl GitCrest {
         };
         let task = runtime
             .tokio_handle
-            .spawn(async move { handle.quick_shelve_paths(&repo_id, &name, effective_paths).await })
+            .spawn(async move {
+                handle
+                    .quick_shelve_paths(&repo_id, &name, effective_paths)
+                    .await
+            })
             .await
             .map_err(|e| format!("Shelve worker failed: {e}"))?
             .map_err(|e| e.to_string())?;
@@ -2086,8 +2120,12 @@ impl GitCrest {
         let (page, refs) = runtime
             .tokio_handle
             .spawn(async move {
-                let page_fut =
-                    handle.list_commit_history(&id_clone, offset as usize, (limit as usize).clamp(1, 100), &filters);
+                let page_fut = handle.list_commit_history(
+                    &id_clone,
+                    offset as usize,
+                    (limit as usize).clamp(1, 100),
+                    &filters,
+                );
                 let refs_fut = handle.read_refs(&id_clone);
                 tokio::join!(page_fut, refs_fut)
             })
@@ -2099,7 +2137,9 @@ impl GitCrest {
         let append = offset > 0;
         let meta = runtime
             .tokio_handle
-            .spawn_blocking(move || load_real_history_page(&repo_id_bg, &page, refs.as_ref(), append))
+            .spawn_blocking(move || {
+                load_real_history_page(&repo_id_bg, &page, refs.as_ref(), append)
+            })
             .await
             .map_err(|e| format!("History layout worker failed: {e}"))?;
         STATE.send_modify(|s| {
@@ -2306,7 +2346,11 @@ impl GitCrest {
         let handle = caller_handle(runtime)?;
         runtime
             .tokio_handle
-            .spawn(async move { handle.delete_tag(&repo_id, &name, &expected_target_oid).await })
+            .spawn(async move {
+                handle
+                    .delete_tag(&repo_id, &name, &expected_target_oid)
+                    .await
+            })
             .await
             .map_err(|e| format!("Delete tag worker failed: {e}"))?
             .map_err(|e| e.to_string())?;
@@ -2536,7 +2580,11 @@ impl GitCrest {
         block_index: i32,
     ) -> Result<ConflictActionStateDto, String> {
         verify_conflict_session_access(&session_id, None)?;
-        let block = if block_index < 0 { 0usize } else { block_index as usize };
+        let block = if block_index < 0 {
+            0usize
+        } else {
+            block_index as usize
+        };
         let (remaining_blocks, dirty, _can_undo, _can_redo, eol_summary) =
             apply_conflict_action(&session_id, &action, block)
                 .ok_or_else(|| "Conflict session not found".to_owned())?;
@@ -2749,9 +2797,9 @@ impl GitCrest {
             }
             Err(_ai_err) => {
                 // Offline/unconfigured AI fallback: compute deterministic 3-way smart merge in Rust.
-                let arc = SESSIONS
-                    .get_conflict(&session_id)
-                    .ok_or_else(|| "No AI provider configured and conflict session is closed.".to_owned())?;
+                let arc = SESSIONS.get_conflict(&session_id).ok_or_else(|| {
+                    "No AI provider configured and conflict session is closed.".to_owned()
+                })?;
                 let mut cloned_buf = arc.read().unwrap().buffer.clone();
                 let mut idx = 0usize;
                 while idx < cloned_buf.blocks().len() {
@@ -2799,6 +2847,29 @@ impl GitCrest {
             })
             .await
             .map_err(|e| format!("Workflow recovery worker failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(task_to_dto(task))
+    }
+
+    pub async fn wait_conflict_task(
+        repo_id: String,
+        session_task_id: String,
+        action_task_id: String,
+        timeout_ms: Option<u32>,
+    ) -> Result<TaskDto, String> {
+        let runtime = require_runtime()?;
+        let cap = require_conflict_capability(&repo_id, &session_task_id)?;
+        let handle = runtime.engine.scoped(cap);
+        let timeout = u64::from(timeout_ms.unwrap_or(30_000));
+        let task = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .wait_conflict_action_task(&repo_id, &session_task_id, &action_task_id, timeout)
+                    .await
+            })
+            .await
+            .map_err(|e| format!("Wait conflict task worker failed: {e}"))?
             .map_err(|e| e.to_string())?;
         Ok(task_to_dto(task))
     }
@@ -3087,11 +3158,7 @@ impl GitCrest {
         Ok(remote_list_to_dto(res))
     }
 
-    pub async fn add_remote(
-        repo_id: String,
-        name: String,
-        url: String,
-    ) -> Result<TaskDto, String> {
+    pub async fn add_remote(repo_id: String, name: String, url: String) -> Result<TaskDto, String> {
         let runtime = require_runtime()?;
         let handle = caller_handle(runtime)?;
         let task = runtime
@@ -3288,10 +3355,7 @@ impl GitCrest {
         Ok(task_to_dto(task))
     }
 
-    pub async fn preview_stash(
-        repo_id: String,
-        oid: String,
-    ) -> Result<StashPreviewDto, String> {
+    pub async fn preview_stash(repo_id: String, oid: String) -> Result<StashPreviewDto, String> {
         let runtime = require_runtime()?;
         let handle = caller_handle(runtime)?;
         let preview = runtime
@@ -4210,13 +4274,12 @@ pub fn registry() -> Registry {
 
 #[cfg(test)]
 mod capability_tests {
-    use gitcrest_core::{layout::ConflictBuffer, WindowCapability};
+    use gitcrest_core::{WindowCapability, layout::ConflictBuffer};
     use nsh_core::element::EngineContext;
 
     use super::{
-        caller_capability, can_read_repo_soft, require_conflict_capability,
+        GitCrest, STATE, caller_capability, can_read_repo_soft, require_conflict_capability,
         require_main_capability, require_repo_read_capability, verify_conflict_session_access,
-        GitCrest, STATE,
     };
     use crate::sessions::{ConflictSessionData, SESSIONS};
 
@@ -4227,15 +4290,17 @@ mod capability_tests {
         assert!(require_repo_read_capability("repo-a").is_err());
         assert!(require_conflict_capability("repo-a", "task-1").is_err());
         assert!(!can_read_repo_soft("repo-a"));
-        assert!(GitCrest::open_diff_window(
-            "repo-a".into(),
-            "a.rs".into(),
-            "workingTree".into(),
-            String::new(),
-            String::new(),
-            String::new()
-        )
-        .is_err());
+        assert!(
+            GitCrest::open_diff_window(
+                "repo-a".into(),
+                "a.rs".into(),
+                "workingTree".into(),
+                String::new(),
+                String::new(),
+                String::new()
+            )
+            .is_err()
+        );
         assert!(GitCrest::write_preferences_json("{}".into()).is_err());
         assert!(GitCrest::set_overlay_active_for("main".into(), true).is_err());
     }
@@ -4285,7 +4350,12 @@ mod capability_tests {
             repo_id: "test-repo-a".to_owned(),
             task_id: "task-42".to_owned(),
             path: "src/lib.rs".to_owned(),
-            buffer: ConflictBuffer::new("ours\n", "theirs\n", None, "<<<<<<< ours\nours\n=======\ntheirs\n>>>>>>> theirs\n"),
+            buffer: ConflictBuffer::new(
+                "ours\n",
+                "theirs\n",
+                None,
+                "<<<<<<< ours\nours\n=======\ntheirs\n>>>>>>> theirs\n",
+            ),
         });
 
         let _guard = EngineContext::default()

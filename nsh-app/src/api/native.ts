@@ -1001,6 +1001,12 @@ export interface GitCrestNativeApi {
     expectedConflictedPaths: string[],
     scoped: boolean,
   ): Promise<TaskDto>;
+  waitConflictTask(
+    repoId: string,
+    sessionTaskId: string,
+    actionTaskId: string,
+    timeoutMs?: number,
+  ): Promise<TaskDto>;
   preflightWorkflow(
     repoId: string,
     action: "merge" | "cherryPick" | "revert",

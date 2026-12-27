@@ -701,7 +701,7 @@ impl ScopedCoreHandle {
                 status: 404,
                 message: "The workflow task is no longer available.".to_owned(),
             })?;
-        let Some(task_operation) =
+        let Some(_task_operation) =
             crate::features::workflows::recovery::workflow_operation_for_task(&task.operation)
         else {
             return Err(EngineError::Api {
@@ -731,8 +731,10 @@ impl ScopedCoreHandle {
             &target.repository_path,
         )
         .await?;
-        if preview.operation != task_operation
-            || !preview.conflicted_paths.iter().any(|p| p == relative_path)
+        if !crate::features::workflows::recovery::task_matches_operation(
+            &task.operation,
+            preview.operation,
+        ) || !preview.conflicted_paths.iter().any(|p| p == relative_path)
         {
             return Err(EngineError::Conflict(ConflictError::NotConflicted));
         }

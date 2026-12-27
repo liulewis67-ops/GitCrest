@@ -21,7 +21,7 @@ mod tests {
         history_handle::{load_real_history_page, read_commit_slice},
         status_handle::StatusTableHandle,
     };
-    use crate::sessions::{build_benchmark_diff, SESSIONS};
+    use crate::sessions::{SESSIONS, build_benchmark_diff};
 
     fn make_status_file(idx: usize) -> StatusFile {
         let dir = format!("packages/pkg-{:02}/src", idx % 50);
@@ -37,8 +37,16 @@ mod tests {
         StatusFile {
             path,
             original_path: None,
-            index_status: if staged { "M".to_owned() } else { ".".to_owned() },
-            worktree_status: if staged { ".".to_owned() } else { "M".to_owned() },
+            index_status: if staged {
+                "M".to_owned()
+            } else {
+                ".".to_owned()
+            },
+            worktree_status: if staged {
+                ".".to_owned()
+            } else {
+                "M".to_owned()
+            },
             kind: ChangeKind::Modified,
             categories,
             mode_changed: false,
@@ -65,7 +73,9 @@ mod tests {
             let _ = handle.toggle_commit_selection("repo-10k", &path);
         }
         let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
-        eprintln!("[phase2-bench] 50 pure-memory commit toggles over 10k files: {elapsed_ms:.3} ms");
+        eprintln!(
+            "[phase2-bench] 50 pure-memory commit toggles over 10k files: {elapsed_ms:.3} ms"
+        );
         assert!(
             elapsed_ms < 25.0,
             "50 commit selection toggles took {elapsed_ms:.3}ms"

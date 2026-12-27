@@ -106,8 +106,10 @@ impl NativeComponent for NativeCommitGraph {
         let fg = rgb(pal.text);
         let secondary = rgb(pal.text_secondary);
         let muted = rgb(pal.text_muted);
-        let hover_bg =
-            NativeThemePalette::with_alpha(pal.surface_raised, if pal.is_dark { 0x9c } else { 0xcc });
+        let hover_bg = NativeThemePalette::with_alpha(
+            pal.surface_raised,
+            if pal.is_dark { 0x9c } else { 0xcc },
+        );
         let sel_bg =
             NativeThemePalette::with_alpha(pal.accent, if pal.is_dark { 0x26 } else { 0x1a });
         let sel_bar = rgb(pal.accent);
@@ -156,302 +158,322 @@ impl NativeComponent for NativeCommitGraph {
         let placed_bounds = Rc::clone(&self.placed_bounds);
         let focus_for_click = focus.clone();
 
-        let mut list = uniform_list("gitcrest-native-commit-graph", row_count, move |range, _, cx| {
-            // Track entity dependency so gpui-fast list layers invalidate rows on graph/selection changes.
-            let _rev = *state_entity.read(cx);
-            range
-                .map(|row| {
-                    let node = &graph_for_list.nodes[row];
-                    let own_lane = graph_for_list.layout.own_lane(row);
-                    let text_lane = graph_for_list
-                        .layout
-                        .text_lane_by_row
-                        .get(row)
-                        .copied()
-                        .unwrap_or(own_lane);
-                    let lane_width = ((text_lane + 1) as f32 * LANE_SPACING + LANE_OFFSET_X + 8.0)
-                        .clamp(32.0, 260.0);
-                    let visible_edges = graph_for_list.layout.query_visible_edges(row, row);
-                    let is_selected = node.oid == selected_oid;
-                    let is_merge = node.is_merge;
-                    let is_head = node.is_head;
-                    let dot_bg = bg;
+        let mut list = uniform_list(
+            "gitcrest-native-commit-graph",
+            row_count,
+            move |range, _, cx| {
+                // Track entity dependency so gpui-fast list layers invalidate rows on graph/selection changes.
+                let _rev = *state_entity.read(cx);
+                range
+                    .map(|row| {
+                        let node = &graph_for_list.nodes[row];
+                        let own_lane = graph_for_list.layout.own_lane(row);
+                        let text_lane = graph_for_list
+                            .layout
+                            .text_lane_by_row
+                            .get(row)
+                            .copied()
+                            .unwrap_or(own_lane);
+                        let lane_width =
+                            ((text_lane + 1) as f32 * LANE_SPACING + LANE_OFFSET_X + 8.0)
+                                .clamp(32.0, 260.0);
+                        let visible_edges = graph_for_list.layout.query_visible_edges(row, row);
+                        let is_selected = node.oid == selected_oid;
+                        let is_merge = node.is_merge;
+                        let is_head = node.is_head;
+                        let dot_bg = bg;
 
-                    // GPU-native lane lines + Bezier curves + commit node circle.
-                    let lane_canvas = canvas(
-                        |_, _, _| (),
-                        move |bounds: Bounds<Pixels>, (), window: &mut Window, _cx: &mut App| {
-                            let origin_x: f32 = bounds.origin.x.into();
-                            let origin_y: f32 = bounds.origin.y.into();
-                            let mid_y = origin_y + row_height * 0.5;
-                            let bot_y = origin_y + row_height;
+                        // GPU-native lane lines + Bezier curves + commit node circle.
+                        let lane_canvas = canvas(
+                            |_, _, _| (),
+                            move |bounds: Bounds<Pixels>,
+                                  (),
+                                  window: &mut Window,
+                                  _cx: &mut App| {
+                                let origin_x: f32 = bounds.origin.x.into();
+                                let origin_y: f32 = bounds.origin.y.into();
+                                let mid_y = origin_y + row_height * 0.5;
+                                let bot_y = origin_y + row_height;
 
-                            for edge in &visible_edges {
-                                let color_hex = lane_palette[edge.to_lane % lane_palette.len()];
-                                let stroke_color = rgb(color_hex);
-                                let from_x = origin_x + LANE_OFFSET_X + edge.from_lane as f32 * LANE_SPACING;
-                                let to_x = origin_x + LANE_OFFSET_X + edge.to_lane as f32 * LANE_SPACING;
+                                for edge in &visible_edges {
+                                    let color_hex = lane_palette[edge.to_lane % lane_palette.len()];
+                                    let stroke_color = rgb(color_hex);
+                                    let from_x = origin_x
+                                        + LANE_OFFSET_X
+                                        + edge.from_lane as f32 * LANE_SPACING;
+                                    let to_x = origin_x
+                                        + LANE_OFFSET_X
+                                        + edge.to_lane as f32 * LANE_SPACING;
 
-                                let mut path = PathBuilder::stroke(px(1.85));
-                                if edge.from == row && edge.to == row {
-                                    continue;
-                                } else if edge.from == row {
-                                    // Edge starts at this commit's center and curves downward.
-                                    path.move_to(point(px(from_x), px(mid_y)));
-                                    if edge.from_lane == edge.to_lane {
-                                        path.line_to(point(px(to_x), px(bot_y)));
+                                    let mut path = PathBuilder::stroke(px(1.85));
+                                    if edge.from == row && edge.to == row {
+                                        continue;
+                                    } else if edge.from == row {
+                                        // Edge starts at this commit's center and curves downward.
+                                        path.move_to(point(px(from_x), px(mid_y)));
+                                        if edge.from_lane == edge.to_lane {
+                                            path.line_to(point(px(to_x), px(bot_y)));
+                                        } else {
+                                            path.cubic_bezier_to(
+                                                point(px(to_x), px(bot_y)),
+                                                point(px(from_x), px(mid_y + row_height * 0.45)),
+                                                point(px(to_x), px(mid_y + row_height * 0.15)),
+                                            );
+                                        }
+                                    } else if edge.to == row {
+                                        // Edge arrives at this commit's center from above.
+                                        path.move_to(point(px(to_x), px(origin_y)));
+                                        path.line_to(point(px(to_x), px(mid_y)));
                                     } else {
-                                        path.cubic_bezier_to(
-                                            point(px(to_x), px(bot_y)),
-                                            point(px(from_x), px(mid_y + row_height * 0.45)),
-                                            point(px(to_x), px(mid_y + row_height * 0.15)),
-                                        );
+                                        // Vertical pass-through lane across this row.
+                                        path.move_to(point(px(to_x), px(origin_y)));
+                                        path.line_to(point(px(to_x), px(bot_y)));
                                     }
-                                } else if edge.to == row {
-                                    // Edge arrives at this commit's center from above.
-                                    path.move_to(point(px(to_x), px(origin_y)));
-                                    path.line_to(point(px(to_x), px(mid_y)));
+                                    if let Ok(built) = path.build() {
+                                        window.paint_path(built, stroke_color);
+                                    }
+                                }
+
+                                // Commit dot matching v0.1.13 `.commitGraphNode`:
+                                // hollow ringed circle for normal commits, solid circle with canvas halo for merge,
+                                // soft accent halo for HEAD.
+                                let cx_pos =
+                                    origin_x + LANE_OFFSET_X + own_lane as f32 * LANE_SPACING;
+                                let dot_color = rgb(lane_palette[own_lane % lane_palette.len()]);
+                                if is_head {
+                                    let halo = 8.0;
+                                    window.paint_quad(
+                                        fill(
+                                            Bounds::new(
+                                                point(px(cx_pos - halo), px(mid_y - halo)),
+                                                size(px(halo * 2.0), px(halo * 2.0)),
+                                            ),
+                                            head_halo,
+                                        )
+                                        .corner_radii(px(halo)),
+                                    );
+                                }
+                                let outer = if is_head { 5.25 } else { 4.75 };
+                                window.paint_quad(
+                                    fill(
+                                        Bounds::new(
+                                            point(px(cx_pos - outer), px(mid_y - outer)),
+                                            size(px(outer * 2.0), px(outer * 2.0)),
+                                        ),
+                                        if is_merge { amber } else { dot_color },
+                                    )
+                                    .corner_radii(px(outer)),
+                                );
+                                if !is_merge {
+                                    let inner = 2.6;
+                                    window.paint_quad(
+                                        fill(
+                                            Bounds::new(
+                                                point(px(cx_pos - inner), px(mid_y - inner)),
+                                                size(px(inner * 2.0), px(inner * 2.0)),
+                                            ),
+                                            dot_bg,
+                                        )
+                                        .corner_radii(px(inner)),
+                                    );
+                                }
+                            },
+                        )
+                        .w(px(lane_width))
+                        .h_full();
+
+                        let oid_click = node.oid.clone();
+                        let subject_click = node.subject.clone();
+                        let parents_click = node.parents.clone();
+                        let ctx_click = context.clone();
+                        let graph_click = Arc::clone(&graph_for_list);
+                        let focus_click = focus_for_click.clone();
+
+                        let oid_ctx = node.oid.clone();
+                        let subject_ctx = node.subject.clone();
+                        let parents_ctx = node.parents.clone();
+                        let ctx_right = context.clone();
+                        let graph_right = Arc::clone(&graph_for_list);
+                        let placed_right = Rc::clone(&placed_bounds);
+
+                        let meta_color = if is_selected { secondary } else { muted };
+                        let mut row_div =
+                            div()
+                                .id(("graph-row", row))
+                                .h(px(row_height))
+                                .w_full()
+                                .bg(if is_selected {
+                                    sel_bg
                                 } else {
-                                    // Vertical pass-through lane across this row.
-                                    path.move_to(point(px(to_x), px(origin_y)));
-                                    path.line_to(point(px(to_x), px(bot_y)));
-                                }
-                                if let Ok(built) = path.build() {
-                                    window.paint_path(built, stroke_color);
-                                }
-                            }
-
-                            // Commit dot matching v0.1.13 `.commitGraphNode`:
-                            // hollow ringed circle for normal commits, solid circle with canvas halo for merge,
-                            // soft accent halo for HEAD.
-                            let cx_pos = origin_x + LANE_OFFSET_X + own_lane as f32 * LANE_SPACING;
-                            let dot_color = rgb(lane_palette[own_lane % lane_palette.len()]);
-                            if is_head {
-                                let halo = 8.0;
-                                window.paint_quad(
-                                    fill(
-                                        Bounds::new(
-                                            point(px(cx_pos - halo), px(mid_y - halo)),
-                                            size(px(halo * 2.0), px(halo * 2.0)),
-                                        ),
-                                        head_halo,
-                                    )
-                                    .corner_radii(px(halo)),
-                                );
-                            }
-                            let outer = if is_head { 5.25 } else { 4.75 };
-                            window.paint_quad(
-                                fill(
-                                    Bounds::new(
-                                        point(px(cx_pos - outer), px(mid_y - outer)),
-                                        size(px(outer * 2.0), px(outer * 2.0)),
-                                    ),
-                                    if is_merge { amber } else { dot_color },
-                                )
-                                .corner_radii(px(outer)),
-                            );
-                            if !is_merge {
-                                let inner = 2.6;
-                                window.paint_quad(
-                                    fill(
-                                        Bounds::new(
-                                            point(px(cx_pos - inner), px(mid_y - inner)),
-                                            size(px(inner * 2.0), px(inner * 2.0)),
-                                        ),
-                                        dot_bg,
-                                    )
-                                    .corner_radii(px(inner)),
-                                );
-                            }
-                        },
-                    )
-                    .w(px(lane_width))
-                    .h_full();
-
-                    let oid_click = node.oid.clone();
-                    let subject_click = node.subject.clone();
-                    let parents_click = node.parents.clone();
-                    let ctx_click = context.clone();
-                    let graph_click = Arc::clone(&graph_for_list);
-                    let focus_click = focus_for_click.clone();
-
-                    let oid_ctx = node.oid.clone();
-                    let subject_ctx = node.subject.clone();
-                    let parents_ctx = node.parents.clone();
-                    let ctx_right = context.clone();
-                    let graph_right = Arc::clone(&graph_for_list);
-                    let placed_right = Rc::clone(&placed_bounds);
-
-                    let meta_color = if is_selected { secondary } else { muted };
-                    let mut row_div = div()
-                        .id(("graph-row", row))
-                        .h(px(row_height))
-                        .w_full()
-                        .bg(if is_selected { sel_bg } else { rgba(0x00000000) })
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(8.0))
-                        .pr(px(14.0))
-                        .hover(move |s| s.bg(if is_selected { sel_bg } else { hover_bg }))
-                        .cursor_pointer()
-                        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                            if crate::is_overlay_active() {
-                                return;
-                            }
-                            window.focus(&focus_click, cx);
-                            cx.stop_propagation();
-                            let child_oids: Vec<String> = graph_click
-                                .nodes
-                                .iter()
-                                .filter(|n| n.parents.iter().any(|p| p == &oid_click))
-                                .map(|n| n.oid.clone())
-                                .collect();
-                            ctx_click.emit(
-                                "selectCommit",
-                                json!({
-                                    "oid": oid_click,
-                                    "row": row,
-                                    "subject": subject_click,
-                                    "parentOids": parents_click,
-                                    "childOids": child_oids,
-                                }),
-                            );
-                        })
-                        .on_mouse_down(MouseButton::Right, move |event, window, cx| {
-                            if crate::is_overlay_active() {
-                                return;
-                            }
-                            cx.stop_propagation();
-                            let child_oids: Vec<String> = graph_right
-                                .nodes
-                                .iter()
-                                .filter(|n| n.parents.iter().any(|p| p == &oid_ctx))
-                                .map(|n| n.oid.clone())
-                                .collect();
-                            let first_parent_parents: Option<Vec<String>> = if parents_ctx.len() == 1
-                            {
-                                graph_right
-                                    .nodes
-                                    .iter()
-                                    .find(|n| n.oid == parents_ctx[0])
-                                    .map(|n| n.parents.clone())
-                            } else {
-                                None
-                            };
-                            let win_x = f32::from(event.position.x);
-                            let win_y = f32::from(event.position.y);
-                            let vp = window.viewport_size();
-                            let win_w = f32::from(vp.width).max(0.0);
-                            let win_h = f32::from(vp.height).max(0.0);
-                            let (local_x, local_y, vw, vh) = if let Some(b) = placed_right.get() {
-                                (
-                                    (win_x - f32::from(b.origin.x)).max(0.0),
-                                    (win_y - f32::from(b.origin.y)).max(0.0),
-                                    f32::from(b.size.width).max(0.0),
-                                    f32::from(b.size.height).max(0.0),
-                                )
-                            } else {
-                                (win_x, win_y, win_w, win_h)
-                            };
-                            ctx_right.emit(
-                                "contextCommit",
-                                json!({
-                                    "oid": oid_ctx,
-                                    "row": row,
-                                    "subject": subject_ctx,
-                                    "x": local_x,
-                                    "y": local_y,
-                                    "viewportWidth": vw,
-                                    "viewportHeight": vh,
-                                    "windowX": win_x,
-                                    "windowY": win_y,
-                                    "windowWidth": win_w,
-                                    "windowHeight": win_h,
-                                    "parentOids": parents_ctx,
-                                    "childOids": child_oids,
-                                    "firstParentParentOids": first_parent_parents,
-                                }),
-                            );
-                        })
-                        .child(
-                            div()
-                                .w(px(2.5))
-                                .h_full()
-                                .flex_shrink_0()
-                                .bg(if is_selected { sel_bar } else { rgba(0x00000000) }),
-                        )
-                        .child(lane_canvas);
-
-                    for r in &node.refs {
-                        let is_head_ref = r.starts_with("HEAD") || (node.is_head && !r.contains('/'));
-                        let is_tag_ref = r.starts_with("tag:");
-                        let is_remote_ref = r.contains('/');
-                        let (b_bg, b_border, b_fg) = if is_head_ref {
-                            (head_badge_bg, head_badge_border, accent_strong)
-                        } else if is_tag_ref {
-                            (tag_badge_bg, tag_badge_border, amber)
-                        } else if is_remote_ref {
-                            (remote_badge_bg, remote_badge_border, secondary)
-                        } else {
-                            (badge_bg, badge_border, fg)
-                        };
-                        row_div = row_div.child(
-                            div()
-                                .px(px(6.0))
-                                .py(px(1.5))
-                                .rounded(px(badge_radius))
-                                .border_1()
-                                .border_color(b_border)
-                                .bg(b_bg)
-                                .text_size(px(meta_size))
-                                .text_color(b_fg)
-                                .child(SharedString::from(r.clone())),
-                        );
-                    }
-
-                    row_div
-                        .child(
-                            div()
-                                .flex_1()
-                                .overflow_hidden()
-                                .whitespace_nowrap()
-                                .text_size(px(subject_size))
-                                .text_color(fg)
-                                .child(SharedString::from(node.subject.clone())),
-                        )
-                        .child(
-                            div()
-                                .w(px(108.0))
-                                .overflow_hidden()
-                                .whitespace_nowrap()
-                                .text_size(px(meta_size))
-                                .text_color(meta_color)
-                                .child(SharedString::from(node.author.clone())),
-                        )
-                        .child(
-                            div()
-                                .w(px(72.0))
+                                    rgba(0x00000000)
+                                })
                                 .flex()
-                                .justify_end()
-                                .text_size(px(meta_size))
-                                .text_color(meta_color)
-                                .child(SharedString::from(node.time_ago.clone())),
-                        )
-                        .child(
-                            div()
-                                .w(px(64.0))
-                                .flex()
-                                .justify_end()
-                                .font_family(mono_font.clone())
-                                .text_size(px(meta_size))
-                                .text_color(meta_color)
-                                .child(SharedString::from(node.short_oid.clone())),
-                        )
-                        .into_any_element()
-                })
-                .collect()
-        })
+                                .flex_row()
+                                .items_center()
+                                .gap(px(8.0))
+                                .pr(px(14.0))
+                                .hover(move |s| s.bg(if is_selected { sel_bg } else { hover_bg }))
+                                .cursor_pointer()
+                                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                                    if crate::is_overlay_active() {
+                                        return;
+                                    }
+                                    window.focus(&focus_click, cx);
+                                    cx.stop_propagation();
+                                    let child_oids: Vec<String> = graph_click
+                                        .nodes
+                                        .iter()
+                                        .filter(|n| n.parents.iter().any(|p| p == &oid_click))
+                                        .map(|n| n.oid.clone())
+                                        .collect();
+                                    ctx_click.emit(
+                                        "selectCommit",
+                                        json!({
+                                            "oid": oid_click,
+                                            "row": row,
+                                            "subject": subject_click,
+                                            "parentOids": parents_click,
+                                            "childOids": child_oids,
+                                        }),
+                                    );
+                                })
+                                .on_mouse_down(MouseButton::Right, move |event, window, cx| {
+                                    if crate::is_overlay_active() {
+                                        return;
+                                    }
+                                    cx.stop_propagation();
+                                    let child_oids: Vec<String> = graph_right
+                                        .nodes
+                                        .iter()
+                                        .filter(|n| n.parents.iter().any(|p| p == &oid_ctx))
+                                        .map(|n| n.oid.clone())
+                                        .collect();
+                                    let first_parent_parents: Option<Vec<String>> =
+                                        if parents_ctx.len() == 1 {
+                                            graph_right
+                                                .nodes
+                                                .iter()
+                                                .find(|n| n.oid == parents_ctx[0])
+                                                .map(|n| n.parents.clone())
+                                        } else {
+                                            None
+                                        };
+                                    let win_x = f32::from(event.position.x);
+                                    let win_y = f32::from(event.position.y);
+                                    let vp = window.viewport_size();
+                                    let win_w = f32::from(vp.width).max(0.0);
+                                    let win_h = f32::from(vp.height).max(0.0);
+                                    let (local_x, local_y, vw, vh) =
+                                        if let Some(b) = placed_right.get() {
+                                            (
+                                                (win_x - f32::from(b.origin.x)).max(0.0),
+                                                (win_y - f32::from(b.origin.y)).max(0.0),
+                                                f32::from(b.size.width).max(0.0),
+                                                f32::from(b.size.height).max(0.0),
+                                            )
+                                        } else {
+                                            (win_x, win_y, win_w, win_h)
+                                        };
+                                    ctx_right.emit(
+                                        "contextCommit",
+                                        json!({
+                                            "oid": oid_ctx,
+                                            "row": row,
+                                            "subject": subject_ctx,
+                                            "x": local_x,
+                                            "y": local_y,
+                                            "viewportWidth": vw,
+                                            "viewportHeight": vh,
+                                            "windowX": win_x,
+                                            "windowY": win_y,
+                                            "windowWidth": win_w,
+                                            "windowHeight": win_h,
+                                            "parentOids": parents_ctx,
+                                            "childOids": child_oids,
+                                            "firstParentParentOids": first_parent_parents,
+                                        }),
+                                    );
+                                })
+                                .child(div().w(px(2.5)).h_full().flex_shrink_0().bg(
+                                    if is_selected {
+                                        sel_bar
+                                    } else {
+                                        rgba(0x00000000)
+                                    },
+                                ))
+                                .child(lane_canvas);
+
+                        for r in &node.refs {
+                            let is_head_ref =
+                                r.starts_with("HEAD") || (node.is_head && !r.contains('/'));
+                            let is_tag_ref = r.starts_with("tag:");
+                            let is_remote_ref = r.contains('/');
+                            let (b_bg, b_border, b_fg) = if is_head_ref {
+                                (head_badge_bg, head_badge_border, accent_strong)
+                            } else if is_tag_ref {
+                                (tag_badge_bg, tag_badge_border, amber)
+                            } else if is_remote_ref {
+                                (remote_badge_bg, remote_badge_border, secondary)
+                            } else {
+                                (badge_bg, badge_border, fg)
+                            };
+                            row_div = row_div.child(
+                                div()
+                                    .px(px(6.0))
+                                    .py(px(1.5))
+                                    .rounded(px(badge_radius))
+                                    .border_1()
+                                    .border_color(b_border)
+                                    .bg(b_bg)
+                                    .text_size(px(meta_size))
+                                    .text_color(b_fg)
+                                    .child(SharedString::from(r.clone())),
+                            );
+                        }
+
+                        row_div
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_size(px(subject_size))
+                                    .text_color(fg)
+                                    .child(SharedString::from(node.subject.clone())),
+                            )
+                            .child(
+                                div()
+                                    .w(px(108.0))
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_size(px(meta_size))
+                                    .text_color(meta_color)
+                                    .child(SharedString::from(node.author.clone())),
+                            )
+                            .child(
+                                div()
+                                    .w(px(72.0))
+                                    .flex()
+                                    .justify_end()
+                                    .text_size(px(meta_size))
+                                    .text_color(meta_color)
+                                    .child(SharedString::from(node.time_ago.clone())),
+                            )
+                            .child(
+                                div()
+                                    .w(px(64.0))
+                                    .flex()
+                                    .justify_end()
+                                    .font_family(mono_font.clone())
+                                    .text_size(px(meta_size))
+                                    .text_color(meta_color)
+                                    .child(SharedString::from(node.short_oid.clone())),
+                            )
+                            .into_any_element()
+                    })
+                    .collect()
+            },
+        )
         .size_full()
         .track_scroll(&self.scroll_handle);
         if crate::is_overlay_active() {

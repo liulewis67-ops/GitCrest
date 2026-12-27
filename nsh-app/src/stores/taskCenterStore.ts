@@ -1,6 +1,6 @@
 // 4. Task Center Store — background Git tasks & blocking write-lock queries.
 
-import { computed, signal } from "nsh";
+import { computed, host, signal } from "nsh";
 import { GitCrest, type TaskDto } from "../api/native";
 import { uiText } from "../domain/i18n";
 import { taskOperationLabel } from "../features/tasks/taskPresentation";
@@ -219,67 +219,76 @@ export function upsertTask(task: TaskDto) {
 
 // Fine-grained EventBus subscription: coalesces rapid task/pipeline bursts into clean refreshes
 // and surfaces automatic `afterPush`/`afterCommit` pipeline trigger confirmation prompts.
-GitCrest.onGlobalEvent((ev) => {
-  if (ev.eventType === "pipeline.trigger.pending" && ev.payloadJson) {
-    try {
-      const payload = JSON.parse(ev.payloadJson) as Record<string, unknown>;
-      const runId = typeof payload.runId === "string" ? payload.runId : "";
-      const repoId = ev.repoId || (typeof payload.repoId === "string" ? payload.repoId : "");
-      const targets = Array.isArray(payload.targets)
-        ? payload.targets.filter((item): item is string => typeof item === "string")
-        : [];
-      const commandDescriptions = Array.isArray(payload.commandDescriptions)
-        ? payload.commandDescriptions.filter((item): item is string => typeof item === "string")
-        : [];
-      if (runId && repoId && (targets.length > 0 || commandDescriptions.length > 0)) {
-        const prompt: PipelineTriggerPrompt = {
-          runId,
-          repoId,
-          ruleId: typeof payload.ruleId === "string" ? payload.ruleId : "",
-          ruleName: typeof payload.ruleName === "string" ? payload.ruleName : "",
-          sourceBranch: typeof payload.sourceBranch === "string" ? payload.sourceBranch : "",
-          targets,
-          protectedTarget: payload.protectedTarget === true,
-          commandDescriptions,
-        };
-        pendingPipelineTriggers.set([
-          ...pendingPipelineTriggers().filter((existing) => existing.runId !== runId),
-          prompt,
-        ]);
+// Guarded to the main window so `DiffReadOnly` and `ConflictSession` secondary windows do not
+// invoke `onGlobalEvent` (which requires `WindowCapability::MainReadWrite`) during bundle evaluation.
+const windowRole = ((host.params ?? {}) as Record<string, unknown>).role;
+if (!windowRole || windowRole === "main") {
+  try {
+    GitCrest.onGlobalEvent((ev) => {
+      if (ev.eventType === "pipeline.trigger.pending" && ev.payloadJson) {
+        try {
+          const payload = JSON.parse(ev.payloadJson) as Record<string, unknown>;
+          const runId = typeof payload.runId === "string" ? payload.runId : "";
+          const repoId = ev.repoId || (typeof payload.repoId === "string" ? payload.repoId : "");
+          const targets = Array.isArray(payload.targets)
+            ? payload.targets.filter((item): item is string => typeof item === "string")
+            : [];
+          const commandDescriptions = Array.isArray(payload.commandDescriptions)
+            ? payload.commandDescriptions.filter((item): item is string => typeof item === "string")
+            : [];
+          if (runId && repoId && (targets.length > 0 || commandDescriptions.length > 0)) {
+            const prompt: PipelineTriggerPrompt = {
+              runId,
+              repoId,
+              ruleId: typeof payload.ruleId === "string" ? payload.ruleId : "",
+              ruleName: typeof payload.ruleName === "string" ? payload.ruleName : "",
+              sourceBranch: typeof payload.sourceBranch === "string" ? payload.sourceBranch : "",
+              targets,
+              protectedTarget: payload.protectedTarget === true,
+              commandDescriptions,
+            };
+            pendingPipelineTriggers.set([
+              ...pendingPipelineTriggers().filter((existing) => existing.runId !== runId),
+              prompt,
+            ]);
+          }
+        } catch {
+          // Ignore malformed event payload
+        }
+      } else if (ev.eventType === "pipeline.run.updated" && ev.payloadJson) {
+        try {
+          const payload = JSON.parse(ev.payloadJson) as Record<string, unknown>;
+          const runId = typeof payload.runId === "string" ? payload.runId : "";
+          const status = typeof payload.status === "string" ? payload.status : "";
+          if (runId && status && status !== "pendingConfirmation") {
+            dismissPipelineTrigger(runId);
+          }
+        } catch {
+          // Ignore malformed event payload
+        }
+      } else if (ev.eventType === "pipeline.conflict.aborted" && ev.payloadJson) {
+        try {
+          const payload = JSON.parse(ev.payloadJson) as Record<string, unknown>;
+          const targetBranch = typeof payload.targetBranch === "string" ? payload.targetBranch : "";
+          pushNotice(
+            "warning",
+            uiText("自动化合并冲突已中止", "Automation merge aborted"),
+            targetBranch
+              ? uiText(
+                  `目标分支 ${targetBranch} 的冲突合并已中止，可在任务中心继续或跳过。`,
+                  `Conflict resolution for ${targetBranch} was aborted; resume or skip from Task Center.`,
+                )
+              : undefined,
+          );
+        } catch {
+          // Ignore malformed event payload
+        }
       }
-    } catch {
-      // Ignore malformed event payload
-    }
-  } else if (ev.eventType === "pipeline.run.updated" && ev.payloadJson) {
-    try {
-      const payload = JSON.parse(ev.payloadJson) as Record<string, unknown>;
-      const runId = typeof payload.runId === "string" ? payload.runId : "";
-      const status = typeof payload.status === "string" ? payload.status : "";
-      if (runId && status && status !== "pendingConfirmation") {
-        dismissPipelineTrigger(runId);
+      if (ev.eventType.startsWith("task.") || ev.eventType.startsWith("pipeline.")) {
+        scheduleTaskRefresh(120);
       }
-    } catch {
-      // Ignore malformed event payload
-    }
-  } else if (ev.eventType === "pipeline.conflict.aborted" && ev.payloadJson) {
-    try {
-      const payload = JSON.parse(ev.payloadJson) as Record<string, unknown>;
-      const targetBranch = typeof payload.targetBranch === "string" ? payload.targetBranch : "";
-      pushNotice(
-        "warning",
-        uiText("自动化合并冲突已中止", "Automation merge aborted"),
-        targetBranch
-          ? uiText(
-              `目标分支 ${targetBranch} 的冲突合并已中止，可在任务中心继续或跳过。`,
-              `Conflict resolution for ${targetBranch} was aborted; resume or skip from Task Center.`,
-            )
-          : undefined,
-      );
-    } catch {
-      // Ignore malformed event payload
-    }
+    });
+  } catch {
+    // Ignore when bridge capability does not allow global event subscription.
   }
-  if (ev.eventType.startsWith("task.") || ev.eventType.startsWith("pipeline.")) {
-    scheduleTaskRefresh(120);
-  }
-});
+}

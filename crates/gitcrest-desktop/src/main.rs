@@ -21,11 +21,11 @@ use gpui_kit::{
     component::{Theme, ThemeMode},
     *,
 };
-use serde_json::{json, Map};
+use serde_json::{Map, json};
 
 use crate::{
     single_instance::{SecondInstancePayload, SingleInstanceOutcome},
-    windows::{handle_host_command, open_nsh_surface, WindowManager},
+    windows::{WindowManager, handle_host_command, open_nsh_surface},
 };
 
 /// Compiled QuickJS bytecode bundle embedded directly into the desktop binary
@@ -64,7 +64,9 @@ fn resolve_database_path(lookup: impl Fn(&str) -> Option<OsString>) -> PathBuf {
             lookup("XDG_CONFIG_HOME")
                 .filter(|v| !v.is_empty())
                 .map(|xdg| PathBuf::from(xdg).join("GitCrest"))
-                .or_else(|| lookup("HOME").map(|home| PathBuf::from(home).join(".config").join("GitCrest")))
+                .or_else(|| {
+                    lookup("HOME").map(|home| PathBuf::from(home).join(".config").join("GitCrest"))
+                })
         }
     };
 
@@ -127,7 +129,10 @@ fn run_headless_smoke(started_at: Instant) -> i32 {
             .await
             .map_err(|e| e.to_string())?;
         let handle = engine.scoped(gitcrest_core::WindowCapability::MainReadWrite);
-        let repos = handle.list_repositories().await.map_err(|e| e.to_string())?;
+        let repos = handle
+            .list_repositories()
+            .await
+            .map_err(|e| e.to_string())?;
         let startup_ms = started_at.elapsed().as_secs_f64() * 1000.0;
         engine.shutdown().await;
         Ok::<_, String>((repos.len(), startup_ms))
@@ -162,12 +167,7 @@ fn show_fatal_startup_dialog(title: &str, message: &str) {
         use std::os::windows::ffi::OsStrExt;
         #[link(name = "user32")]
         unsafe extern "system" {
-            fn MessageBoxW(
-                hwnd: isize,
-                text: *const u16,
-                caption: *const u16,
-                utype: u32,
-            ) -> i32;
+            fn MessageBoxW(hwnd: isize, text: *const u16, caption: *const u16, utype: u32) -> i32;
         }
         const MB_OK: u32 = 0x0000_0000;
         const MB_ICONERROR: u32 = 0x0000_0010;
@@ -180,7 +180,12 @@ fn show_fatal_startup_dialog(title: &str, message: &str) {
         let wide_msg = to_wide(message);
         let wide_title = to_wide(title);
         unsafe {
-            MessageBoxW(0, wide_msg.as_ptr(), wide_title.as_ptr(), MB_OK | MB_ICONERROR);
+            MessageBoxW(
+                0,
+                wide_msg.as_ptr(),
+                wide_title.as_ptr(),
+                MB_OK | MB_ICONERROR,
+            );
         }
     }
     #[cfg(target_os = "macos")]
@@ -403,7 +408,7 @@ fn main() {
 mod tests {
     use std::{collections::HashMap, ffi::OsString, path::PathBuf};
 
-    use super::{resolve_database_path, EMBEDDED_APP_ID, EMBEDDED_BUNDLE_BYTES};
+    use super::{EMBEDDED_APP_ID, EMBEDDED_BUNDLE_BYTES, resolve_database_path};
 
     #[test]
     fn embedded_nsh_bundle_is_compiled_into_binary() {
@@ -428,10 +433,8 @@ mod tests {
 
     #[test]
     fn database_path_matches_electron_v0_1_13_userdata_sqlite() {
-        let dir = std::env::temp_dir().join(format!(
-            "gitcrest-upgrade-path-test-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("gitcrest-upgrade-path-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let userdata = dir.join("GitCrest");
         std::fs::create_dir_all(&userdata).expect("create temp userdata");
@@ -442,7 +445,10 @@ mod tests {
         let env = HashMap::from([("APPDATA", dir.as_os_str().to_os_string())]);
         #[cfg(target_os = "macos")]
         let env = {
-            let mac_root = dir.join("Library").join("Application Support").join("GitCrest");
+            let mac_root = dir
+                .join("Library")
+                .join("Application Support")
+                .join("GitCrest");
             std::fs::create_dir_all(&mac_root).expect("create mac userdata");
             std::fs::write(mac_root.join("gitcrest.sqlite"), b"sqlite-placeholder").unwrap();
             HashMap::from([("HOME", dir.as_os_str().to_os_string())])

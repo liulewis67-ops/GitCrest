@@ -50,7 +50,7 @@ pub fn set_overlay_active(active: bool) {
 
 pub use bridge::{init_host_runtime, record_first_frame_ms, registry, scoped_core_handle};
 pub use host_commands::{
-    init_host_commands, ConflictWindowOpenRequest, DiffWindowOpenRequest, HostCommand,
+    ConflictWindowOpenRequest, DiffWindowOpenRequest, HostCommand, init_host_commands,
 };
 
 /// Register all GitCrest high-frequency 120Hz GPUI native views onto an NSH `AppView`.

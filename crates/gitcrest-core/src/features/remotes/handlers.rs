@@ -174,9 +174,14 @@ pub(crate) async fn pull_repository(
             target.resource_key,
             operation,
             move |context| async move {
-                let current = read_pull_preview(&pull_state, task_repo_id).await.map_err(|_| {
-                    TaskFailure::command_failed("Pull preflight could not be revalidated. Review repository state.".into())
-                })?;
+                let current = read_pull_preview(&pull_state, task_repo_id.clone())
+                    .await
+                    .map_err(|_| {
+                        TaskFailure::command_failed(
+                            "Pull preflight could not be revalidated. Review repository state."
+                                .into(),
+                        )
+                    })?;
                 let can_proceed = !current.has_conflicts
                     && !current.operation_in_progress
                     && (preserve_changes || current.can_pull(strategy));
@@ -203,9 +208,13 @@ pub(crate) async fn pull_repository(
                 {
                     Ok(()) => {
                         if let Some(stash_oid) = &carried_stash {
-                            git_commands
+                            if let Err(err) = git_commands
                                 .restore_carried_local_changes(&path, stash_oid, &context)
-                                .await?;
+                                .await
+                            {
+                                let _ = pull_state.repositories.refresh_metadata(&task_repo_id).await;
+                                return Err(err);
+                            }
                         }
                         Ok(None)
                     }

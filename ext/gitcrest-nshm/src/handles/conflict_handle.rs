@@ -1,7 +1,7 @@
-use gitcrest_core::{layout::ConflictBuffer, ConflictFile};
+use gitcrest_core::{ConflictFile, layout::ConflictBuffer};
 use nsh_core::prelude::JsObject;
 
-use crate::sessions::{describe_eol, ConflictSessionData, SESSIONS};
+use crate::sessions::{ConflictSessionData, SESSIONS, describe_eol};
 
 #[derive(Clone, Debug, PartialEq, JsObject)]
 pub struct ConflictSessionMetaDto {

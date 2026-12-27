@@ -204,7 +204,8 @@ impl RepoStatusTable {
                         .entry(file.path.clone())
                         .or_default()
                         .push(row_idx);
-                    self.visible_rows.push(self.make_file_row(file, group_name, 1));
+                    self.visible_rows
+                        .push(self.make_file_row(file, group_name, 1));
                 }
                 continue;
             }
@@ -224,7 +225,8 @@ impl RepoStatusTable {
                             .entry(file.path.clone())
                             .or_default()
                             .push(row_idx);
-                        self.visible_rows.push(self.make_file_row(file, group_name, 1));
+                        self.visible_rows
+                            .push(self.make_file_row(file, group_name, 1));
                     }
                 } else {
                     let dir_key = format!("dir:{group_name}:{dir}");
@@ -255,7 +257,8 @@ impl RepoStatusTable {
                                 .entry(file.path.clone())
                                 .or_default()
                                 .push(row_idx);
-                            self.visible_rows.push(self.make_file_row(file, group_name, 2));
+                            self.visible_rows
+                                .push(self.make_file_row(file, group_name, 2));
                         }
                     }
                 }

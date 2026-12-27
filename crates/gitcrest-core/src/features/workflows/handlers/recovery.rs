@@ -63,7 +63,7 @@ pub(crate) async fn adopt_repository_workflow(
         task.repo_id.as_deref() == Some(repo_id.as_str()) && !task.status.is_terminal() && {
             let tracked =
                 crate::features::workflows::recovery::workflow_operation_for_task(&task.operation);
-            tracked == Some(operation)
+            crate::features::workflows::recovery::task_matches_operation(&task.operation, operation)
                 || (operation == WorkflowOperation::ResolveConflicts
                     && tracked == Some(WorkflowOperation::ShelfApply))
         }
@@ -131,9 +131,10 @@ pub(in crate::features::workflows) async fn preflight_repository_workflow_recove
         &target.repository_path,
     )
     .await?;
-    if crate::features::workflows::recovery::workflow_operation_for_task(&task.operation)
-        != Some(preview.operation)
-    {
+    if !crate::features::workflows::recovery::task_matches_operation(
+        &task.operation,
+        preview.operation,
+    ) {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
             ApiErrorCode::WorkflowNoActiveOperation,
@@ -184,9 +185,10 @@ pub(crate) async fn recover_repository_workflow(
     })?;
     if waiting_task.repo_id.as_deref() != Some(repo_id.as_str())
         || waiting_task.status != tasks::TaskStatus::WaitingForInput
-        || crate::features::workflows::recovery::workflow_operation_for_task(
+        || !crate::features::workflows::recovery::task_matches_operation(
             &waiting_task.operation,
-        ) != Some(request.expected_operation)
+            request.expected_operation,
+        )
     {
         return Err(ApiError::new(
             StatusCode::CONFLICT,

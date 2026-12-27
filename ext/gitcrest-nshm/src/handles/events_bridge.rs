@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::{
-    atomic::{AtomicU32, Ordering},
     Arc, LazyLock, RwLock,
+    atomic::{AtomicU32, Ordering},
 };
 
 use gitcrest_core::{CoreEngine, EventEnvelope};
@@ -45,11 +45,31 @@ impl EventBusBridge {
         self.sender.subscribe()
     }
 
+    pub fn make_resync_event(&self, repo_id: String, skipped: u64) -> RepoEventDto {
+        let seq = self.seq.fetch_add(1, Ordering::Relaxed);
+        let occurred_at_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as f64)
+            .unwrap_or(0.0);
+        RepoEventDto {
+            seq,
+            repo_id,
+            event_type: "events.resync".to_owned(),
+            full_refresh: true,
+            changed_paths_count: 0,
+            occurred_at_ms,
+            payload_json: format!("{{\"fullRefresh\":true,\"lagged\":{skipped}}}"),
+        }
+    }
+
     pub fn publish_envelope(&self, envelope: &EventEnvelope) -> RepoEventDto {
         let seq = self.seq.fetch_add(1, Ordering::Relaxed);
         let repo_id = envelope.repo_id.clone().unwrap_or_default();
         if !repo_id.is_empty() {
-            let mut revisions = self.repo_revisions.write().unwrap_or_else(|e| e.into_inner());
+            let mut revisions = self
+                .repo_revisions
+                .write()
+                .unwrap_or_else(|e| e.into_inner());
             *revisions.entry(repo_id.clone()).or_insert(0) += 1;
         }
         if matches!(

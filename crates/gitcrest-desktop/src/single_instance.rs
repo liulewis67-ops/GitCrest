@@ -1,17 +1,17 @@
+#[cfg(unix)]
+use std::{io::Read, path::PathBuf};
 use std::{
     io::Write,
     path::Path,
     sync::{
-        atomic::{AtomicBool, Ordering},
         Arc,
+        atomic::{AtomicBool, Ordering},
     },
     thread::{self, JoinHandle},
     time::Duration,
 };
-#[cfg(unix)]
-use std::{io::Read, path::PathBuf};
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 const MAX_IPC_PAYLOAD_BYTES: usize = 64 * 1024;
 const FORWARD_RETRY_ATTEMPTS: usize = 40;
@@ -82,7 +82,12 @@ pub fn resolve_cli_repo_arg(args: &[String], cwd: &str) -> Option<String> {
     if candidate.is_absolute() || cwd.trim().is_empty() {
         Some(raw.to_owned())
     } else {
-        Some(Path::new(cwd).join(candidate).to_string_lossy().into_owned())
+        Some(
+            Path::new(cwd)
+                .join(candidate)
+                .to_string_lossy()
+                .into_owned(),
+        )
     }
 }
 
@@ -183,7 +188,9 @@ struct WakeTarget {
 #[cfg(windows)]
 impl WakeTarget {
     fn wake(&self) {
-        let _ = std::fs::OpenOptions::new().write(true).open(&self.pipe_path);
+        let _ = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&self.pipe_path);
     }
 
     fn cleanup(&self) {}
@@ -463,7 +470,10 @@ fn forward_to_unix_socket(sock_path: &Path, payload: &SecondInstancePayload) -> 
     for _ in 0..FORWARD_RETRY_ATTEMPTS {
         match std::os::unix::net::UnixStream::connect(sock_path) {
             Ok(mut stream) => {
-                let ok = stream.write_all(&bytes).and_then(|()| stream.flush()).is_ok();
+                let ok = stream
+                    .write_all(&bytes)
+                    .and_then(|()| stream.flush())
+                    .is_ok();
                 if ok {
                     return true;
                 }
@@ -508,7 +518,12 @@ fn acquire_platform(
         }
     };
 
-    let rc = unsafe { unix_lock::flock(lock_file.as_raw_fd(), unix_lock::LOCK_EX | unix_lock::LOCK_NB) };
+    let rc = unsafe {
+        unix_lock::flock(
+            lock_file.as_raw_fd(),
+            unix_lock::LOCK_EX | unix_lock::LOCK_NB,
+        )
+    };
     if rc != 0 {
         let err = std::io::Error::last_os_error();
         if err.kind() == std::io::ErrorKind::WouldBlock {
@@ -521,12 +536,17 @@ fn acquire_platform(
             }
             return SingleInstanceOutcome::ForwardedToExisting;
         }
-        log::warn!("flock failed on {}: {err}; continuing without lock", lock_path.display());
+        log::warn!(
+            "flock failed on {}: {err}; continuing without lock",
+            lock_path.display()
+        );
         return SingleInstanceOutcome::Primary(SingleInstanceGuard {
             stop_flag: Arc::new(AtomicBool::new(false)),
             wake_target: WakeTarget { sock_path },
             listener_thread: None,
-            _os_lock: OsLockHandle { _file: Some(lock_file) },
+            _os_lock: OsLockHandle {
+                _file: Some(lock_file),
+            },
         });
     }
 
@@ -535,12 +555,17 @@ fn acquire_platform(
     let listener = match UnixListener::bind(&sock_path) {
         Ok(listener) => listener,
         Err(err) => {
-            log::warn!("Failed to bind single-instance socket {}: {err}", sock_path.display());
+            log::warn!(
+                "Failed to bind single-instance socket {}: {err}",
+                sock_path.display()
+            );
             return SingleInstanceOutcome::Primary(SingleInstanceGuard {
                 stop_flag: Arc::new(AtomicBool::new(false)),
                 wake_target: WakeTarget { sock_path },
                 listener_thread: None,
-                _os_lock: OsLockHandle { _file: Some(lock_file) },
+                _os_lock: OsLockHandle {
+                    _file: Some(lock_file),
+                },
             });
         }
     };
@@ -572,7 +597,9 @@ fn acquire_platform(
         stop_flag,
         wake_target: WakeTarget { sock_path },
         listener_thread,
-        _os_lock: OsLockHandle { _file: Some(lock_file) },
+        _os_lock: OsLockHandle {
+            _file: Some(lock_file),
+        },
     })
 }
 
@@ -585,29 +612,46 @@ mod tests {
     };
 
     use super::{
-        instance_key_for_db, resolve_cli_repo_arg, SecondInstancePayload, SingleInstanceGuard,
-        SingleInstanceOutcome,
+        SecondInstancePayload, SingleInstanceGuard, SingleInstanceOutcome, instance_key_for_db,
+        resolve_cli_repo_arg,
     };
 
     #[test]
     fn resolves_relative_and_absolute_cli_repo_args() {
         assert_eq!(
             resolve_cli_repo_arg(&["--verbose".into(), "repo-a".into()], "/workspace/root"),
-            Some(PathBuf::from("/workspace/root").join("repo-a").to_string_lossy().into_owned())
+            Some(
+                PathBuf::from("/workspace/root")
+                    .join("repo-a")
+                    .to_string_lossy()
+                    .into_owned()
+            )
         );
-        assert_eq!(resolve_cli_repo_arg(&["--flag-only".into()], "/workspace"), None);
+        assert_eq!(
+            resolve_cli_repo_arg(&["--flag-only".into()], "/workspace"),
+            None
+        );
         let abs = std::env::temp_dir().to_string_lossy().into_owned();
         assert_eq!(
-            resolve_cli_repo_arg(&[abs.clone()], "/ignored"),
+            resolve_cli_repo_arg(std::slice::from_ref(&abs), "/ignored"),
             Some(abs)
         );
     }
 
     #[test]
     fn instance_key_is_stable_and_db_scoped() {
-        let a1 = instance_key_for_db("com.lewis.gitcrest", Path::new("C:/tmp/profile-a/gitcrest.sqlite"));
-        let a2 = instance_key_for_db("com.lewis.gitcrest", Path::new("C:/tmp/profile-a/gitcrest.sqlite"));
-        let b1 = instance_key_for_db("com.lewis.gitcrest", Path::new("C:/tmp/profile-b/gitcrest.sqlite"));
+        let a1 = instance_key_for_db(
+            "com.lewis.gitcrest",
+            Path::new("C:/tmp/profile-a/gitcrest.sqlite"),
+        );
+        let a2 = instance_key_for_db(
+            "com.lewis.gitcrest",
+            Path::new("C:/tmp/profile-a/gitcrest.sqlite"),
+        );
+        let b1 = instance_key_for_db(
+            "com.lewis.gitcrest",
+            Path::new("C:/tmp/profile-b/gitcrest.sqlite"),
+        );
         assert_eq!(a1, a2);
         assert_ne!(a1, b1);
     }

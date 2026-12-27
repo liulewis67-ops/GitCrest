@@ -13,7 +13,9 @@ use gpui_kit::{
         button::{Button, ButtonVariants},
         input::{Editor, EditorState, InputEvent},
     },
-    div, prelude::FluentBuilder, px, rgb, rgba, uniform_list,
+    div,
+    prelude::FluentBuilder,
+    px, rgb, rgba, uniform_list,
 };
 use nsh_platform_gpui::{ComponentContext, NativeComponent};
 use serde_json::{Value, json};
@@ -250,68 +252,69 @@ impl NativeComponent for NativeConflictView {
         self.ensure_editor(window, cx, &merged_text);
         let editor_entity = self.merged_input.clone().unwrap();
 
-        let make_action_btn = |id: SharedString,
-                               label: &'static str,
-                               action: &'static str,
-                               target_block: usize,
-                               session: Arc<std::sync::RwLock<crate::sessions::ConflictSessionData>>,
-                               session_id: String,
-                               editor: Entity<EditorState>,
-                               synced_ref: Arc<Mutex<String>>,
-                               ui_rev_entity: Entity<u64>,
-                               ctx_evt: ComponentContext| {
-            Button::new(id)
-                .xsmall()
-                .ghost()
-                .label(label)
-                .on_click(move |_, window, cx| {
-                    let (updated_text, remaining, dirty) = {
-                        let mut guard = session.write().unwrap_or_else(|e| e.into_inner());
-                        match action {
-                            "ours" => {
-                                guard.buffer.accept_block(target_block, BlockChoice::Ours);
+        let make_action_btn =
+            |id: SharedString,
+             label: &'static str,
+             action: &'static str,
+             target_block: usize,
+             session: Arc<std::sync::RwLock<crate::sessions::ConflictSessionData>>,
+             session_id: String,
+             editor: Entity<EditorState>,
+             synced_ref: Arc<Mutex<String>>,
+             ui_rev_entity: Entity<u64>,
+             ctx_evt: ComponentContext| {
+                Button::new(id)
+                    .xsmall()
+                    .ghost()
+                    .label(label)
+                    .on_click(move |_, window, cx| {
+                        let (updated_text, remaining, dirty) = {
+                            let mut guard = session.write().unwrap_or_else(|e| e.into_inner());
+                            match action {
+                                "ours" => {
+                                    guard.buffer.accept_block(target_block, BlockChoice::Ours);
+                                }
+                                "theirs" => {
+                                    guard.buffer.accept_block(target_block, BlockChoice::Theirs);
+                                }
+                                "both" => {
+                                    guard.buffer.accept_block(target_block, BlockChoice::Both);
+                                }
+                                "smart" => {
+                                    let _ = guard.buffer.smart_merge_block_at(target_block);
+                                }
+                                "undo" => {
+                                    guard.buffer.undo();
+                                }
+                                "redo" => {
+                                    guard.buffer.redo();
+                                }
+                                _ => {}
                             }
-                            "theirs" => {
-                                guard.buffer.accept_block(target_block, BlockChoice::Theirs);
-                            }
-                            "both" => {
-                                guard.buffer.accept_block(target_block, BlockChoice::Both);
-                            }
-                            "smart" => {
-                                let _ = guard.buffer.smart_merge_block_at(target_block);
-                            }
-                            "undo" => {
-                                guard.buffer.undo();
-                            }
-                            "redo" => {
-                                guard.buffer.redo();
-                            }
-                            _ => {}
+                            (
+                                guard.buffer.merged_normalized.clone(),
+                                guard.buffer.blocks().len(),
+                                guard.buffer.is_dirty(),
+                            )
+                        };
+                        {
+                            let mut synced = synced_ref.lock().unwrap_or_else(|e| e.into_inner());
+                            *synced = updated_text.clone();
                         }
-                        (
-                            guard.buffer.merged_normalized.clone(),
-                            guard.buffer.blocks().len(),
-                            guard.buffer.is_dirty(),
-                        )
-                    };
-                    {
-                        let mut synced = synced_ref.lock().unwrap_or_else(|e| e.into_inner());
-                        *synced = updated_text.clone();
-                    }
-                    editor.update(cx, |state, cx| {
-                        state.set_value(updated_text, window, cx);
-                    });
-                    cx.update_entity(&ui_rev_entity, |r, cx| {
-                        *r = r.wrapping_add(1);
-                        cx.notify();
-                    });
-                    notify_conflict_changed(&session_id);
-                    ctx_evt.emit(
-                        "dirtyChange",
-                        json!({ "dirty": dirty, "remainingBlocks": remaining }),
-                    );
-                })
-        };
+                        editor.update(cx, |state, cx| {
+                            state.set_value(updated_text, window, cx);
+                        });
+                        cx.update_entity(&ui_rev_entity, |r, cx| {
+                            *r = r.wrapping_add(1);
+                            cx.notify();
+                        });
+                        notify_conflict_changed(&session_id);
+                        ctx_evt.emit(
+                            "dirtyChange",
+                            json!({ "dirty": dirty, "remainingBlocks": remaining }),
+                        );
+                    })
+            };
 
         let viewport_w: f32 = window.viewport_size().width.into();
         let compact_mode = viewport_w > 0.0 && viewport_w < 920.0;
@@ -520,11 +523,8 @@ impl NativeComponent for NativeConflictView {
                                                 let mut cur = active_prev_ref
                                                     .lock()
                                                     .unwrap_or_else(|e| e.into_inner());
-                                                *cur = if *cur <= 1 {
-                                                    blocks_count
-                                                } else {
-                                                    *cur - 1
-                                                };
+                                                *cur =
+                                                    if *cur <= 1 { blocks_count } else { *cur - 1 };
                                                 *cur
                                             };
                                             if let Some((o_ln, t_ln)) =
@@ -555,7 +555,8 @@ impl NativeComponent for NativeConflictView {
                                                 let mut cur = active_next_ref
                                                     .lock()
                                                     .unwrap_or_else(|e| e.into_inner());
-                                                *cur = if *cur >= blocks_count { 1 } else { *cur + 1 };
+                                                *cur =
+                                                    if *cur >= blocks_count { 1 } else { *cur + 1 };
                                                 *cur
                                             };
                                             if let Some((o_ln, t_ln)) =
@@ -616,7 +617,12 @@ impl NativeComponent for NativeConflictView {
                     .font_family(mono_font.clone())
                     .text_size(px(code_size))
                     .p(px(4.0))
-                    .child(Editor::new(&editor_entity).h_full().w_full().appearance(false)),
+                    .child(
+                        Editor::new(&editor_entity)
+                            .h_full()
+                            .w_full()
+                            .appearance(false),
+                    ),
             );
 
         let mut root = div()
@@ -630,7 +636,10 @@ impl NativeComponent for NativeConflictView {
 
         if compact_mode {
             if show_theirs_compact {
-                root = root.child(center_pane).child(right_gutter).child(right_pane);
+                root = root
+                    .child(center_pane)
+                    .child(right_gutter)
+                    .child(right_pane);
             } else {
                 root = root.child(left_pane).child(left_gutter).child(center_pane);
             }
