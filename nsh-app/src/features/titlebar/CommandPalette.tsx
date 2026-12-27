@@ -145,7 +145,7 @@ export function CommandPalette(props: CommandPaletteProps) {
         run: () => {
           toggleFullFileDiffMode();
           if (scope && scope.selectedFilePath()) {
-            void scope.openFileDiff(scope.selectedFilePath());
+            void scope.openFileDiff(scope.selectedFilePath(), undefined, true);
           }
         },
       },

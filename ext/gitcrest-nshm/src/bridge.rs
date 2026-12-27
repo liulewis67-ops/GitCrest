@@ -1464,7 +1464,7 @@ impl GitCrest {
         if let Some(cached_arc) = SESSIONS.get_diff(&session_id) {
             let hit = {
                 let guard = cached_arc.read().unwrap_or_else(|e| e.into_inner());
-                if guard.repo_revision == current_rev {
+                if !guard.stale && guard.repo_revision == current_rev {
                     Some((
                         guard.rows.len() as u32,
                         guard.added_count as u32,
@@ -2800,9 +2800,9 @@ impl GitCrest {
                 let arc = SESSIONS.get_conflict(&session_id).ok_or_else(|| {
                     "No AI provider configured and conflict session is closed.".to_owned()
                 })?;
-                let mut cloned_buf = arc.read().unwrap().buffer.clone();
-                let mut idx = 0usize;
-                while idx < cloned_buf.blocks().len() {
+                let mut cloned_buf = arc.read().unwrap_or_else(|e| e.into_inner()).buffer.clone();
+                let mut idx = 1usize;
+                while idx <= cloned_buf.blocks().len() {
                     let before = cloned_buf.blocks().len();
                     let _ = cloned_buf.smart_merge_block_at(idx);
                     if cloned_buf.blocks().len() == before {

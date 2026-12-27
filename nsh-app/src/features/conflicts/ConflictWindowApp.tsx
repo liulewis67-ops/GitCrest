@@ -89,11 +89,18 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
     }
   }
 
+  let loadFileSeq = 0;
+  let suggestionSeq = 0;
+
   async function loadConflictFile(path: string) {
     if (!path) return;
+    const reqId = ++loadFileSeq;
+    suggestionSeq++;
+    suggestionLoading.set(false);
     busy.set(true);
     try {
       const loaded = await GitCrest.openConflictSessionScoped(repoId, taskId, path, true);
+      if (reqId !== loadFileSeq) return;
       selectedPath.set(path);
       meta.set(loaded);
       remainingBlocks.set(loaded.remainingBlocks);
@@ -105,9 +112,12 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
       suggestionError.set("");
       errorBanner.set("");
     } catch (err) {
+      if (reqId !== loadFileSeq) return;
       errorBanner.set(formatCoreError(err));
     } finally {
-      busy.set(false);
+      if (reqId === loadFileSeq) {
+        busy.set(false);
+      }
     }
   }
 
@@ -255,6 +265,8 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
   async function requestSuggestion() {
     const current = meta();
     if (!current || !current.isText) return;
+    const reqId = ++suggestionSeq;
+    const targetSessionId = current.sessionId;
     suggestionOpen.set(true);
     suggestionLoading.set(true);
     suggestionError.set("");
@@ -269,11 +281,15 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
         current.resultRevision,
         true,
       );
+      if (reqId !== suggestionSeq || meta()?.sessionId !== targetSessionId) return;
       suggestionData.set(result);
     } catch (err) {
+      if (reqId !== suggestionSeq || meta()?.sessionId !== targetSessionId) return;
       suggestionError.set(formatCoreError(err));
     } finally {
-      suggestionLoading.set(false);
+      if (reqId === suggestionSeq) {
+        suggestionLoading.set(false);
+      }
     }
   }
 

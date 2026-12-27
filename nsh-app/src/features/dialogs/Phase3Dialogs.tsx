@@ -801,9 +801,18 @@ export function Phase3Dialogs() {
                     wtForceRemove(),
                   );
                   upsertTask(task);
-                  closeDialog();
-                  pushNotice("success", uiText("正在移除工作树…", "Removing worktree…"), dlg.path);
+                  const done = await waitForTaskCompletion(task.taskId);
                   void getOrCreateRepoScope(dlg.repoId).refreshWorktrees();
+                  if (done?.status === "succeeded") {
+                    closeDialog();
+                    pushNotice("success", uiText("已移除工作树", "Worktree removed"), dlg.path);
+                  } else {
+                    pushNotice(
+                      "error",
+                      uiText("移除工作树失败", "Failed to remove worktree"),
+                      done?.message || undefined,
+                    );
+                  }
                 } catch (err) {
                   pushNotice("error", formatCoreError(err));
                 } finally {

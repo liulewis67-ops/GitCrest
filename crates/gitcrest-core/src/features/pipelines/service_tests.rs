@@ -1197,3 +1197,48 @@ async fn legacy_rules_across_worktrees_upgrade_and_offline_resilience() {
         .unwrap()
         .is_empty());
 }
+
+#[tokio::test]
+async fn legacy_worktree_upgrade_preserves_distinct_rules_with_colliding_rule_ids() {
+    let mut main_rule = auto_rule();
+    main_rule.rule_id = "r_01".into();
+    main_rule.name = "Main worktree rule".into();
+    let harness = harness(main_rule.clone());
+
+    let wt_parent = tempfile::tempdir().unwrap();
+    let wt_path = wt_parent.path().join("linked-wt-collide");
+    git(
+        &harness.fixture.repository,
+        &[
+            "worktree",
+            "add",
+            "-b",
+            "feature/wt-collide",
+            wt_path.to_str().unwrap(),
+            "HEAD",
+        ],
+    );
+    let mut wt_rule = auto_rule();
+    wt_rule.rule_id = "r_01".into();
+    wt_rule.name = "Sibling worktree distinct rule".into();
+    wt_rule.enabled = false;
+    harness
+        .store
+        .insert_test_repository_at("repo-wt-collide", &wt_path);
+    harness
+        .store
+        .replace_pipeline_rules("repo-wt-collide", std::slice::from_ref(&wt_rule))
+        .unwrap();
+
+    let merged = harness.service.list_project_rules("repo").await.unwrap();
+    assert_eq!(
+        merged.len(),
+        2,
+        "distinct sibling worktree rule with colliding r_01 id must not be dropped"
+    );
+    assert_ne!(merged[0].rule_id, merged[1].rule_id);
+    assert!(merged.iter().any(|r| r.name == "Main worktree rule"));
+    assert!(merged
+        .iter()
+        .any(|r| r.name == "Sibling worktree distinct rule"));
+}

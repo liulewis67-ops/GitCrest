@@ -112,13 +112,17 @@ export function TaskPipelineRunsSection(props: TaskPipelineRunsSectionProps) {
   const showAllRuns = signal(false);
   const expandedSteps = signal<Record<string, boolean>>({});
 
+  let loadRunsSeq = 0;
+
   async function loadRuns(repoId: string) {
+    const reqId = ++loadRunsSeq;
     if (!repoId) {
       runs.set([]);
       return;
     }
     try {
       const loaded = await GitCrest.listPipelineRuns(repoId, 24);
+      if (reqId !== loadRunsSeq || props.repoId() !== repoId) return;
       loaded.sort((a, b) => b.createdAtMs - a.createdAtMs);
       runs.set(loaded);
       error.set("");

@@ -1667,6 +1667,34 @@ impl GitCommandService {
         .await
     }
 
+    /// Restore a single tracked working-tree path from the index (used for binary, mode-only,
+    /// or empty tracked files that have no textual patch hunks).
+    pub(crate) async fn restore_worktree_path(
+        &self,
+        repository_path: &Path,
+        relative_path: &str,
+        task: TaskContext,
+    ) -> Result<(), TaskFailure> {
+        run_command(
+            &self.git_program,
+            vec![
+                "--literal-pathspecs".into(),
+                "restore".into(),
+                "--worktree".into(),
+                "--".into(),
+                relative_path.into(),
+            ],
+            Some(format!("restore --worktree -- {relative_path}")),
+            None,
+            Vec::new(),
+            Vec::new(),
+            Some(repository_path),
+            "Discard working-tree file changes",
+            task,
+        )
+        .await
+    }
+
     pub async fn execute_workflow_recovery(
         &self,
         repository_path: &Path,

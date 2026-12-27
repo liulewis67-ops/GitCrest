@@ -167,10 +167,8 @@ impl GitCommandService {
             match indexed {
                 Ok(()) => applied_cleanly = true,
                 Err(error) => {
-                    let conflicted = status::read_worktree_state(&self.git_program, path)
-                        .await
-                        .is_ok_and(|state| !state.conflicted_paths.is_empty());
-                    if conflicted {
+                    let state = status::read_worktree_state(&self.git_program, path).await;
+                    if state.as_ref().is_ok_and(|s| !s.conflicted_paths.is_empty()) {
                         return Err(error.with_code(
                             GitFailureCode::RestoreConflict,
                             format!(
@@ -178,7 +176,14 @@ impl GitCommandService {
                             ),
                         ));
                     }
-                    // Index-only conflict without touching worktree: retry without `--index`.
+                    // Only retry without `--index` when the worktree is still clean (pure index
+                    // conflict). If `--index` already wrote tracked edits before failing (e.g. an
+                    // untracked file collision), retrying would fail with a misleading overwrite error.
+                    if state.as_ref().is_ok_and(|s| !s.dirty_paths.is_empty()) {
+                        return Err(error.with_message(format!(
+                            "Could not fully restore carried local changes (worktree was partially updated). Your backup is preserved in Git Stash ({stash})."
+                        )));
+                    }
                 }
             }
         }

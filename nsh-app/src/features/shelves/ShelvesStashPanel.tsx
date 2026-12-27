@@ -10,6 +10,8 @@ import {
   openFloatingContextMenu,
   pushNotice,
   refreshTasks,
+  upsertTask,
+  waitForTaskCompletion,
   type PointerPositionEvent,
   type RepoWorkspaceScope,
 } from "../../stores";
@@ -185,15 +187,31 @@ export function ShelfCenter(props: { scope: RepoWorkspaceScope }) {
                               shelf.shelfId,
                             );
                             const executeApply = async () => {
-                              await GitCrest.applyShelfReviewed(
+                              const task = await GitCrest.applyShelfReviewed(
                                 props.scope.repoId,
                                 shelf.shelfId,
                                 preview.expectedHeadOid,
                                 preview.previewRevision,
                               );
-                              pushNotice("success", uiText("已开始应用搁置", "Shelf apply started"), shelf.name);
+                              upsertTask(task);
+                              const done = await waitForTaskCompletion(task.taskId);
                               void refreshTasks();
                               void props.scope.refreshStatus(true);
+                              if (done?.status === "succeeded") {
+                                pushNotice("success", uiText("已应用搁置", "Shelf applied"), shelf.name);
+                              } else if (done?.status === "waitingForInput") {
+                                pushNotice(
+                                  "warning",
+                                  uiText("应用搁置产生冲突", "Shelf apply has conflicts"),
+                                  done.message || shelf.name,
+                                );
+                              } else {
+                                pushNotice(
+                                  "error",
+                                  uiText("应用搁置失败", "Shelf apply failed"),
+                                  done?.message || undefined,
+                                );
+                              }
                             };
                             if (preview.canApplyCleanly) {
                               await executeApply();
@@ -370,10 +388,31 @@ export function StashList(props: { scope: RepoWorkspaceScope }) {
                             return;
                           }
                           const runApply = async () => {
-                            await GitCrest.applyStash(props.scope.repoId, entry.oid, false, []);
-                            pushNotice("success", uiText("已开始应用储藏", "Stash apply started"));
+                            const task = await GitCrest.applyStash(
+                              props.scope.repoId,
+                              entry.oid,
+                              false,
+                              [],
+                            );
+                            upsertTask(task);
+                            const done = await waitForTaskCompletion(task.taskId);
                             void refreshTasks();
                             void props.scope.refreshStatus(true);
+                            if (done?.status === "succeeded") {
+                              pushNotice("success", uiText("已应用储藏", "Stash applied"));
+                            } else if (done?.status === "waitingForInput") {
+                              pushNotice(
+                                "warning",
+                                uiText("应用储藏产生冲突", "Stash apply has conflicts"),
+                                done.message || undefined,
+                              );
+                            } else {
+                              pushNotice(
+                                "error",
+                                uiText("应用储藏失败", "Stash apply failed"),
+                                done?.message || undefined,
+                              );
+                            }
                           };
                           if (preview.overlappingDirtyPaths.length > 0) {
                             openDialog({
@@ -490,11 +529,32 @@ export function StashList(props: { scope: RepoWorkspaceScope }) {
                               return;
                             }
                             const runPop = async () => {
-                              await GitCrest.applyStash(props.scope.repoId, entry.oid, true, []);
-                              pushNotice("success", uiText("已开始弹出储藏", "Stash pop started"));
+                              const task = await GitCrest.applyStash(
+                                props.scope.repoId,
+                                entry.oid,
+                                true,
+                                [],
+                              );
+                              upsertTask(task);
+                              const done = await waitForTaskCompletion(task.taskId);
                               void refreshTasks();
                               await refresh();
                               void props.scope.refreshStatus(true);
+                              if (done?.status === "succeeded") {
+                                pushNotice("success", uiText("已弹出储藏", "Stash popped"));
+                              } else if (done?.status === "waitingForInput") {
+                                pushNotice(
+                                  "warning",
+                                  uiText("弹出储藏产生冲突", "Stash pop has conflicts"),
+                                  done.message || undefined,
+                                );
+                              } else {
+                                pushNotice(
+                                  "error",
+                                  uiText("弹出储藏失败", "Stash pop failed"),
+                                  done?.message || undefined,
+                                );
+                              }
                             };
                             if (preview.overlappingDirtyPaths.length > 0) {
                               openDialog({

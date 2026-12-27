@@ -109,7 +109,10 @@ export function TaskOperationsSection(props: TaskOperationsSectionProps) {
   const error = signal("");
   const submittingId = signal("");
 
+  let refreshSeq = 0;
+
   async function refresh(repoId: string) {
+    const reqId = ++refreshSeq;
     if (!repoId) {
       operations.set([]);
       error.set("");
@@ -117,9 +120,11 @@ export function TaskOperationsSection(props: TaskOperationsSectionProps) {
     }
     try {
       const list = await GitCrest.listActiveOperations(repoId);
+      if (reqId !== refreshSeq || props.repoId() !== repoId) return;
       operations.set(list);
       error.set("");
     } catch (reason) {
+      if (reqId !== refreshSeq || props.repoId() !== repoId) return;
       error.set(formatCoreError(reason));
     }
   }

@@ -78,7 +78,10 @@ export function AutomationsPanel() {
     logRevision.set(rev);
   }
 
+  let refreshSeq = 0;
+
   async function refresh() {
+    const reqId = ++refreshSeq;
     loading.set(true);
     try {
       const active = activeRepository();
@@ -90,14 +93,18 @@ export function AutomationsPanel() {
       }
       const rid = currentRepoId();
       if (scopeTab() === "project" && !rid) {
-        rules.set([]);
-        runs.set([]);
+        if (reqId === refreshSeq) {
+          rules.set([]);
+          runs.set([]);
+        }
         return;
       }
       const fetchedRules = await GitCrest.listPipelineRules(rid);
+      if (reqId !== refreshSeq) return;
       rules.set(fetchedRules);
       if (active?.repoId) {
         const fetchedRuns = await GitCrest.listPipelineRuns(active.repoId, 25);
+        if (reqId !== refreshSeq) return;
         runs.set(fetchedRuns);
         const chosen = fetchedRuns.find((r) => r.runId === selectedRunId()) ?? fetchedRuns[0];
         if (chosen) {
@@ -106,9 +113,12 @@ export function AutomationsPanel() {
         }
       }
     } catch (err) {
+      if (reqId !== refreshSeq) return;
       pushNotice("error", uiText("无法加载自动化规则", "Could not load automation rules"), formatCoreError(err));
     } finally {
-      loading.set(false);
+      if (reqId === refreshSeq) {
+        loading.set(false);
+      }
     }
   }
 

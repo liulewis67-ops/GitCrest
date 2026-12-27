@@ -693,11 +693,28 @@ impl PipelineService {
 
         let store = self.store.clone();
         tokio::task::spawn_blocking(move || {
-            let mut merged = Vec::new();
-            let mut seen = std::collections::HashSet::new();
+            let mut merged: Vec<PipelineRule> = Vec::new();
             for id in legacy_ids {
-                for rule in store.list_pipeline_rules(&id)? {
-                    if seen.insert(rule.rule_id.clone()) {
+                for mut rule in store.list_pipeline_rules(&id)? {
+                    let is_same_content = merged.iter().any(|existing| {
+                        let mut normalized = rule.clone();
+                        normalized.rule_id = existing.rule_id.clone();
+                        normalized == *existing
+                    });
+                    if is_same_content {
+                        continue;
+                    }
+                    if merged
+                        .iter()
+                        .any(|existing| existing.rule_id == rule.rule_id)
+                    {
+                        let fresh_id = (merged.len() + 1..)
+                            .map(|index| format!("r_{index:02}"))
+                            .find(|candidate| merged.iter().all(|r| r.rule_id != *candidate))
+                            .unwrap_or_else(|| format!("r_{}", merged.len() + 1));
+                        rule.rule_id = fresh_id;
+                    }
+                    if merged.len() < super::sharing::MAX_RULES {
                         merged.push(rule);
                     }
                 }

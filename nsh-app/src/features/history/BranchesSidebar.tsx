@@ -21,6 +21,7 @@ import {
   pushNotice,
   switchWorktree,
   upsertTask,
+  waitForTaskCompletion,
   type PointerPositionEvent,
   type RepoWorkspaceScope,
 } from "../../stores";
@@ -238,13 +239,22 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
                         preview.previewRevision,
                         true,
                       );
-                      pushNotice(
-                        "info",
-                        uiText("正在删除远端分支…", "Deleting remote branch…"),
-                        `${preview.remoteName}/${preview.remoteBranch}`,
-                      );
+                      upsertTask(task);
+                      const done = await waitForTaskCompletion(task.taskId);
                       void props.scope.refreshBranches();
-                      void task;
+                      if (done?.status === "succeeded") {
+                        pushNotice(
+                          "success",
+                          uiText("已删除远端分支", "Remote branch deleted"),
+                          `${preview.remoteName}/${preview.remoteBranch}`,
+                        );
+                      } else {
+                        pushNotice(
+                          "error",
+                          uiText("删除远端分支失败", "Failed to delete remote branch"),
+                          done?.message || undefined,
+                        );
+                      }
                     },
                   });
                 } catch (err) {
@@ -839,9 +849,19 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
               tooltip={() => uiText("清理已失效工作树记录 (Prune)", "Prune stale worktrees")}
               onPress={async () => {
                 try {
-                  await GitCrest.pruneWorktrees(props.scope.repoId);
-                  pushNotice("info", uiText("已提交清理工作树元数据", "Pruning stale worktrees…"));
+                  const task = await GitCrest.pruneWorktrees(props.scope.repoId);
+                  upsertTask(task);
+                  const done = await waitForTaskCompletion(task.taskId);
                   void props.scope.refreshWorktrees();
+                  if (done?.status === "succeeded") {
+                    pushNotice("success", uiText("已清理失效工作树元数据", "Pruned stale worktrees"));
+                  } else {
+                    pushNotice(
+                      "error",
+                      uiText("清理工作树元数据失败", "Prune worktrees failed"),
+                      done?.message || undefined,
+                    );
+                  }
                 } catch (err) {
                   pushNotice("error", formatCoreError(err));
                 }

@@ -1401,15 +1401,27 @@ impl ScopedCoreHandle {
         repo_id: &str,
     ) -> Result<Vec<DurableOperationSummary>, EngineError> {
         self.require_repo_read(repo_id)?;
+        let access = match self.capability {
+            WindowCapability::MainReadWrite => RequestAccess::ReadWrite,
+            WindowCapability::ConflictSession { .. } => RequestAccess::ConflictOnly,
+            WindowCapability::DiffReadOnly { .. } => RequestAccess::ReadOnly,
+        };
         let views = self
             .engine
             .state
             .operation_queries
-            .list_active(RequestAccess::ReadWrite, repo_id)
+            .list_active(access, repo_id)
             .await
-            .map_err(|err| EngineError::Api {
-                status: 500,
-                message: format!("Failed to list active operations: {err:?}"),
+            .map_err(|err| match err {
+                crate::features::operations::query::OperationQueryError::Forbidden => {
+                    EngineError::PermissionDenied(
+                        "Window capability does not grant access to active operations",
+                    )
+                }
+                other => EngineError::Api {
+                    status: 500,
+                    message: format!("Failed to list active operations: {other:?}"),
+                },
             })?;
         Ok(views
             .into_iter()

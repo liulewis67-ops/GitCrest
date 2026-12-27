@@ -31,7 +31,10 @@ export function OperationRecoveryBanner() {
   const pipelineRuns = signal<PipelineRunDto[]>([]);
   const busy = signal(false);
 
+  let refreshSeq = 0;
+
   async function refreshOperations(repoId: string) {
+    const reqId = ++refreshSeq;
     if (!repoId) {
       operations.set([]);
       pipelineRuns.set([]);
@@ -42,9 +45,11 @@ export function OperationRecoveryBanner() {
         GitCrest.listActiveOperations(repoId).catch(() => [] as DurableOperationDto[]),
         GitCrest.listPipelineRuns(repoId, 10).catch(() => [] as PipelineRunDto[]),
       ]);
+      if (reqId !== refreshSeq || activeRepoId() !== repoId) return;
       operations.set(ops);
       pipelineRuns.set(runs.filter(isBannerPipelineRun));
     } catch {
+      if (reqId !== refreshSeq || activeRepoId() !== repoId) return;
       operations.set([]);
       pipelineRuns.set([]);
     }

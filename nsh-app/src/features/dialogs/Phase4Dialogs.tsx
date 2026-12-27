@@ -25,6 +25,8 @@ import {
   openTaskCenterForTask,
   pushNotice,
   refreshTasks,
+  upsertTask,
+  waitForTaskCompletion,
 } from "../../stores";
 import { gitStatusChipClasses, gitStatusTextColor, palette } from "../../theme/tokens";
 
@@ -1035,9 +1037,22 @@ export function Phase4Dialogs() {
                               variant="ghost"
                               onPress={async () => {
                                 try {
-                                  await GitCrest.setDefaultRemote(d.repoId, r.name);
-                                  pushNotice("success", uiText(`已将默认远端设为 ${r.name}`, `Default remote set to ${r.name}`));
-                                  await loadRemotes(d.repoId);
+                                  const task = await GitCrest.setDefaultRemote(d.repoId, r.name);
+                                  upsertTask(task);
+                                  const done = await waitForTaskCompletion(task.taskId);
+                                  if (done?.status === "succeeded") {
+                                    pushNotice(
+                                      "success",
+                                      uiText(`已将默认远端设为 ${r.name}`, `Default remote set to ${r.name}`),
+                                    );
+                                    await loadRemotes(d.repoId);
+                                  } else {
+                                    pushNotice(
+                                      "error",
+                                      uiText("设置默认远端失败", "Failed to set default"),
+                                      done?.message || undefined,
+                                    );
+                                  }
                                 } catch (err) {
                                   pushNotice("error", uiText("设置默认远端失败", "Failed to set default"), formatCoreError(err));
                                 }
@@ -1072,9 +1087,22 @@ export function Phase4Dialogs() {
                                 danger: true,
                                 onConfirm: async () => {
                                   try {
-                                    await GitCrest.deleteRemote(repoId, remoteName);
-                                    pushNotice("success", `Removed remote ${remoteName}`);
-                                    await loadRemotes(repoId);
+                                    const task = await GitCrest.deleteRemote(repoId, remoteName);
+                                    upsertTask(task);
+                                    const done = await waitForTaskCompletion(task.taskId);
+                                    if (done?.status === "succeeded") {
+                                      pushNotice(
+                                        "success",
+                                        uiText(`已移除远端 ${remoteName}`, `Removed remote ${remoteName}`),
+                                      );
+                                      await loadRemotes(repoId);
+                                    } else {
+                                      pushNotice(
+                                        "error",
+                                        uiText("删除远端失败", "Failed to delete remote"),
+                                        done?.message || undefined,
+                                      );
+                                    }
                                   } catch (err) {
                                     pushNotice(
                                       "error",
@@ -1104,10 +1132,27 @@ export function Phase4Dialogs() {
                             variant="primary"
                             onPress={async () => {
                               try {
-                                await GitCrest.setRemoteUrl(d.repoId, r.name, editRemoteUrl().trim());
-                                editingRemote.set(null);
-                                pushNotice("success", `Updated ${r.name} URL`);
-                                await loadRemotes(d.repoId);
+                                const task = await GitCrest.setRemoteUrl(
+                                  d.repoId,
+                                  r.name,
+                                  editRemoteUrl().trim(),
+                                );
+                                upsertTask(task);
+                                const done = await waitForTaskCompletion(task.taskId);
+                                if (done?.status === "succeeded") {
+                                  editingRemote.set(null);
+                                  pushNotice(
+                                    "success",
+                                    uiText(`已更新远端 ${r.name} 地址`, `Updated ${r.name} URL`),
+                                  );
+                                  await loadRemotes(d.repoId);
+                                } else {
+                                  pushNotice(
+                                    "error",
+                                    uiText("更新远端地址失败", "Update failed"),
+                                    done?.message || undefined,
+                                  );
+                                }
                               } catch (err) {
                                 pushNotice("error", "Update failed", formatCoreError(err));
                               }
@@ -1145,11 +1190,25 @@ export function Phase4Dialogs() {
                     disabled={() => !newRemoteName().trim() || !newRemoteUrl().trim()}
                     onPress={async () => {
                       try {
-                        await GitCrest.addRemote(d.repoId, newRemoteName().trim(), newRemoteUrl().trim());
-                        newRemoteName.set("");
-                        newRemoteUrl.set("");
-                        pushNotice("success", uiText("已添加远程仓库", "Remote added"));
-                        await loadRemotes(d.repoId);
+                        const task = await GitCrest.addRemote(
+                          d.repoId,
+                          newRemoteName().trim(),
+                          newRemoteUrl().trim(),
+                        );
+                        upsertTask(task);
+                        const done = await waitForTaskCompletion(task.taskId);
+                        if (done?.status === "succeeded") {
+                          newRemoteName.set("");
+                          newRemoteUrl.set("");
+                          pushNotice("success", uiText("已添加远程仓库", "Remote added"));
+                          await loadRemotes(d.repoId);
+                        } else {
+                          pushNotice(
+                            "error",
+                            uiText("添加远程仓库失败", "Add remote failed"),
+                            done?.message || undefined,
+                          );
+                        }
                       } catch (err) {
                         pushNotice("error", uiText("添加远程仓库失败", "Add remote failed"), formatCoreError(err));
                       }
@@ -1302,23 +1361,33 @@ export function Phase4Dialogs() {
                 const includeUntracked = chosenFiles.some((f) => f.untracked);
                 stashBusy.set(true);
                 try {
-                  await GitCrest.createStash(
+                  const task = await GitCrest.createStash(
                     d.repoId,
                     stashMsg().trim(),
                     includeUntracked,
                     chosenFiles.map((f) => f.path),
                   );
-                  closeDialog();
-                  pushNotice(
-                    "success",
-                    uiText("已创建储藏", "Stash created"),
-                    uiText(
-                      `已储藏 ${chosenFiles.length} 个文件`,
-                      `Stashed ${chosenFiles.length} file(s)`,
-                    ),
-                  );
+                  upsertTask(task);
+                  const done = await waitForTaskCompletion(task.taskId);
                   void refreshTasks();
-                  d.onCreated?.();
+                  if (done?.status === "succeeded") {
+                    closeDialog();
+                    pushNotice(
+                      "success",
+                      uiText("已创建储藏", "Stash created"),
+                      uiText(
+                        `已储藏 ${chosenFiles.length} 个文件`,
+                        `Stashed ${chosenFiles.length} file(s)`,
+                      ),
+                    );
+                    d.onCreated?.();
+                  } else {
+                    pushNotice(
+                      "error",
+                      uiText("创建储藏失败", "Create stash failed"),
+                      done?.message || undefined,
+                    );
+                  }
                 } catch (err) {
                   pushNotice(
                     "error",
@@ -1530,18 +1599,36 @@ export function Phase4Dialogs() {
                 if (paths.length === 0) return;
                 srBusy.set(true);
                 try {
-                  await GitCrest.applyStash(d.repoId, d.oid, false, paths);
-                  closeDialog();
-                  pushNotice(
-                    "success",
-                    uiText("已开始恢复选中文件", "Selective stash restore started"),
-                    uiText(
-                      `正在将 ${paths.length} 个文件恢复到工作区（原储藏记录已保留）`,
-                      `Restoring ${paths.length} file(s) to working tree (stash entry kept)`,
-                    ),
-                  );
+                  const task = await GitCrest.applyStash(d.repoId, d.oid, false, paths);
+                  upsertTask(task);
+                  const done = await waitForTaskCompletion(task.taskId);
                   void refreshTasks();
-                  d.onRestored?.();
+                  if (done?.status === "succeeded") {
+                    closeDialog();
+                    pushNotice(
+                      "success",
+                      uiText("已恢复选中文件", "Selective stash restore completed"),
+                      uiText(
+                        `已将 ${paths.length} 个文件恢复到工作区（原储藏记录已保留）`,
+                        `Restored ${paths.length} file(s) to working tree (stash entry kept)`,
+                      ),
+                    );
+                    d.onRestored?.();
+                  } else if (done?.status === "waitingForInput") {
+                    closeDialog();
+                    pushNotice(
+                      "warning",
+                      uiText("恢复储藏产生冲突", "Stash restore has conflicts"),
+                      done.message || undefined,
+                    );
+                    d.onRestored?.();
+                  } else {
+                    pushNotice(
+                      "error",
+                      uiText("恢复选中文件失败", "Selective stash restore failed"),
+                      done?.message || undefined,
+                    );
+                  }
                 } catch (err) {
                   pushNotice(
                     "error",

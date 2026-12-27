@@ -202,11 +202,16 @@ export function DiffWindowApp(props: { initial: DiffWindowParams }) {
     // Ignore if unsupported
   }
 
+  let diffRequestSeq = 0;
+  let blameRequestSeq = 0;
+
   // Load diff whenever activeTab or fullFileDiffMode changes (strictly `readOnly: true`).
   effect(() => {
     const tab = activeTab();
     const full = fullFileDiffMode();
+    const reqId = ++diffRequestSeq;
     queueMicrotask(() => {
+      if (reqId !== diffRequestSeq) return;
       if (!tab || !repoId) {
         sessionId.set("");
         imageDiff.set(null);
@@ -220,11 +225,13 @@ export function DiffWindowApp(props: { initial: DiffWindowParams }) {
       if (isComparableImagePath(tab.path) && tab.scope !== "range") {
         void GitCrest.readImageDiff(repoId, tab.path, tab.scope, tab.commitOid, true)
           .then((img) => {
+            if (reqId !== diffRequestSeq) return;
             imageDiff.set(img);
             sessionId.set("");
             outline.set([]);
           })
           .catch((err) => {
+            if (reqId !== diffRequestSeq) return;
             imageDiff.set(null);
             errorText.set(formatCoreError(err));
           });
@@ -247,6 +254,7 @@ export function DiffWindowApp(props: { initial: DiffWindowParams }) {
 
       void loader
         .then((res) => {
+          if (reqId !== diffRequestSeq) return;
           sessionId.set(res.sessionId);
           diffStats.set({
             rows: res.rows,
@@ -256,11 +264,12 @@ export function DiffWindowApp(props: { initial: DiffWindowParams }) {
           });
           void GitCrest.readDiffOutlineAsync(res.sessionId)
             .then((items) => {
-              if (sessionId() === res.sessionId) outline.set(items);
+              if (reqId === diffRequestSeq && sessionId() === res.sessionId) outline.set(items);
             })
             .catch(() => {});
         })
         .catch((err) => {
+          if (reqId !== diffRequestSeq) return;
           errorText.set(formatCoreError(err));
         });
     });
@@ -270,14 +279,20 @@ export function DiffWindowApp(props: { initial: DiffWindowParams }) {
   effect(() => {
     const enabled = blameOn();
     const tab = activeTab();
+    const reqId = ++blameRequestSeq;
     queueMicrotask(() => {
+      if (reqId !== blameRequestSeq) return;
       if (!enabled || !tab || tab.scope === "range") {
         blameLines.set([]);
         return;
       }
       void GitCrest.readFileBlame(repoId, tab.path, tab.commitOid, true)
-        .then((lines) => blameLines.set(lines))
-        .catch(() => blameLines.set([]));
+        .then((lines) => {
+          if (reqId === blameRequestSeq) blameLines.set(lines);
+        })
+        .catch(() => {
+          if (reqId === blameRequestSeq) blameLines.set([]);
+        });
     });
   });
 

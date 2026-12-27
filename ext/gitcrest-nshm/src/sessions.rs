@@ -64,6 +64,7 @@ pub struct DiffSessionData {
     pub selected_rows: HashSet<usize>,
     pub build_ms: f64,
     pub repo_revision: u32,
+    pub stale: bool,
     pub cached_outline: Option<Vec<crate::handles::diff_handle::StructureOutlineItemDto>>,
 }
 
@@ -239,8 +240,9 @@ impl SessionRegistry {
         arc
     }
 
-    /// Invalidate cached working-tree / index diff sessions for `repo_id` when status or staging changes.
-    /// Immutable commit-diff and commit-range sessions remain cached for instant switching.
+    /// Mark cached working-tree / index diff sessions for `repo_id` stale when status or staging changes.
+    /// Existing sessions stay readable in `diff_sessions` so active `<NativeDiffView />` panels never
+    /// blank out before the refreshed diff replaces them; immutable commit-diff sessions stay fresh.
     pub fn invalidate_repo_worktree_diffs(&self, repo_id: &str) {
         if repo_id.is_empty() {
             self.invalidate_all_worktree_diffs();
@@ -248,27 +250,24 @@ impl SessionRegistry {
         }
         let prefix = format!("diff:{repo_id}:");
         let range_worktree_prefix = format!("range-diff:{repo_id}:");
-        let mut map = self
-            .diff_sessions
-            .write()
-            .unwrap_or_else(|e| e.into_inner());
-        let mut lru = self.diff_lru.write().unwrap_or_else(|e| e.into_inner());
-        map.retain(|k, _| {
-            !k.starts_with(&prefix)
-                && !(k.starts_with(&range_worktree_prefix) && k.contains("::full:")
-                    || k.starts_with(&range_worktree_prefix) && k.contains("::hunks:"))
-        });
-        lru.retain(|k| map.contains_key(k));
+        let map = self.diff_sessions.read().unwrap_or_else(|e| e.into_inner());
+        for (k, arc) in map.iter() {
+            let is_worktree_session = k.starts_with(&prefix)
+                || (k.starts_with(&range_worktree_prefix)
+                    && (k.contains("::full:") || k.contains("::hunks:")));
+            if is_worktree_session {
+                arc.write().unwrap_or_else(|e| e.into_inner()).stale = true;
+            }
+        }
     }
 
     pub fn invalidate_all_worktree_diffs(&self) {
-        let mut map = self
-            .diff_sessions
-            .write()
-            .unwrap_or_else(|e| e.into_inner());
-        let mut lru = self.diff_lru.write().unwrap_or_else(|e| e.into_inner());
-        map.retain(|k, _| !k.starts_with("diff:"));
-        lru.retain(|k| map.contains_key(k));
+        let map = self.diff_sessions.read().unwrap_or_else(|e| e.into_inner());
+        for (k, arc) in map.iter() {
+            if k.starts_with("diff:") {
+                arc.write().unwrap_or_else(|e| e.into_inner()).stale = true;
+            }
+        }
     }
 
     pub fn get_graph(&self, graph_id: &str) -> Option<Arc<CommitGraphData>> {
@@ -454,6 +453,7 @@ pub fn build_diff_session_from_document(
         selected_rows: HashSet::new(),
         build_ms: start.elapsed().as_secs_f64() * 1000.0,
         repo_revision: 0,
+        stale: false,
         cached_outline: None,
     }
 }
@@ -567,6 +567,7 @@ pub fn build_benchmark_diff(
         selected_rows: HashSet::new(),
         build_ms: start.elapsed().as_secs_f64() * 1000.0,
         repo_revision: 0,
+        stale: false,
         cached_outline: None,
     }
 }
@@ -1011,23 +1012,24 @@ mod tests {
             "repo-b",
         ));
 
-        // Invalidating repo-a worktree diffs clears repo-a workingTree/index entries
-        // while preserving immutable commit diffs and repo-b entries.
+        // Invalidating repo-a worktree diffs marks repo-a workingTree/index entries stale
+        // while keeping them readable (so active views do not blank out) and leaving immutable
+        // commit diffs and repo-b entries fresh.
         reg.invalidate_repo_worktree_diffs("repo-a");
-        assert!(
-            reg.get_diff(&format!(
+        let worktree_session = reg
+            .get_diff(&format!(
                 "diff:repo-a:workingTree:hunks:f{}.rs",
                 MAX_CACHED_DIFF_SESSIONS + 4
             ))
-            .is_none()
-        );
-        assert!(
-            reg.get_diff("commit-diff:repo-a:abc123:hunks:main.rs")
-                .is_some()
-        );
-        assert!(
-            reg.get_diff("diff:repo-b:workingTree:hunks:other.rs")
-                .is_some()
-        );
+            .expect("stale worktree session should remain readable until replaced");
+        assert!(worktree_session.read().unwrap().stale);
+        let commit_session = reg
+            .get_diff("commit-diff:repo-a:abc123:hunks:main.rs")
+            .expect("immutable commit diff should remain cached");
+        assert!(!commit_session.read().unwrap().stale);
+        let other_repo_session = reg
+            .get_diff("diff:repo-b:workingTree:hunks:other.rs")
+            .expect("other repo diff should remain cached");
+        assert!(!other_repo_session.read().unwrap().stale);
     }
 }

@@ -91,16 +91,48 @@ pub fn resolve_cli_repo_arg(args: &[String], cwd: &str) -> Option<String> {
     }
 }
 
+/// Normalize `path` stably whether or not the leaf file already exists on disk:
+/// canonicalize the nearest existing ancestor, strip Windows `\\?\` verbatim prefixes,
+/// and rejoin any non-existent trailing path components.
+fn normalize_path_for_instance_key(path: &Path) -> String {
+    let mut existing = path;
+    let mut suffix: Vec<&std::ffi::OsStr> = Vec::new();
+    while !existing.exists() {
+        if let Some(name) = existing.file_name() {
+            suffix.push(name);
+        }
+        match existing.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() && parent != existing => {
+                existing = parent;
+            }
+            _ => break,
+        }
+    }
+    let mut base = existing
+        .canonicalize()
+        .unwrap_or_else(|_| existing.to_path_buf());
+    #[cfg(windows)]
+    {
+        let s = base.to_string_lossy();
+        if let Some(stripped) = s.strip_prefix(r"\\?\UNC\") {
+            base = std::path::PathBuf::from(format!(r"\\{stripped}"));
+        } else if let Some(stripped) = s.strip_prefix(r"\\?\") {
+            base = std::path::PathBuf::from(stripped);
+        }
+    }
+    for part in suffix.into_iter().rev() {
+        base.push(part);
+    }
+    let normalized = base.to_string_lossy().into_owned();
+    #[cfg(windows)]
+    let normalized = normalized.replace('/', "\\").to_ascii_lowercase();
+    normalized
+}
+
 /// Compute a stable 64-bit FNV-1a hex key scoped to the app ID and target database path.
 /// Same profile/DB => identical lock key; isolated `--db` / test profiles => separate lock key.
 pub fn instance_key_for_db(app_id: &str, db_path: &Path) -> String {
-    let normalized = db_path
-        .canonicalize()
-        .unwrap_or_else(|_| db_path.to_path_buf())
-        .to_string_lossy()
-        .into_owned();
-    #[cfg(windows)]
-    let normalized = normalized.replace('/', "\\").to_ascii_lowercase();
+    let normalized = normalize_path_for_instance_key(db_path);
 
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in app_id
@@ -182,18 +214,26 @@ impl Drop for OsLockHandle {
 
 #[cfg(windows)]
 struct WakeTarget {
-    pipe_path: String,
+    stop_event: isize,
 }
 
 #[cfg(windows)]
 impl WakeTarget {
     fn wake(&self) {
-        let _ = std::fs::OpenOptions::new()
-            .write(true)
-            .open(&self.pipe_path);
+        if self.stop_event != 0 {
+            unsafe {
+                win32::SetEvent(self.stop_event);
+            }
+        }
     }
 
-    fn cleanup(&self) {}
+    fn cleanup(&self) {
+        if self.stop_event != 0 {
+            unsafe {
+                win32::CloseHandle(self.stop_event);
+            }
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -202,13 +242,38 @@ mod win32 {
 
     pub const ERROR_ALREADY_EXISTS: u32 = 183;
     pub const ERROR_PIPE_CONNECTED: u32 = 535;
+    pub const ERROR_IO_PENDING: u32 = 997;
     pub const INVALID_HANDLE_VALUE: isize = -1;
     pub const PIPE_ACCESS_INBOUND: u32 = 0x0000_0001;
+    pub const FILE_FLAG_OVERLAPPED: u32 = 0x4000_0000;
     pub const PIPE_TYPE_BYTE: u32 = 0x0000_0000;
     pub const PIPE_READMODE_BYTE: u32 = 0x0000_0000;
     pub const PIPE_WAIT: u32 = 0x0000_0000;
     pub const PIPE_UNLIMITED_INSTANCES: u32 = 255;
     pub const ASFW_ANY: u32 = 0xFFFF_FFFF;
+    pub const INFINITE: u32 = 0xFFFF_FFFF;
+    pub const WAIT_OBJECT_0: u32 = 0x0000_0000;
+
+    #[repr(C)]
+    pub struct Overlapped {
+        pub internal: usize,
+        pub internal_high: usize,
+        pub offset: u32,
+        pub offset_high: u32,
+        pub h_event: isize,
+    }
+
+    impl Overlapped {
+        pub fn with_event(h_event: isize) -> Self {
+            Self {
+                internal: 0,
+                internal_high: 0,
+                offset: 0,
+                offset_high: 0,
+                h_event,
+            }
+        }
+    }
 
     #[link(name = "kernel32")]
     unsafe extern "system" {
@@ -220,6 +285,27 @@ mod win32 {
         pub fn ReleaseMutex(h_mutex: isize) -> i32;
         pub fn CloseHandle(h_object: isize) -> i32;
         pub fn GetLastError() -> u32;
+        pub fn CreateEventW(
+            lp_event_attributes: *mut c_void,
+            b_manual_reset: i32,
+            b_initial_state: i32,
+            lp_name: *const u16,
+        ) -> isize;
+        pub fn SetEvent(h_event: isize) -> i32;
+        pub fn ResetEvent(h_event: isize) -> i32;
+        pub fn WaitForMultipleObjects(
+            n_count: u32,
+            lp_handles: *const isize,
+            b_wait_all: i32,
+            dw_milliseconds: u32,
+        ) -> u32;
+        pub fn GetOverlappedResult(
+            h_file: isize,
+            lp_overlapped: *mut Overlapped,
+            lp_number_of_bytes_transferred: *mut u32,
+            b_wait: i32,
+        ) -> i32;
+        pub fn CancelIo(h_file: isize) -> i32;
         pub fn CreateNamedPipeW(
             lp_name: *const u16,
             dw_open_mode: u32,
@@ -230,14 +316,14 @@ mod win32 {
             n_default_time_out: u32,
             lp_security_attributes: *mut c_void,
         ) -> isize;
-        pub fn ConnectNamedPipe(h_named_pipe: isize, lp_overlapped: *mut c_void) -> i32;
+        pub fn ConnectNamedPipe(h_named_pipe: isize, lp_overlapped: *mut Overlapped) -> i32;
         pub fn DisconnectNamedPipe(h_named_pipe: isize) -> i32;
         pub fn ReadFile(
             h_file: isize,
             lp_buffer: *mut u8,
             n_number_of_bytes_to_read: u32,
             lp_number_of_bytes_read: *mut u32,
-            lp_overlapped: *mut c_void,
+            lp_overlapped: *mut Overlapped,
         ) -> i32;
     }
 
@@ -293,7 +379,7 @@ fn acquire_platform(
         );
         return SingleInstanceOutcome::Primary(SingleInstanceGuard {
             stop_flag: Arc::new(AtomicBool::new(false)),
-            wake_target: WakeTarget { pipe_path },
+            wake_target: WakeTarget { stop_event: 0 },
             listener_thread: None,
             _os_lock: OsLockHandle { mutex_handle: 0 },
         });
@@ -315,6 +401,20 @@ fn acquire_platform(
         return SingleInstanceOutcome::ForwardedToExisting;
     }
 
+    let stop_event = unsafe { win32::CreateEventW(std::ptr::null_mut(), 1, 0, std::ptr::null()) };
+    if stop_event == 0 {
+        log::warn!(
+            "Failed to create Windows single-instance stop event ({}); continuing without IPC listener",
+            std::io::Error::last_os_error()
+        );
+        return SingleInstanceOutcome::Primary(SingleInstanceGuard {
+            stop_flag: Arc::new(AtomicBool::new(false)),
+            wake_target: WakeTarget { stop_event: 0 },
+            listener_thread: None,
+            _os_lock: OsLockHandle { mutex_handle },
+        });
+    }
+
     let stop_flag = Arc::new(AtomicBool::new(false));
     let thread_stop = Arc::clone(&stop_flag);
     let thread_pipe_path = pipe_path.clone();
@@ -322,12 +422,24 @@ fn acquire_platform(
     let listener_thread = thread::Builder::new()
         .name("gitcrest-single-instance".to_owned())
         .spawn(move || {
+            const IPC_READ_TIMEOUT_MS: u32 = 1_000;
             let wide_pipe = win32::to_wide(&thread_pipe_path);
+            let io_event =
+                unsafe { win32::CreateEventW(std::ptr::null_mut(), 1, 0, std::ptr::null()) };
+            if io_event == 0 {
+                log::warn!(
+                    "Single-instance CreateEventW failed: {}",
+                    std::io::Error::last_os_error()
+                );
+                return;
+            }
+            let wait_handles = [io_event, stop_event];
+
             while !thread_stop.load(Ordering::Acquire) {
                 let pipe = unsafe {
                     win32::CreateNamedPipeW(
                         wide_pipe.as_ptr(),
-                        win32::PIPE_ACCESS_INBOUND,
+                        win32::PIPE_ACCESS_INBOUND | win32::FILE_FLAG_OVERLAPPED,
                         win32::PIPE_TYPE_BYTE | win32::PIPE_READMODE_BYTE | win32::PIPE_WAIT,
                         win32::PIPE_UNLIMITED_INSTANCES,
                         4096,
@@ -344,9 +456,38 @@ fn acquire_platform(
                     break;
                 }
 
+                unsafe { win32::ResetEvent(io_event) };
+                let mut connect_ov = win32::Overlapped::with_event(io_event);
                 let connected = unsafe {
-                    let ok = win32::ConnectNamedPipe(pipe, std::ptr::null_mut());
-                    ok != 0 || win32::GetLastError() == win32::ERROR_PIPE_CONNECTED
+                    let ok = win32::ConnectNamedPipe(pipe, &mut connect_ov);
+                    if ok != 0 {
+                        true
+                    } else {
+                        match win32::GetLastError() {
+                            win32::ERROR_PIPE_CONNECTED => true,
+                            win32::ERROR_IO_PENDING => {
+                                let waited = win32::WaitForMultipleObjects(
+                                    2,
+                                    wait_handles.as_ptr(),
+                                    0,
+                                    win32::INFINITE,
+                                );
+                                if waited == win32::WAIT_OBJECT_0 {
+                                    let mut transferred = 0u32;
+                                    win32::GetOverlappedResult(
+                                        pipe,
+                                        &mut connect_ov,
+                                        &mut transferred,
+                                        0,
+                                    ) != 0
+                                } else {
+                                    win32::CancelIo(pipe);
+                                    false
+                                }
+                            }
+                            _ => false,
+                        }
+                    }
                 };
 
                 if thread_stop.load(Ordering::Acquire) {
@@ -361,17 +502,45 @@ fn acquire_platform(
                     let mut buf = Vec::with_capacity(512);
                     let mut chunk = [0u8; 1024];
                     loop {
+                        if thread_stop.load(Ordering::Acquire) {
+                            break;
+                        }
+                        unsafe { win32::ResetEvent(io_event) };
+                        let mut read_ov = win32::Overlapped::with_event(io_event);
                         let mut bytes_read: u32 = 0;
-                        let ok = unsafe {
-                            win32::ReadFile(
+                        let read_ok = unsafe {
+                            let ok = win32::ReadFile(
                                 pipe,
                                 chunk.as_mut_ptr(),
                                 chunk.len() as u32,
                                 &mut bytes_read,
-                                std::ptr::null_mut(),
-                            )
+                                &mut read_ov,
+                            );
+                            if ok != 0 {
+                                true
+                            } else if win32::GetLastError() == win32::ERROR_IO_PENDING {
+                                let waited = win32::WaitForMultipleObjects(
+                                    2,
+                                    wait_handles.as_ptr(),
+                                    0,
+                                    IPC_READ_TIMEOUT_MS,
+                                );
+                                if waited == win32::WAIT_OBJECT_0 {
+                                    win32::GetOverlappedResult(
+                                        pipe,
+                                        &mut read_ov,
+                                        &mut bytes_read,
+                                        0,
+                                    ) != 0
+                                } else {
+                                    win32::CancelIo(pipe);
+                                    false
+                                }
+                            } else {
+                                false
+                            }
                         };
-                        if ok == 0 || bytes_read == 0 {
+                        if !read_ok || bytes_read == 0 {
                             break;
                         }
                         let remaining = MAX_IPC_PAYLOAD_BYTES.saturating_sub(buf.len());
@@ -401,12 +570,15 @@ fn acquire_platform(
                     }
                 }
             }
+            unsafe {
+                win32::CloseHandle(io_event);
+            }
         })
         .ok();
 
     SingleInstanceOutcome::Primary(SingleInstanceGuard {
         stop_flag,
-        wake_target: WakeTarget { pipe_path },
+        wake_target: WakeTarget { stop_event },
         listener_thread,
         _os_lock: OsLockHandle { mutex_handle },
     })
@@ -580,6 +752,7 @@ fn acquire_platform(
                     break;
                 }
                 let Ok(stream) = incoming else { continue };
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
                 let mut buf = Vec::with_capacity(512);
                 let _ = stream
                     .take(MAX_IPC_PAYLOAD_BYTES as u64)
@@ -654,6 +827,26 @@ mod tests {
         );
         assert_eq!(a1, a2);
         assert_ne!(a1, b1);
+
+        // First-launch parity: key before DB file creation must match key after file exists.
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "gitcrest-instance-key-parity-{}-{nonce}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).expect("create temp key test dir");
+        let db = dir.join("gitcrest.sqlite");
+        let key_before = instance_key_for_db("com.lewis.gitcrest", &db);
+        std::fs::write(&db, b"sqlite").expect("create dummy db file");
+        let key_after = instance_key_for_db("com.lewis.gitcrest", &db);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            key_before, key_after,
+            "instance lock key must stay identical before and after gitcrest.sqlite is created"
+        );
     }
 
     #[test]

@@ -374,6 +374,39 @@ pub fn read_embedded_linux_public_key_from_dir(dir: &Path) -> Option<String> {
         .next()
 }
 
+pub fn is_valid_github_repo(repo: &str) -> bool {
+    let Some((owner, name)) = repo.split_once('/') else {
+        return false;
+    };
+    if owner.is_empty() || name.is_empty() || name.contains('/') {
+        return false;
+    }
+    let valid_part = |s: &str| {
+        s != "."
+            && s != ".."
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    };
+    valid_part(owner) && valid_part(name)
+}
+
+pub fn is_https_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    trimmed.starts_with("https://") && !trimmed.chars().any(char::is_whitespace)
+}
+
+pub fn manifest_version_matches_tag(manifest: &Value, tag: &str) -> bool {
+    let expected = tag.trim().trim_start_matches(['v', 'V']);
+    if expected.is_empty() {
+        return false;
+    }
+    manifest
+        .get("version")
+        .and_then(Value::as_str)
+        .map(|v| v.trim().trim_start_matches(['v', 'V']) == expected)
+        .unwrap_or(false)
+}
+
 /// Query GitHub Releases for a newer GitCrest release.
 pub async fn check_for_updates(repository_override: Option<&str>) -> UpdateStatusDto {
     let repo = repository_override
@@ -383,9 +416,20 @@ pub async fn check_for_updates(repository_override: Option<&str>) -> UpdateStatu
         .or_else(|| {
             std::env::var("GITCREST_UPDATE_REPOSITORY")
                 .ok()
-                .filter(|s| !s.trim().is_empty())
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty())
         })
         .unwrap_or_else(|| DEFAULT_GITHUB_REPO.to_owned());
+
+    if !is_valid_github_repo(&repo) {
+        let status = UpdateStatusDto {
+            state: "error".to_owned(),
+            message: format!("Invalid update repository identifier: '{repo}'"),
+            ..UpdateStatusDto::idle()
+        };
+        store_status(&status);
+        return status;
+    }
 
     let api_url = format!("https://api.github.com/repos/{repo}/releases/latest");
     let client = match reqwest::Client::builder()
@@ -461,10 +505,12 @@ pub async fn check_for_updates(repository_override: Option<&str>) -> UpdateStatu
         .unwrap_or(CURRENT_VERSION)
         .trim_start_matches(['v', 'V'])
         .to_owned();
+    let fallback_release_url = format!("https://github.com/{repo}/releases");
     let html_url = payload
         .get("html_url")
         .and_then(Value::as_str)
-        .unwrap_or("https://github.com/liulewis67-ops/GitCrest/releases")
+        .filter(|u| is_https_url(u))
+        .unwrap_or(&fallback_release_url)
         .to_owned();
 
     let available = is_newer_version(CURRENT_VERSION, &tag);
@@ -494,6 +540,7 @@ pub async fn check_for_updates(repository_override: Option<&str>) -> UpdateStatu
                         asset
                             .get("browser_download_url")
                             .and_then(Value::as_str)
+                            .filter(|u| is_https_url(u))
                             .map(str::to_owned)
                     } else {
                         None
@@ -512,7 +559,17 @@ pub async fn check_for_updates(repository_override: Option<&str>) -> UpdateStatu
                                     &linux_keys,
                                 ) {
                                     LinuxManifestVerifyOutcome::Verified => {
-                                        signature_verified = true;
+                                        if manifest_version_matches_tag(&manifest_val, &tag) {
+                                            signature_verified = true;
+                                        } else {
+                                            signature_verified = false;
+                                            if available {
+                                                state = "error".to_owned();
+                                                message = format!(
+                                                    "Rejected GitCrest v{tag}: signed latest-linux.yml version does not match release tag."
+                                                );
+                                            }
+                                        }
                                     }
                                     LinuxManifestVerifyOutcome::UnsupportedVersion(v) => {
                                         signature_verified = false;
@@ -667,5 +724,17 @@ mod tests {
             verify_linux_update_manifest_with_keys(&future_manifest, &[pub_b64]),
             LinuxManifestVerifyOutcome::UnsupportedVersion(2)
         );
+
+        // Repository, URL, and manifest version-to-tag binding checks
+        assert!(is_valid_github_repo("liulewis67-ops/GitCrest"));
+        assert!(!is_valid_github_repo("owner/repo/extra"));
+        assert!(!is_valid_github_repo("../evil"));
+        assert!(is_https_url(
+            "https://github.com/liulewis67-ops/GitCrest/releases"
+        ));
+        assert!(!is_https_url("http://insecure.example/latest-linux.yml"));
+        assert!(manifest_version_matches_tag(&signed, "0.2.0"));
+        assert!(manifest_version_matches_tag(&signed, "v0.2.0"));
+        assert!(!manifest_version_matches_tag(&signed, "0.2.1"));
     }
 }

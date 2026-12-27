@@ -365,6 +365,10 @@ export function SettingsPage() {
       if (sec === "accounts") void loadAccountsSection();
       if (sec === "ai") void loadAiSection();
     });
+    return () => {
+      stopDeviceFlowPolling();
+      previewTheme(undefined);
+    };
   });
 
   return (

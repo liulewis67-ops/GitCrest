@@ -24,10 +24,28 @@ pub fn line_ending_signature(text: &str) -> String {
     sig
 }
 
-/// Restore original per-line `CRLF` / `LF` endings from a signature while preserving any extra
-/// endings added beyond the original signature length.
+fn dominant_eol_from_signature(signature: &str) -> &'static str {
+    let mut crlf = 0usize;
+    let mut lf = 0usize;
+    for b in signature.bytes() {
+        if b == b'r' {
+            crlf += 1;
+        } else if b == b'n' {
+            lf += 1;
+        }
+    }
+    if crlf > 0 && crlf >= lf {
+        "\r\n"
+    } else {
+        "\n"
+    }
+}
+
+/// Restore original per-line `CRLF` / `LF` endings from a signature while applying the dominant
+/// original line ending to lines added beyond the original signature length.
 pub fn restore_line_endings(text: &str, signature: &str) -> String {
     let sig_bytes = signature.as_bytes();
+    let default_eol = dominant_eol_from_signature(signature);
     let bytes = text.as_bytes();
     let mut out = String::with_capacity(text.len() + sig_bytes.len());
     let mut sig_index = 0usize;
@@ -44,15 +62,20 @@ pub fn restore_line_endings(text: &str, signature: &str) -> String {
         };
         if is_crlf || is_lf {
             out.push_str(&text[chunk_start..i]);
-            let original = if is_crlf { "\r\n" } else { "\n" };
             let replacement = if sig_index < sig_bytes.len() {
                 if sig_bytes[sig_index] == b'r' {
                     "\r\n"
                 } else {
                     "\n"
                 }
+            } else if sig_bytes.is_empty() {
+                if is_crlf {
+                    "\r\n"
+                } else {
+                    "\n"
+                }
             } else {
-                original
+                default_eol
             };
             sig_index += 1;
             out.push_str(replacement);
@@ -63,6 +86,77 @@ pub fn restore_line_endings(text: &str, signature: &str) -> String {
         }
     }
     out.push_str(&text[chunk_start..]);
+    out
+}
+
+/// Restore mixed line endings by aligning unchanged lines in `current_normalized` back to
+/// `initial_normalized` so removing conflict markers never shifts later lines' original EOLs.
+fn restore_line_endings_aligned(
+    initial_normalized: &str,
+    initial_signature: &str,
+    current_normalized: &str,
+) -> String {
+    let sig_bytes = initial_signature.as_bytes();
+    let has_crlf = sig_bytes.contains(&b'r');
+    let has_lf = sig_bytes.contains(&b'n');
+    let default_eol = dominant_eol_from_signature(initial_signature);
+
+    // Pure-CRLF or pure-LF files do not need line-by-line alignment.
+    if !(has_crlf && has_lf) {
+        if has_crlf {
+            return current_normalized.replace('\n', "\r\n");
+        }
+        return current_normalized.to_owned();
+    }
+
+    let initial_lines = split_lines(initial_normalized);
+    let current_lines = split_lines(current_normalized);
+    let mut line_eols: Vec<Option<&'static str>> = vec![None; current_lines.len()];
+
+    if let Some(hunks) = diff_lines(&initial_lines, &current_lines, None) {
+        let mut a = 0usize;
+        let mut b = 0usize;
+        for h in hunks {
+            while a < h.a_start && b < h.b_start {
+                if let Some(&sig_ch) = sig_bytes.get(a) {
+                    line_eols[b] = Some(if sig_ch == b'r' { "\r\n" } else { "\n" });
+                }
+                a += 1;
+                b += 1;
+            }
+            a = h.a_end;
+            b = h.b_end;
+        }
+        while a < initial_lines.len() && b < current_lines.len() {
+            if let Some(&sig_ch) = sig_bytes.get(a) {
+                line_eols[b] = Some(if sig_ch == b'r' { "\r\n" } else { "\n" });
+            }
+            a += 1;
+            b += 1;
+        }
+    }
+
+    let bytes = current_normalized.as_bytes();
+    let mut out = String::with_capacity(current_normalized.len() + current_lines.len());
+    let mut line_idx = 0usize;
+    let mut i = 0usize;
+    let mut chunk_start = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'\n' {
+            out.push_str(&current_normalized[chunk_start..i]);
+            let eol = line_eols
+                .get(line_idx)
+                .and_then(|opt| *opt)
+                .unwrap_or(default_eol);
+            out.push_str(eol);
+            line_idx += 1;
+            i += 1;
+            chunk_start = i;
+        } else {
+            i += 1;
+        }
+    }
+    out.push_str(&current_normalized[chunk_start..]);
     out
 }
 
@@ -1006,7 +1100,8 @@ impl ConflictBuffer {
     }
 
     /// Record a manual or programmatic replacement as a single Undo/Redo transaction.
-    pub fn apply_text(&mut self, next_normalized: String) {
+    pub fn apply_text(&mut self, next_text: String) {
+        let next_normalized = normalize_to_lf(&next_text);
         if next_normalized == self.merged_normalized {
             return;
         }
@@ -1074,7 +1169,11 @@ impl ConflictBuffer {
     /// Serialize the merged buffer back to disk preserving original mixed `CRLF`/`LF` line endings
     /// and EOF trailing-newline fidelity.
     pub fn serialize_for_disk(&self) -> String {
-        let mut restored = restore_line_endings(&self.merged_normalized, &self.original_signature);
+        let mut restored = restore_line_endings_aligned(
+            &self.initial_merged_normalized,
+            &self.original_signature,
+            &self.merged_normalized,
+        );
         if !self.original_had_eof_newline && !self.merged_normalized.ends_with('\n') {
             // Preserve absence of trailing newline.
             while restored.ends_with('\n') || restored.ends_with('\r') {
@@ -1106,7 +1205,7 @@ mod tests {
         assert!(buf.is_dirty());
         assert_eq!(buf.blocks().len(), 0);
         let on_disk = buf.serialize_for_disk();
-        assert!(on_disk.starts_with("line1\r\nours_val\r\n"));
+        assert_eq!(on_disk, "line1\r\nours_val\r\nline_lf\nlast_no_eol");
         assert!(!on_disk.ends_with('\n'));
 
         // Single Ctrl+Z reverts the programmatic block accept cleanly.
@@ -1115,6 +1214,31 @@ mod tests {
         assert!(!buf.is_dirty());
         assert!(buf.redo());
         assert_eq!(buf.blocks().len(), 0);
+    }
+
+    #[test]
+    fn pure_crlf_added_lines_and_crlf_apply_text_stay_consistent() {
+        let raw_merged = "a\r\n<<<<<<< ours\r\nb1\r\n=======\r\nb2\r\n>>>>>>> theirs\r\nc\r\n";
+        let mut buf = ConflictBuffer::new(
+            "a\r\nb1\r\nc\r\n",
+            "a\r\nb2\r\nc\r\n",
+            Some("a\r\nb0\r\nc\r\n"),
+            raw_merged,
+        );
+        // Feeding CRLF text matching initial content via apply_text must normalize and stay clean.
+        buf.apply_text(raw_merged.to_owned());
+        assert!(!buf.is_dirty());
+
+        // Adding more lines than the original conflicted file must preserve CRLF on all lines.
+        buf.apply_text(
+            "a\r\nnew1\r\nnew2\r\nnew3\r\nnew4\r\nnew5\r\nnew6\r\nnew7\r\nc\r\n".to_owned(),
+        );
+        assert!(buf.is_dirty());
+        let serialized = buf.serialize_for_disk();
+        assert_eq!(
+            serialized,
+            "a\r\nnew1\r\nnew2\r\nnew3\r\nnew4\r\nnew5\r\nnew6\r\nnew7\r\nc\r\n"
+        );
     }
 
     #[test]

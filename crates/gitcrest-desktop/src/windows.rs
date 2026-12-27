@@ -87,6 +87,12 @@ impl WindowManager {
 
     pub fn prune_closed(&mut self, cx: &App) {
         let open_handles = cx.windows();
+        if let Some(handle) = self.main_handle
+            && !open_handles.contains(&handle)
+        {
+            self.main_handle = None;
+            self.main_view = None;
+        }
         self.diff_windows
             .retain(|_, entry| open_handles.contains(&entry.handle));
         self.conflict_windows
@@ -98,6 +104,7 @@ impl WindowManager {
     }
 
     pub fn apply_appearance_all(&mut self, dark: bool, payload_json: &str, cx: &mut App) {
+        self.prune_closed(cx);
         let mode = if dark {
             ThemeMode::Dark
         } else {
@@ -117,7 +124,6 @@ impl WindowManager {
         if let Some(handle) = self.main_handle {
             let _ = handle.update(cx, |_, window, _| window.refresh());
         }
-        self.prune_closed(cx);
         for entry in self.diff_windows.values() {
             entry
                 .view
@@ -166,34 +172,65 @@ impl WindowManager {
         }
     }
 
-    pub fn focus_main_window(&mut self, open_repo_path: Option<String>, cx: &mut App) {
-        if let Some(ref main) = self.main_view {
-            let _ = main.read(cx).host().send(
-                "secondInstance",
-                json!({ "repoPath": open_repo_path.unwrap_or_default() }),
-            );
+    pub fn focus_or_reopen_main_window(
+        manager: Rc<RefCell<Self>>,
+        asset_dir: Option<PathBuf>,
+        event_name: &'static str,
+        payload: Value,
+        cx: &mut App,
+    ) {
+        {
+            let mut mgr = manager.borrow_mut();
+            mgr.prune_closed(cx);
+            if let (Some(main), Some(handle)) = (mgr.main_view.clone(), mgr.main_handle) {
+                let _ = main.read(cx).host().send(event_name, payload);
+                let _ = handle.update(cx, |_, window, _| {
+                    window.activate_window();
+                });
+                cx.activate(true);
+                return;
+            }
         }
-        if let Some(handle) = self.main_handle {
-            let _ = handle.update(cx, |_, window, _| {
-                window.activate_window();
-            });
-        }
-        cx.activate(true);
-    }
 
-    pub fn return_to_task_center(&mut self, repo_id: String, task_id: String, cx: &mut App) {
-        if let Some(ref main) = self.main_view {
-            let _ = main.read(cx).host().send(
-                "returnToTaskCenter",
-                json!({ "repoId": repo_id, "taskId": task_id }),
+        // Main window was closed while a secondary window remained open: recreate it cleanly.
+        let window_options = WindowOptions {
+            window_bounds: Some(WindowBounds::centered(None, size(px(1240.), px(760.)), cx)),
+            window_min_size: Some(size(px(900.), px(600.))),
+            titlebar: Some(nsh_platform_gpui::titlebar_options("GitCrest")),
+            app_owns_titlebar_drag: true,
+            inactive_frame_interval: None,
+            ..Default::default()
+        };
+        let mut main_params = Map::new();
+        main_params.insert("role".into(), json!("main"));
+        let manager_for_open = Rc::clone(&manager);
+        let opening = cx.open_window(window_options, move |window, cx| {
+            let surface = open_nsh_surface(
+                asset_dir.as_deref(),
+                WindowCapability::MainReadWrite,
+                main_params,
+                window,
+                cx,
             );
-        }
-        if let Some(handle) = self.main_handle {
-            let _ = handle.update(cx, |_, window, _| {
-                window.activate_window();
-            });
-        }
-        cx.activate(true);
+            manager_for_open.borrow_mut().set_main_view(surface.clone());
+            window.focus(&surface.focus_handle(cx), cx);
+            surface
+        });
+
+        let manager_for_task = Rc::clone(&manager);
+        cx.spawn(async move |cx| {
+            if let Ok(handle) = opening.await {
+                cx.update(|cx| {
+                    let mut mgr = manager_for_task.borrow_mut();
+                    mgr.set_main_handle(handle.into());
+                    if let Some(ref main) = mgr.main_view {
+                        let _ = main.read(cx).host().send(event_name, payload);
+                    }
+                    cx.activate(true);
+                });
+            }
+        })
+        .detach();
     }
 
     pub fn open_or_reuse_diff_window(
@@ -378,12 +415,22 @@ pub fn handle_host_command(
             WindowManager::open_or_reuse_conflict_window(manager, asset_dir, req, cx);
         }
         HostCommand::FocusMainWindow { open_repo_path } => {
-            manager.borrow_mut().focus_main_window(open_repo_path, cx);
+            WindowManager::focus_or_reopen_main_window(
+                manager,
+                asset_dir,
+                "secondInstance",
+                json!({ "repoPath": open_repo_path.unwrap_or_default() }),
+                cx,
+            );
         }
         HostCommand::ReturnToTaskCenter { repo_id, task_id } => {
-            manager
-                .borrow_mut()
-                .return_to_task_center(repo_id, task_id, cx);
+            WindowManager::focus_or_reopen_main_window(
+                manager,
+                asset_dir,
+                "returnToTaskCenter",
+                json!({ "repoId": repo_id, "taskId": task_id }),
+                cx,
+            );
         }
         HostCommand::SetThemeDark(dark) => {
             manager.borrow_mut().apply_theme_all(dark, cx);
@@ -569,10 +616,19 @@ fn launch_external_tool(command: &str, target_path: &str) {
     }
     #[cfg(target_os = "macos")]
     {
-        let lower = program.to_ascii_lowercase();
-        let mut proc = if matches!(lower.as_str(), "terminal" | "iterm" | "iterm2" | "warp") {
+        let bin_name = Path::new(program)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(program)
+            .to_ascii_lowercase();
+        let mut proc = if matches!(bin_name.as_str(), "terminal" | "iterm" | "iterm2" | "warp") {
+            let app_name = if bin_name == "iterm2" {
+                "iTerm"
+            } else {
+                program
+            };
             let mut c = std::process::Command::new("open");
-            c.args(["-a", program]).arg(&working_dir);
+            c.args(["-a", app_name]).arg(&working_dir);
             c
         } else {
             let mut c = std::process::Command::new(program);
@@ -589,10 +645,34 @@ fn launch_external_tool(command: &str, target_path: &str) {
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
+        let bin_name = Path::new(program)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(program)
+            .to_ascii_lowercase();
+        let is_terminal = matches!(
+            bin_name.as_str(),
+            "x-terminal-emulator"
+                | "gnome-terminal"
+                | "konsole"
+                | "kitty"
+                | "alacritty"
+                | "xterm"
+                | "wezterm"
+                | "foot"
+                | "tilix"
+                | "xfce4-terminal"
+                | "mate-terminal"
+                | "lxterminal"
+                | "terminator"
+                | "urxvt"
+                | "st"
+        );
         let mut proc = std::process::Command::new(program);
-        proc.args(extra_args)
-            .arg(target_trimmed)
-            .current_dir(&working_dir);
+        proc.args(extra_args).current_dir(&working_dir);
+        if !is_terminal {
+            proc.arg(target_trimmed);
+        }
         if let Err(err) = proc.spawn() {
             log::warn!(
                 "Failed to launch external tool '{cmd_trimmed}' for '{target_trimmed}': {err}"

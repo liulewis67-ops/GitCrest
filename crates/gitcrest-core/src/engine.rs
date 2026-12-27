@@ -1024,7 +1024,8 @@ impl ScopedCoreHandle {
             && !file.categories.contains(&ChangeCategory::Staged)
             && !file.categories.contains(&ChangeCategory::Unstaged)
         {
-            // Safely delete untracked file inside repository root (verified no path traversal).
+            // Safely delete untracked file inside repository root (verify canonical ancestor containment
+            // so intermediate symlinks/junctions cannot escape the repository root).
             let rel = std::path::Path::new(path);
             if rel.is_absolute()
                 || rel
@@ -1033,7 +1034,19 @@ impl ScopedCoreHandle {
             {
                 return Err(EngineError::Diff(DiffError::InvalidPath));
             }
+            let repo_root_canonical = tokio::fs::canonicalize(&target.repository_path)
+                .await
+                .map_err(|_| EngineError::Diff(DiffError::InvalidPath))?;
             let full_path = target.repository_path.join(rel);
+            let parent = full_path
+                .parent()
+                .ok_or(EngineError::Diff(DiffError::InvalidPath))?;
+            let parent_canonical = tokio::fs::canonicalize(parent)
+                .await
+                .map_err(|_| EngineError::Diff(DiffError::InvalidPath))?;
+            if !parent_canonical.starts_with(&repo_root_canonical) {
+                return Err(EngineError::Diff(DiffError::InvalidPath));
+            }
             let status_service = self.engine.state.status.clone();
             let task_repo_id = repo_id.to_owned();
             let task = self
@@ -1047,7 +1060,17 @@ impl ScopedCoreHandle {
                     "discardUntracked",
                     move |_| async move {
                         if let Ok(meta) = tokio::fs::symlink_metadata(&full_path).await {
-                            if meta.is_dir() {
+                            let file_type = meta.file_type();
+                            if file_type.is_symlink() {
+                                // Remove symlink/junction link itself without traversing into target.
+                                if tokio::fs::remove_file(&full_path).await.is_err() {
+                                    tokio::fs::remove_dir(&full_path).await.map_err(|e| {
+                                        crate::execution::TaskFailure::Failed(format!(
+                                            "Failed to remove untracked symlink: {e}"
+                                        ))
+                                    })?;
+                                }
+                            } else if meta.is_dir() {
                                 tokio::fs::remove_dir_all(&full_path).await.map_err(|e| {
                                     crate::execution::TaskFailure::Failed(format!(
                                         "Failed to remove untracked folder: {e}"
@@ -1087,10 +1110,39 @@ impl ScopedCoreHandle {
             })
             .collect();
         if selections.is_empty() {
-            return Err(EngineError::Api {
-                status: 400,
-                message: "No working-tree hunks available to discard for this file.".to_owned(),
-            });
+            if !file.categories.contains(&ChangeCategory::Unstaged) {
+                return Err(EngineError::Api {
+                    status: 400,
+                    message: "No working-tree changes available to discard for this file."
+                        .to_owned(),
+                });
+            }
+            // Binary, mode-only (`chmod`), or empty tracked file change: restore via Git directly.
+            let git_commands = self.engine.state.git_commands.clone();
+            let status_service = self.engine.state.status.clone();
+            let repo_path = target.repository_path.clone();
+            let rel_path = path.to_owned();
+            let task_repo_id = repo_id.to_owned();
+            let task = self
+                .engine
+                .state
+                .tasks
+                .submit(
+                    Some(repo_id.to_owned()),
+                    None,
+                    target.resource_key,
+                    "discard",
+                    move |context| async move {
+                        git_commands
+                            .restore_worktree_path(&repo_path, &rel_path, context)
+                            .await?;
+                        status_service.invalidate(&task_repo_id);
+                        Ok(None)
+                    },
+                )
+                .await
+                .map_err(ApiError::task_submit)?;
+            return Ok(task);
         }
         let req = DiscardPatchRequest {
             path: path.to_owned(),
@@ -1214,8 +1266,13 @@ impl ScopedCoreHandle {
             .status
             .snapshot_fast_cached(repo_id)
             .await?;
+        let mut seen_paths = std::collections::HashSet::new();
         let mut items = Vec::new();
+        let mut chosen_scope: Option<DiffScope> = None;
         for rel in paths {
+            if !seen_paths.insert(rel.clone()) {
+                continue;
+            }
             let Some(file) = snapshot.files.iter().find(|f| f.path == rel) else {
                 continue;
             };
@@ -1226,6 +1283,16 @@ impl ScopedCoreHandle {
             } else {
                 continue;
             };
+            if let Some(prev) = chosen_scope {
+                if prev != scope {
+                    return Err(EngineError::Api {
+                        status: 400,
+                        message: "Selected files mix staged-only and unstaged changes. Shelve staged and working-tree files separately so no edits are skipped.".to_owned(),
+                    });
+                }
+            } else {
+                chosen_scope = Some(scope);
+            }
             if let Ok(read) = diff::read_with_patch(
                 &self.engine.state.git_commands,
                 self.engine.state.diff_worktree.as_ref(),
