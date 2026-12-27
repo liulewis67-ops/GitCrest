@@ -58,7 +58,7 @@ impl NativeComponent for NativeLogConsole {
                     self.last_revision = rev;
                     if self.follow_tail {
                         if let Some(arc) = SESSIONS.get_log_console(&self.console_id) {
-                            let count = arc.read().unwrap().lines.len();
+                            let count = arc.read().unwrap_or_else(|e| e.into_inner()).lines.len();
                             if count > 0 {
                                 self.scroll_handle
                                     .scroll_to_item(count - 1, ScrollStrategy::Bottom);
@@ -113,7 +113,7 @@ impl NativeComponent for NativeLogConsole {
         };
 
         let (title, line_count) = {
-            let guard = console_arc.read().unwrap();
+            let guard = console_arc.read().unwrap_or_else(|e| e.into_inner());
             (guard.title.clone(), guard.lines.len())
         };
 
@@ -122,7 +122,7 @@ impl NativeComponent for NativeLogConsole {
             SharedString::from(format!("log-console-{}", self.console_id)),
             line_count,
             move |range, _window, _cx| {
-                let guard = console_for_list.read().unwrap();
+                let guard = console_for_list.read().unwrap_or_else(|e| e.into_inner());
                 let mut items = Vec::with_capacity(range.len());
                 for idx in range {
                     let line = guard.lines.get(idx).map(String::as_str).unwrap_or("");

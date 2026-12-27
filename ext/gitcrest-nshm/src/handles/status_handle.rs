@@ -47,6 +47,7 @@ struct RepoStatusTable {
     file_index_by_path: HashMap<String, usize>,
     collapsed_keys: HashSet<String>,
     selected_for_commit: HashSet<String>,
+    selection_initialized: bool,
     sensitive_selected_count: u32,
     staged_count: u32,
     unstaged_count: u32,
@@ -109,8 +110,13 @@ impl RepoStatusTable {
         self.selected_for_commit
             .retain(|p| existing_paths.contains(p.as_str()));
 
-        // On initial load (empty selection), pre-select staged files if any, otherwise all non-conflicted files.
-        if self.selected_for_commit.is_empty() && !self.files.is_empty() {
+        // On initial load (or after returning from an empty working tree), pre-select staged
+        // files if any, otherwise all non-conflicted files. Never override an explicit user
+        // "deselect all" during subsequent background refreshes.
+        if self.files.is_empty() {
+            self.selection_initialized = false;
+        } else if !self.selection_initialized {
+            self.selection_initialized = true;
             let has_staged = self
                 .files
                 .iter()
@@ -318,7 +324,7 @@ pub static STATUS_HANDLE: LazyLock<StatusTableHandle> = LazyLock::new(StatusTabl
 
 impl StatusTableHandle {
     pub fn set_files(&self, repo_id: &str, files: Vec<StatusFile>) -> StatusSummaryDto {
-        let mut guard = self.repos.write().unwrap();
+        let mut guard = self.repos.write().unwrap_or_else(|e| e.into_inner());
         let table = guard
             .entry(repo_id.to_owned())
             .or_insert_with(RepoStatusTable::new);
@@ -327,7 +333,7 @@ impl StatusTableHandle {
     }
 
     pub fn summary(&self, repo_id: &str) -> StatusSummaryDto {
-        let guard = self.repos.read().unwrap();
+        let guard = self.repos.read().unwrap_or_else(|e| e.into_inner());
         guard
             .get(repo_id)
             .map(|table| table.summary(repo_id))
@@ -353,23 +359,24 @@ impl StatusTableHandle {
         start: usize,
         count: usize,
     ) -> Vec<VirtualStatusRow> {
-        let guard = self.repos.read().unwrap();
+        let guard = self.repos.read().unwrap_or_else(|e| e.into_inner());
         let Some(table) = guard.get(repo_id) else {
             return Vec::new();
         };
         if start >= table.visible_rows.len() || count == 0 {
             return Vec::new();
         }
-        let end = (start + count).min(table.visible_rows.len());
+        let end = start.saturating_add(count).min(table.visible_rows.len());
         table.visible_rows[start..end].to_vec()
     }
 
     /// Pure-memory O(1) commit selection toggle: zero Git/disk/SQLite I/O (< 1ms on 10k files).
     pub fn toggle_commit_selection(&self, repo_id: &str, path: &str) -> StatusSummaryDto {
-        let mut guard = self.repos.write().unwrap();
+        let mut guard = self.repos.write().unwrap_or_else(|e| e.into_inner());
         let table = guard
             .entry(repo_id.to_owned())
             .or_insert_with(RepoStatusTable::new);
+        table.selection_initialized = true;
         let now_selected = if table.selected_for_commit.contains(path) {
             table.remove_selected(path);
             false
@@ -394,6 +401,42 @@ impl StatusTableHandle {
                 }
             }
         }
+        let dir = parent_dir_of(path);
+        if !dir.is_empty() {
+            let group_name = table
+                .file_index_by_path
+                .get(path)
+                .and_then(|&idx| table.files.get(idx))
+                .map(|file| match file_primary_category(file) {
+                    ChangeCategory::Conflicted => "conflicted",
+                    ChangeCategory::Staged => "staged",
+                    ChangeCategory::Unstaged => "unstaged",
+                    ChangeCategory::Untracked | ChangeCategory::Ignored => "untracked",
+                });
+            if let Some(group_name) = group_name {
+                let target_cat = match group_name {
+                    "staged" => ChangeCategory::Staged,
+                    "unstaged" => ChangeCategory::Unstaged,
+                    "conflicted" => ChangeCategory::Conflicted,
+                    _ => ChangeCategory::Untracked,
+                };
+                let all_selected = table
+                    .files
+                    .iter()
+                    .filter(|f| {
+                        file_primary_category(f) == target_cat && parent_dir_of(&f.path) == dir
+                    })
+                    .all(|f| table.selected_for_commit.contains(&f.path));
+                let dir_row_id = format!("dir:{group_name}:{dir}");
+                if let Some(dir_row) = table
+                    .visible_rows
+                    .iter_mut()
+                    .find(|r| r.row_id == dir_row_id)
+                {
+                    dir_row.selected_for_commit = all_selected;
+                }
+            }
+        }
         table.summary(repo_id)
     }
 
@@ -405,10 +448,11 @@ impl StatusTableHandle {
         dir_prefix: &str,
         selected: bool,
     ) -> StatusSummaryDto {
-        let mut guard = self.repos.write().unwrap();
+        let mut guard = self.repos.write().unwrap_or_else(|e| e.into_inner());
         let table = guard
             .entry(repo_id.to_owned())
             .or_insert_with(RepoStatusTable::new);
+        table.selection_initialized = true;
         let target_cat = match group {
             "staged" => Some(ChangeCategory::Staged),
             "unstaged" => Some(ChangeCategory::Unstaged),
@@ -450,7 +494,7 @@ impl StatusTableHandle {
     }
 
     pub fn toggle_row_expanded(&self, repo_id: &str, row_id: &str) -> StatusSummaryDto {
-        let mut guard = self.repos.write().unwrap();
+        let mut guard = self.repos.write().unwrap_or_else(|e| e.into_inner());
         let table = guard
             .entry(repo_id.to_owned())
             .or_insert_with(RepoStatusTable::new);
@@ -464,7 +508,7 @@ impl StatusTableHandle {
     }
 
     pub fn set_filter(&self, repo_id: &str, query: String, tree_mode: bool) -> StatusSummaryDto {
-        let mut guard = self.repos.write().unwrap();
+        let mut guard = self.repos.write().unwrap_or_else(|e| e.into_inner());
         let table = guard
             .entry(repo_id.to_owned())
             .or_insert_with(RepoStatusTable::new);
@@ -481,7 +525,7 @@ impl StatusTableHandle {
         expected_head: Option<Option<String>>,
         request_id: String,
     ) -> SelectionCommitIntent {
-        let guard = self.repos.read().unwrap();
+        let guard = self.repos.read().unwrap_or_else(|e| e.into_inner());
         let mut files = Vec::new();
         if let Some(table) = guard.get(repo_id) {
             for file in &table.files {
@@ -511,7 +555,7 @@ impl StatusTableHandle {
     }
 
     pub fn selected_paths(&self, repo_id: &str) -> Vec<String> {
-        let guard = self.repos.read().unwrap();
+        let guard = self.repos.read().unwrap_or_else(|e| e.into_inner());
         let Some(table) = guard.get(repo_id) else {
             return Vec::new();
         };
@@ -521,7 +565,7 @@ impl StatusTableHandle {
     }
 
     pub fn stashable_files(&self, repo_id: &str) -> Vec<StatusFile> {
-        let guard = self.repos.read().unwrap();
+        let guard = self.repos.read().unwrap_or_else(|e| e.into_inner());
         let Some(table) = guard.get(repo_id) else {
             return Vec::new();
         };
@@ -539,7 +583,10 @@ impl StatusTableHandle {
     }
 
     pub fn remove_repo(&self, repo_id: &str) {
-        self.repos.write().unwrap().remove(repo_id);
+        self.repos
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(repo_id);
     }
 }
 

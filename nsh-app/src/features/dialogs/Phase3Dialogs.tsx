@@ -670,7 +670,7 @@ export function Phase3Dialogs() {
                   closeDialog();
                   const finished = await waitForTaskCompletion(task.taskId);
                   void getOrCreateRepoScope(dlg.repoId).refreshWorktrees();
-                  if (!finished || finished.status === "succeeded") {
+                  if (finished?.status === "succeeded") {
                     pushNotice(
                       "success",
                       uiText(`已创建工作树：${targetBranch}`, `Created worktree: ${targetBranch}`),
@@ -679,6 +679,12 @@ export function Phase3Dialogs() {
                     if (wtOpenAfter()) {
                       void openRepository(targetPath);
                     }
+                  } else {
+                    pushNotice(
+                      "error",
+                      uiText("创建工作树失败", "Failed to create worktree"),
+                      finished?.message || undefined,
+                    );
                   }
                 } catch (err) {
                   pushNotice("error", formatCoreError(err));
@@ -1332,13 +1338,19 @@ export function Phase3Dialogs() {
                   upsertTask(task);
                   closeDialog();
                   const finished = await waitForTaskCompletion(task.taskId);
-                  if (!finished || finished.status === "succeeded") {
+                  if (finished?.status === "succeeded") {
                     pushNotice(
                       "success",
                       uiText("已重命名分支", "Branch renamed"),
                       `${d.currentName} → ${next}`,
                     );
                     void getOrCreateRepoScope(d.repoId).refreshBranches();
+                  } else {
+                    pushNotice(
+                      "error",
+                      uiText("重命名分支失败", "Rename failed"),
+                      finished?.message || undefined,
+                    );
                   }
                 } catch (err) {
                   pushNotice("error", uiText("重命名分支失败", "Rename failed"), formatCoreError(err));

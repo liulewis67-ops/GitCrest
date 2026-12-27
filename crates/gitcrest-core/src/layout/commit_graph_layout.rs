@@ -343,11 +343,12 @@ impl IncrementalCommitGraphLayout {
 
     /// Return all edges whose vertical span overlaps `[first_row, last_row]` using the bucket index.
     pub fn query_visible_edges(&self, first_row: usize, last_row: usize) -> Vec<CommitGraphEdge> {
-        if self.commit_count == 0 || last_row < first_row {
+        if self.commit_count == 0 || first_row >= self.commit_count || last_row < first_row {
             return Vec::new();
         }
+        let clamped_last = last_row.min(self.commit_count - 1);
         let start_bucket = first_row / EDGE_BUCKET_SIZE;
-        let end_bucket = last_row / EDGE_BUCKET_SIZE;
+        let end_bucket = clamped_last / EDGE_BUCKET_SIZE;
         let mut seen: HashSet<(usize, usize)> = HashSet::new();
         let mut result = Vec::new();
         for bucket in start_bucket..=end_bucket {

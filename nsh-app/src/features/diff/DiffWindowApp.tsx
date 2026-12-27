@@ -94,15 +94,28 @@ export function DiffWindowApp(props: { initial: DiffWindowParams }) {
     const existing = tabs();
     const byKey = new Map(existing.map((t) => [t.key, t]));
     const next = [...existing];
+    const currentActive = activeKey();
     for (const tab of incoming) {
-      if (!byKey.has(tab.key) && next.length < MAX_DIFF_TABS) {
-        byKey.set(tab.key, tab);
-        next.push(tab);
+      if (byKey.has(tab.key)) continue;
+      if (next.length >= MAX_DIFF_TABS) {
+        if (!focusLast) continue;
+        const evictIdx = next.findIndex((t) => t.key !== currentActive);
+        if (evictIdx >= 0) {
+          const [evicted] = next.splice(evictIdx, 1);
+          if (evicted) byKey.delete(evicted.key);
+        } else {
+          continue;
+        }
       }
+      byKey.set(tab.key, tab);
+      next.push(tab);
     }
     tabs.set(next);
     if (focusLast && incoming.length > 0) {
-      activeKey.set(incoming[incoming.length - 1].key);
+      const targetKey = incoming[incoming.length - 1].key;
+      if (byKey.has(targetKey)) {
+        activeKey.set(targetKey);
+      }
     }
   }
 

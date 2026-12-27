@@ -443,14 +443,24 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     try {
       const task = await GitCrest.stageSelectedDiffLines(repoId, sid, diffScope(), unstage);
       upsertTask(task);
-      await waitForTaskCompletion(task.taskId);
+      const done = await waitForTaskCompletion(task.taskId);
       selectedDiffLineCount.set(0);
-      pushNotice(
-        "success",
-        unstage
-          ? uiText("已取消暂存选中行", "Unstaged selected lines")
-          : uiText("已暂存选中行", "Staged selected lines"),
-      );
+      if (done?.status === "succeeded") {
+        pushNotice(
+          "success",
+          unstage
+            ? uiText("已取消暂存选中行", "Unstaged selected lines")
+            : uiText("已暂存选中行", "Staged selected lines"),
+        );
+      } else {
+        pushNotice(
+          "error",
+          unstage
+            ? uiText("取消暂存选中行失败", "Failed to unstage selected lines")
+            : uiText("暂存选中行失败", "Failed to stage selected lines"),
+          done?.message || undefined,
+        );
+      }
       await refreshStatus(true);
       if (selectedFilePath()) {
         await openFileDiff(selectedFilePath(), diffScope(), true);
@@ -466,14 +476,24 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     try {
       const task = await GitCrest.stageDiffHunk(repoId, sid, diffScope(), hunkIndex, unstage);
       upsertTask(task);
-      await waitForTaskCompletion(task.taskId);
+      const done = await waitForTaskCompletion(task.taskId);
       selectedDiffLineCount.set(0);
-      pushNotice(
-        "success",
-        unstage
-          ? uiText(`已取消暂存第 #${hunkIndex + 1} 块改动`, `Unstaged hunk #${hunkIndex + 1}`)
-          : uiText(`已暂存第 #${hunkIndex + 1} 块改动`, `Staged hunk #${hunkIndex + 1}`),
-      );
+      if (done?.status === "succeeded") {
+        pushNotice(
+          "success",
+          unstage
+            ? uiText(`已取消暂存第 #${hunkIndex + 1} 块改动`, `Unstaged hunk #${hunkIndex + 1}`)
+            : uiText(`已暂存第 #${hunkIndex + 1} 块改动`, `Staged hunk #${hunkIndex + 1}`),
+        );
+      } else {
+        pushNotice(
+          "error",
+          unstage
+            ? uiText("取消暂存代码块失败", "Failed to unstage hunk")
+            : uiText("暂存代码块失败", "Failed to stage hunk"),
+          done?.message || undefined,
+        );
+      }
       await refreshStatus(true);
       if (selectedFilePath()) {
         await openFileDiff(selectedFilePath(), diffScope(), true);
@@ -841,9 +861,16 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
   }
 
   function selectedSensitivePaths(): string[] {
-    return visibleStatusRows()
-      .filter((row) => row.kind === "file" && row.selectedForCommit && isSensitiveFilePath(row.path))
-      .map((row) => row.path);
+    if (!repoId) return [];
+    try {
+      return GitCrest.selectedCommitPaths(repoId).filter(isSensitiveFilePath);
+    } catch {
+      return visibleStatusRows()
+        .filter(
+          (row) => row.kind === "file" && row.selectedForCommit && isSensitiveFilePath(row.path),
+        )
+        .map((row) => row.path);
+    }
   }
 
   async function executeCommitCore(expectedHead = ""): Promise<boolean> {

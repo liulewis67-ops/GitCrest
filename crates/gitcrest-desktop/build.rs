@@ -106,11 +106,14 @@ fn embed_windows_icon_resource(manifest_dir: &Path) {
         .trim_start_matches(r"\\?\")
         .replace('\\', "\\\\");
     let version = env!("CARGO_PKG_VERSION");
+    let v_major = env!("CARGO_PKG_VERSION_MAJOR");
+    let v_minor = env!("CARGO_PKG_VERSION_MINOR");
+    let v_patch = env!("CARGO_PKG_VERSION_PATCH");
     let rc_source = format!(
         "1 ICON \"{ico_escaped}\"\n\
 1 VERSIONINFO\n\
-FILEVERSION 0,2,0,0\n\
-PRODUCTVERSION 0,2,0,0\n\
+FILEVERSION {v_major},{v_minor},{v_patch},0\n\
+PRODUCTVERSION {v_major},{v_minor},{v_patch},0\n\
 BEGIN\n\
   BLOCK \"StringFileInfo\"\n\
   BEGIN\n\

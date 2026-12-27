@@ -8,7 +8,7 @@ import tailwindcss from '@tailwindcss/vite';
 const root = fileURLToPath(new URL('.', import.meta.url));
 const pkg = JSON.parse(readFileSync(path.resolve(root, '../package.json'), 'utf8'));
 const appVersion = pkg.version || '0.1.0';
-const installer = path.resolve(root, `../dist/GitCrest Setup ${appVersion}.exe`);
+const installer = path.resolve(root, `../dist/GitCrest-Setup-${appVersion}.exe`);
 const fallbackPublicUrl = 'https://liulewis67-ops.github.io/GitCrest/';
 const publicUrl = (process.env.WEBSITE_PUBLIC_URL || fallbackPublicUrl).replace(/\/?$/, '/');
 const releases = {

@@ -109,12 +109,13 @@ fn preferences_file_path() -> PathBuf {
 /// Run the one-time read-only Electron `v0.1.13` preference migration if `preferences.json`
 /// does not exist yet in the configured data directory.
 pub fn ensure_electron_migration() {
+    let Some(dir) = crate::theme::current_data_dir() else {
+        return;
+    };
     if MIGRATION_CHECKED.swap(true, Ordering::AcqRel) {
         return;
     }
-    if let Some(dir) = crate::theme::current_data_dir() {
-        let _ = migrate_from_electron_v0_1_13(&dir);
-    }
+    let _ = migrate_from_electron_v0_1_13(&dir);
 }
 
 /// Read persisted `preferences.json` (triggering one-time Electron v0.1.13 migration if needed).
@@ -413,11 +414,19 @@ fn parse_leveldb_block_values(block: &[u8]) -> Vec<Vec<u8>> {
         let Some((val_len, r3)) = decode_varint(r2) else {
             break;
         };
-        let need = (non_shared + val_len) as usize;
+        let Ok(non_shared) = usize::try_from(non_shared) else {
+            break;
+        };
+        let Ok(val_len) = usize::try_from(val_len) else {
+            break;
+        };
+        let Some(need) = non_shared.checked_add(val_len) else {
+            break;
+        };
         if r3.len() < need {
             break;
         }
-        let val = r3[non_shared as usize..need].to_vec();
+        let val = r3[non_shared..need].to_vec();
         values.push(val);
         let consumed = (block[pos..limit].len() - r3.len()) + need;
         pos += consumed;
@@ -585,7 +594,7 @@ fn decode_varint(mut input: &[u8]) -> Option<(u64, &[u8])> {
 /// Minimal pure-Rust Snappy block decompressor for reading Chromium LevelDB SSTables read-only.
 fn snappy_decompress(input: &[u8]) -> Option<Vec<u8>> {
     let (uncompressed_len, mut src) = decode_varint(input)?;
-    let target_len = uncompressed_len as usize;
+    let target_len = usize::try_from(uncompressed_len).ok()?;
     if target_len > 16 * 1024 * 1024 {
         return None;
     }
@@ -604,13 +613,13 @@ fn snappy_decompress(input: &[u8]) -> Option<Vec<u8>> {
                         return None;
                     }
                     let mut n = 0usize;
-                    for i in 0..extra_bytes {
-                        n |= (src[i] as usize) << (i * 8);
+                    for (i, &b) in src[..extra_bytes].iter().enumerate() {
+                        n |= (b as usize) << (i * 8);
                     }
                     src = &src[extra_bytes..];
-                    n + 1
+                    n.checked_add(1)?
                 };
-                if src.len() < lit_len || out.len() + lit_len > target_len {
+                if src.len() < lit_len || out.len().checked_add(lit_len)? > target_len {
                     return None;
                 }
                 out.extend_from_slice(&src[..lit_len]);
@@ -653,7 +662,7 @@ fn snappy_decompress(input: &[u8]) -> Option<Vec<u8>> {
 }
 
 fn snappy_copy(out: &mut Vec<u8>, offset: usize, len: usize, limit: usize) -> Option<()> {
-    if offset == 0 || offset > out.len() || out.len() + len > limit {
+    if offset == 0 || offset > out.len() || out.len().checked_add(len)? > limit {
         return None;
     }
     for _ in 0..len {

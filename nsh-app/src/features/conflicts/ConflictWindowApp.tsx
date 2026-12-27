@@ -136,8 +136,8 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
     try {
       const next = GitCrest.conflictSessionAction(current.sessionId, action, activeBlockIndex());
       remainingBlocks.set(next.remainingBlocks);
-      if (next.remainingBlocks === 0 || activeBlockIndex() > next.remainingBlocks) {
-        activeBlockIndex.set(0);
+      if (next.remainingBlocks === 0 || activeBlockIndex() >= next.remainingBlocks) {
+        activeBlockIndex.set(Math.max(0, next.remainingBlocks - 1));
       }
       dirty.set(next.dirty);
       eolSummary.set(next.eolSummary);

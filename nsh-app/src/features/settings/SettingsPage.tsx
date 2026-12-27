@@ -552,6 +552,7 @@ export function SettingsPage() {
                                     await GitCrest.clearRepoIdentity(repo.repoId);
                                     pushNotice("info", uiText("已清除仓库本地身份覆盖", "Cleared local identity override"));
                                     await loadIdentitySection();
+                                    void getRepoScope(repo.repoId)?.refreshCommitContext();
                                   } catch (err) {
                                     pushNotice(
                                       "error",
@@ -1904,6 +1905,9 @@ export function SettingsPage() {
                                 const editId = aiEditingId();
                                 const id = editId || `provider-${Date.now()}`;
                                 const existing = cfg?.providers ?? [];
+                                const prior = editId
+                                  ? existing.find((p) => p.id === editId)
+                                  : undefined;
                                 const entry = {
                                   id,
                                   name: aiName().trim(),
@@ -1911,6 +1915,7 @@ export function SettingsPage() {
                                   baseUrl: aiBaseUrl().trim(),
                                   model: aiModel().trim(),
                                   apiKey: aiApiKey().trim() || undefined,
+                                  maxOutputTokens: prior?.maxOutputTokens || undefined,
                                 };
                                 const payload = editId
                                   ? existing.map((p) =>

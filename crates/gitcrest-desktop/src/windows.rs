@@ -73,7 +73,9 @@ pub struct WindowManager {
     main_view: Option<Entity<AppView>>,
     main_handle: Option<AnyWindowHandle>,
     diff_windows: HashMap<String, WindowEntry>,
+    pending_diff_windows: HashMap<String, Vec<Value>>,
     conflict_windows: HashMap<(String, String), WindowEntry>,
+    pending_conflict_windows: HashMap<(String, String), Vec<Value>>,
 }
 
 impl WindowManager {
@@ -239,26 +241,33 @@ impl WindowManager {
         req: DiffWindowOpenRequest,
         cx: &mut App,
     ) {
-        // 1. Reuse existing DiffWindow for the same repoId by pushing a live `diffTab` event.
+        // 1. Reuse existing DiffWindow for the same repoId by pushing a live `diffTab` event,
+        //    or coalesce onto an in-flight window open to prevent duplicate OS windows.
+        let tab_payload = json!({
+            "repoId": req.repo_id,
+            "path": req.path,
+            "scope": req.scope,
+            "commitOid": req.commit_oid,
+            "fromOid": req.from_oid,
+            "toOid": req.to_oid,
+        });
         {
             let mut mgr = manager.borrow_mut();
             mgr.prune_closed(cx);
             if let Some(entry) = mgr.diff_windows.get(&req.repo_id) {
-                let payload = json!({
-                    "repoId": req.repo_id,
-                    "path": req.path,
-                    "scope": req.scope,
-                    "commitOid": req.commit_oid,
-                    "fromOid": req.from_oid,
-                    "toOid": req.to_oid,
-                });
-                let _ = entry.view.read(cx).host().send("diffTab", payload);
+                let _ = entry.view.read(cx).host().send("diffTab", tab_payload);
                 let handle = entry.handle;
                 let _ = handle.update(cx, |_, window, _| {
                     window.activate_window();
                 });
                 return;
             }
+            if let Some(queued) = mgr.pending_diff_windows.get_mut(&req.repo_id) {
+                queued.push(tab_payload);
+                return;
+            }
+            mgr.pending_diff_windows
+                .insert(req.repo_id.clone(), Vec::new());
         }
 
         // 2. Spawn a new lightweight GPUI DiffWindow bound to `DiffReadOnly { repo_id }`.
@@ -300,20 +309,29 @@ impl WindowManager {
 
         let manager_for_task = Rc::clone(&manager);
         cx.spawn(async move |cx| {
-            if let Ok(handle) = opening.await {
-                cx.update(|cx| {
-                    if let Ok(view) = handle.entity(cx) {
-                        manager_for_task.borrow_mut().diff_windows.insert(
-                            repo_id,
-                            WindowEntry {
-                                handle: handle.into(),
-                                view,
-                            },
-                        );
+            let opened = opening.await;
+            cx.update(|cx| {
+                let queued = manager_for_task
+                    .borrow_mut()
+                    .pending_diff_windows
+                    .remove(&repo_id)
+                    .unwrap_or_default();
+                if let Ok(handle) = opened
+                    && let Ok(view) = handle.entity(cx)
+                {
+                    for payload in queued {
+                        let _ = view.read(cx).host().send("diffTab", payload);
                     }
+                    manager_for_task.borrow_mut().diff_windows.insert(
+                        repo_id,
+                        WindowEntry {
+                            handle: handle.into(),
+                            view,
+                        },
+                    );
                     cx.activate(true);
-                });
-            }
+                }
+            });
         })
         .detach();
     }
@@ -325,22 +343,31 @@ impl WindowManager {
         cx: &mut App,
     ) {
         let key = (req.repo_id.clone(), req.task_id.clone());
+        let file_payload = json!({
+            "repoId": req.repo_id,
+            "taskId": req.task_id,
+            "path": req.path,
+        });
         {
             let mut mgr = manager.borrow_mut();
             mgr.prune_closed(cx);
             if let Some(entry) = mgr.conflict_windows.get(&key) {
-                let payload = json!({
-                    "repoId": req.repo_id,
-                    "taskId": req.task_id,
-                    "path": req.path,
-                });
-                let _ = entry.view.read(cx).host().send("conflictFile", payload);
+                let _ = entry
+                    .view
+                    .read(cx)
+                    .host()
+                    .send("conflictFile", file_payload);
                 let handle = entry.handle;
                 let _ = handle.update(cx, |_, window, _| {
                     window.activate_window();
                 });
                 return;
             }
+            if let Some(queued) = mgr.pending_conflict_windows.get_mut(&key) {
+                queued.push(file_payload);
+                return;
+            }
+            mgr.pending_conflict_windows.insert(key.clone(), Vec::new());
         }
 
         let title = if req.path.is_empty() {
@@ -382,20 +409,29 @@ impl WindowManager {
 
         let manager_for_task = Rc::clone(&manager);
         cx.spawn(async move |cx| {
-            if let Ok(handle) = opening.await {
-                cx.update(|cx| {
-                    if let Ok(view) = handle.entity(cx) {
-                        manager_for_task.borrow_mut().conflict_windows.insert(
-                            key,
-                            WindowEntry {
-                                handle: handle.into(),
-                                view,
-                            },
-                        );
+            let opened = opening.await;
+            cx.update(|cx| {
+                let queued = manager_for_task
+                    .borrow_mut()
+                    .pending_conflict_windows
+                    .remove(&key)
+                    .unwrap_or_default();
+                if let Ok(handle) = opened
+                    && let Ok(view) = handle.entity(cx)
+                {
+                    for payload in queued {
+                        let _ = view.read(cx).host().send("conflictFile", payload);
                     }
+                    manager_for_task.borrow_mut().conflict_windows.insert(
+                        key,
+                        WindowEntry {
+                            handle: handle.into(),
+                            view,
+                        },
+                    );
                     cx.activate(true);
-                });
-            }
+                }
+            });
         })
         .detach();
     }
@@ -719,10 +755,15 @@ fn reveal_path_in_os(path: &str) {
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        let parent = Path::new(trimmed)
-            .parent()
-            .unwrap_or_else(|| Path::new(trimmed));
-        let _ = std::process::Command::new("xdg-open").arg(parent).spawn();
+        let p = Path::new(trimmed);
+        let target_dir = if p.is_dir() {
+            p
+        } else {
+            p.parent().unwrap_or(p)
+        };
+        let _ = std::process::Command::new("xdg-open")
+            .arg(target_dir)
+            .spawn();
     }
 }
 

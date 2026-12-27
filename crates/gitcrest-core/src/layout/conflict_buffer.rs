@@ -590,16 +590,16 @@ pub fn find_conflict_blocks(content: &str) -> Vec<ConflictBlock> {
     let mut seen_ids: HashMap<String, usize> = HashMap::new();
     let mut start_idx = 0usize;
     while start_idx < lines.len() {
-        if !is_conflict_start(lines[start_idx].0) {
+        let Some(marker_len) = conflict_start_marker_len(lines[start_idx].0) else {
             start_idx += 1;
             continue;
-        }
+        };
         let mut sep_idx = None;
         for (idx, (line, _, _)) in lines.iter().enumerate().skip(start_idx + 1) {
-            if is_conflict_start(line) {
+            if conflict_start_marker_len(line).is_some() {
                 break;
             }
-            if strip_line_ending(line) == "=======" {
+            if is_conflict_separator(line, marker_len) {
                 sep_idx = Some(idx);
                 break;
             }
@@ -610,10 +610,10 @@ pub fn find_conflict_blocks(content: &str) -> Vec<ConflictBlock> {
         };
         let mut end_idx = None;
         for (idx, (line, _, _)) in lines.iter().enumerate().skip(separator_index + 1) {
-            if is_conflict_start(line) {
+            if conflict_start_marker_len(line).is_some() {
                 break;
             }
-            if is_conflict_end(line) {
+            if is_conflict_end(line, marker_len) {
                 end_idx = Some(idx);
                 break;
             }
@@ -622,8 +622,8 @@ pub fn find_conflict_blocks(content: &str) -> Vec<ConflictBlock> {
             start_idx += 1;
             continue;
         };
-        let base_index =
-            ((start_idx + 1)..separator_index).find(|&idx| is_conflict_base(lines[idx].0));
+        let base_index = ((start_idx + 1)..separator_index)
+            .find(|&idx| is_conflict_base(lines[idx].0, marker_len));
         let ours_end = base_index.unwrap_or(separator_index);
         let ours = content[lines[start_idx].2..lines[ours_end].1].to_owned();
         let theirs = content[lines[separator_index].2..lines[end_index].1].to_owned();
@@ -701,19 +701,37 @@ fn strip_line_ending(line: &str) -> &str {
         .unwrap_or(line)
 }
 
-fn is_conflict_start(line: &str) -> bool {
+fn conflict_start_marker_len(line: &str) -> Option<usize> {
     let trimmed = strip_line_ending(line);
-    trimmed == "<<<<<<<" || trimmed.starts_with("<<<<<<< ")
+    let count = trimmed.bytes().take_while(|&b| b == b'<').count();
+    if count < 7 {
+        return None;
+    }
+    let rest = &trimmed[count..];
+    (rest.is_empty() || rest.starts_with(' ')).then_some(count)
 }
 
-fn is_conflict_end(line: &str) -> bool {
+fn is_conflict_separator(line: &str, marker_len: usize) -> bool {
     let trimmed = strip_line_ending(line);
-    trimmed == ">>>>>>>" || trimmed.starts_with(">>>>>>> ")
+    trimmed.len() == marker_len && trimmed.bytes().all(|b| b == b'=')
 }
 
-fn is_conflict_base(line: &str) -> bool {
+fn is_conflict_end(line: &str, marker_len: usize) -> bool {
     let trimmed = strip_line_ending(line);
-    trimmed == "|||||||" || trimmed.starts_with("||||||| ")
+    if trimmed.len() < marker_len || !trimmed.as_bytes()[..marker_len].iter().all(|&b| b == b'>') {
+        return false;
+    }
+    let rest = &trimmed[marker_len..];
+    rest.is_empty() || rest.starts_with(' ')
+}
+
+fn is_conflict_base(line: &str, marker_len: usize) -> bool {
+    let trimmed = strip_line_ending(line);
+    if trimmed.len() < marker_len || !trimmed.as_bytes()[..marker_len].iter().all(|&b| b == b'|') {
+        return false;
+    }
+    let rest = &trimmed[marker_len..];
+    rest.is_empty() || rest.starts_with(' ')
 }
 
 fn fnv1a_base36(text: &str) -> String {

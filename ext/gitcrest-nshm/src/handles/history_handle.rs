@@ -128,7 +128,7 @@ pub fn read_commit_slice(graph_id: &str, start: usize, count: usize) -> Vec<Comm
     if start >= graph.nodes.len() || count == 0 {
         return Vec::new();
     }
-    let end = (start + count).min(graph.nodes.len());
+    let end = start.saturating_add(count).min(graph.nodes.len());
     graph.nodes[start..end]
         .iter()
         .map(|node| CommitRowDto {

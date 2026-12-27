@@ -103,12 +103,11 @@ export function isValidBinding(binding: string): boolean {
   const key = parts[parts.length - 1];
   const modifiers = parts.slice(1, -1);
   const normalizedKey = key ? normalizeShortcutKey(key) : undefined;
-  return Boolean(
-    normalizedKey === key &&
-      modifiers.length <= 2 &&
-      modifiers.every((part, index) => part === (index === 0 && modifiers.length === 2 ? "Alt" : "Shift")) &&
-      new Set(modifiers).size === modifiers.length,
-  );
+  const validModifiers =
+    modifiers.length === 0 ||
+    (modifiers.length === 1 && (modifiers[0] === "Alt" || modifiers[0] === "Shift")) ||
+    (modifiers.length === 2 && modifiers[0] === "Alt" && modifiers[1] === "Shift");
+  return Boolean(normalizedKey === key && validModifiers);
 }
 
 export function shortcutConflict(

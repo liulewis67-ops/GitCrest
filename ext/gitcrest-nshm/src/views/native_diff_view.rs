@@ -105,7 +105,7 @@ impl NativeComponent for NativeDiffView {
                 if next_line > 0 && next_line != self.scroll_to_line {
                     self.scroll_to_line = next_line;
                     if let Some(session_arc) = SESSIONS.get_diff(&self.session_id) {
-                        let guard = session_arc.read().unwrap();
+                        let guard = session_arc.read().unwrap_or_else(|e| e.into_inner());
                         let target_idx = if self.split_layout {
                             guard.rows.iter().position(|r| {
                                 r.new_line == Some(next_line) || r.old_line == Some(next_line)
@@ -180,7 +180,7 @@ impl NativeComponent for NativeDiffView {
 
         let split_layout = self.split_layout;
         let row_count = {
-            let guard = session_arc.read().unwrap();
+            let guard = session_arc.read().unwrap_or_else(|e| e.into_inner());
             if split_layout {
                 guard.rows.len()
             } else {
@@ -208,7 +208,7 @@ impl NativeComponent for NativeDiffView {
             row_count,
             move |range, _, cx| {
                 let _rev = *state_entity.read(cx);
-                let guard = session_for_list.read().unwrap();
+                let guard = session_for_list.read().unwrap_or_else(|e| e.into_inner());
                 let state_for_click = state_entity.clone();
                 range
                     .map(|display_idx| {
@@ -343,7 +343,8 @@ impl NativeComponent for NativeDiffView {
                                         return;
                                     }
                                     cx.stop_propagation();
-                                    let mut w = session_click.write().unwrap();
+                                    let mut w =
+                                        session_click.write().unwrap_or_else(|e| e.into_inner());
                                     let now_selected = if w.selected_rows.contains(&source_row_idx)
                                     {
                                         w.selected_rows.remove(&source_row_idx);

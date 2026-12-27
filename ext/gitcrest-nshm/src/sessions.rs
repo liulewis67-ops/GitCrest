@@ -155,6 +155,9 @@ pub struct LogConsoleData {
 }
 
 pub const MAX_CACHED_DIFF_SESSIONS: usize = 48;
+pub const MAX_CACHED_COMMIT_GRAPHS: usize = 24;
+pub const MAX_CACHED_CONFLICT_SESSIONS: usize = 32;
+pub const MAX_CACHED_LOG_CONSOLES: usize = 64;
 
 pub struct SessionRegistry {
     pub syntax: SyntaxRegistry,
@@ -162,8 +165,11 @@ pub struct SessionRegistry {
     pub diff_sessions: RwLock<HashMap<String, Arc<RwLock<DiffSessionData>>>>,
     diff_lru: RwLock<VecDeque<String>>,
     pub commit_graphs: RwLock<HashMap<String, Arc<CommitGraphData>>>,
+    graph_lru: RwLock<VecDeque<String>>,
     pub conflict_sessions: RwLock<HashMap<String, Arc<RwLock<ConflictSessionData>>>>,
+    conflict_lru: RwLock<VecDeque<String>>,
     pub log_consoles: RwLock<HashMap<String, Arc<RwLock<LogConsoleData>>>>,
+    log_lru: RwLock<VecDeque<String>>,
 }
 
 impl Default for SessionRegistry {
@@ -179,8 +185,11 @@ impl Default for SessionRegistry {
             diff_sessions: RwLock::new(HashMap::new()),
             diff_lru: RwLock::new(VecDeque::new()),
             commit_graphs: RwLock::new(HashMap::new()),
+            graph_lru: RwLock::new(VecDeque::new()),
             conflict_sessions: RwLock::new(HashMap::new()),
+            conflict_lru: RwLock::new(VecDeque::new()),
             log_consoles: RwLock::new(HashMap::new()),
+            log_lru: RwLock::new(VecDeque::new()),
         }
     }
 }
@@ -197,7 +206,7 @@ impl SessionRegistry {
         if start >= guard.len() {
             return Vec::new();
         }
-        let end = (start + count).min(guard.len());
+        let end = start.saturating_add(count).min(guard.len());
         guard[start..end].to_vec()
     }
 
@@ -281,17 +290,30 @@ impl SessionRegistry {
     pub fn put_graph(&self, graph: CommitGraphData) -> Arc<CommitGraphData> {
         let id = graph.graph_id.clone();
         let arc = Arc::new(graph);
-        self.commit_graphs
-            .write()
-            .unwrap()
-            .insert(id, Arc::clone(&arc));
+        {
+            let mut map = self
+                .commit_graphs
+                .write()
+                .unwrap_or_else(|e| e.into_inner());
+            map.insert(id.clone(), Arc::clone(&arc));
+            let mut lru = self.graph_lru.write().unwrap_or_else(|e| e.into_inner());
+            if let Some(pos) = lru.iter().position(|existing| existing == &id) {
+                lru.remove(pos);
+            }
+            lru.push_back(id);
+            while lru.len() > MAX_CACHED_COMMIT_GRAPHS {
+                if let Some(evicted) = lru.pop_front() {
+                    map.remove(&evicted);
+                }
+            }
+        }
         arc
     }
 
     pub fn get_conflict(&self, session_id: &str) -> Option<Arc<RwLock<ConflictSessionData>>> {
         self.conflict_sessions
             .read()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .get(session_id)
             .cloned()
     }
@@ -299,10 +321,23 @@ impl SessionRegistry {
     pub fn put_conflict(&self, session: ConflictSessionData) -> Arc<RwLock<ConflictSessionData>> {
         let id = session.session_id.clone();
         let arc = Arc::new(RwLock::new(session));
-        self.conflict_sessions
-            .write()
-            .unwrap()
-            .insert(id, Arc::clone(&arc));
+        {
+            let mut map = self
+                .conflict_sessions
+                .write()
+                .unwrap_or_else(|e| e.into_inner());
+            map.insert(id.clone(), Arc::clone(&arc));
+            let mut lru = self.conflict_lru.write().unwrap_or_else(|e| e.into_inner());
+            if let Some(pos) = lru.iter().position(|existing| existing == &id) {
+                lru.remove(pos);
+            }
+            lru.push_back(id);
+            while lru.len() > MAX_CACHED_CONFLICT_SESSIONS {
+                if let Some(evicted) = lru.pop_front() {
+                    map.remove(&evicted);
+                }
+            }
+        }
         arc
     }
 
@@ -316,6 +351,11 @@ impl SessionRegistry {
 
     pub fn put_log_console(&self, console_id: String, title: String, lines: Vec<String>) -> u64 {
         let mut map = self.log_consoles.write().unwrap_or_else(|e| e.into_inner());
+        let mut lru = self.log_lru.write().unwrap_or_else(|e| e.into_inner());
+        if let Some(pos) = lru.iter().position(|existing| existing == &console_id) {
+            lru.remove(pos);
+        }
+        lru.push_back(console_id.clone());
         if let Some(existing) = map.get(&console_id) {
             let mut guard = existing.write().unwrap_or_else(|e| e.into_inner());
             guard.title = title;
@@ -331,7 +371,47 @@ impl SessionRegistry {
             revision,
         }));
         map.insert(console_id, arc);
+        while lru.len() > MAX_CACHED_LOG_CONSOLES {
+            if let Some(evicted) = lru.pop_front() {
+                map.remove(&evicted);
+            }
+        }
         revision
+    }
+
+    /// Release cached diff, graph, and conflict sessions belonging to a removed repository.
+    pub fn remove_repo_sessions(&self, repo_id: &str) {
+        if repo_id.is_empty() {
+            return;
+        }
+        {
+            let mut map = self
+                .diff_sessions
+                .write()
+                .unwrap_or_else(|e| e.into_inner());
+            map.retain(|_, arc| arc.read().unwrap_or_else(|e| e.into_inner()).repo_id != repo_id);
+            let mut lru = self.diff_lru.write().unwrap_or_else(|e| e.into_inner());
+            lru.retain(|k| map.contains_key(k));
+        }
+        {
+            let mut map = self
+                .commit_graphs
+                .write()
+                .unwrap_or_else(|e| e.into_inner());
+            let marker = format!(":{repo_id}:");
+            map.retain(|k, _| !k.contains(&marker) && !k.ends_with(&format!(":{repo_id}")));
+            let mut lru = self.graph_lru.write().unwrap_or_else(|e| e.into_inner());
+            lru.retain(|k| map.contains_key(k));
+        }
+        {
+            let mut map = self
+                .conflict_sessions
+                .write()
+                .unwrap_or_else(|e| e.into_inner());
+            map.retain(|_, arc| arc.read().unwrap_or_else(|e| e.into_inner()).repo_id != repo_id);
+            let mut lru = self.conflict_lru.write().unwrap_or_else(|e| e.into_inner());
+            lru.retain(|k| map.contains_key(k));
+        }
     }
 }
 

@@ -1430,7 +1430,8 @@ impl ScopedCoreHandle {
                 let command_label = match &op.request.command {
                     OperationCommand::CheckoutBranch { name, .. } => format!("Checkout {name}"),
                     OperationCommand::CheckoutDetached { target_oid } => {
-                        format!("Checkout {}", &target_oid[..target_oid.len().min(7)])
+                        let short: String = target_oid.chars().take(7).collect();
+                        format!("Checkout {short}")
                     }
                     OperationCommand::Checkout { target, .. } => format!("Checkout {target}"),
                     OperationCommand::PullMerge { remote, branch, .. } => {
@@ -2091,6 +2092,11 @@ impl ScopedCoreHandle {
         match repo_id {
             Some(rid) => {
                 self.require_repo_read(rid)?;
+                self.engine
+                    .state
+                    .repository_targets
+                    .read_target(rid)
+                    .await?;
                 let rules = self.engine.state.pipelines.list_project_rules(rid).await?;
                 Ok(rules.into_iter().map(pipeline_rule_to_summary).collect())
             }
@@ -2126,6 +2132,11 @@ impl ScopedCoreHandle {
         let to_store = domain_rules.clone();
         match repo_id {
             Some(rid) => {
+                self.engine
+                    .state
+                    .repository_targets
+                    .read_target(rid)
+                    .await?;
                 self.engine
                     .state
                     .pipelines
@@ -2330,9 +2341,22 @@ impl ScopedCoreHandle {
                     .repository_targets
                     .read_target(repo_id)
                     .await?;
-                let path = target
-                    .join(sharing::RULES_FILE_DIRECTORY)
-                    .join(sharing::RULES_FILE_NAME);
+                let dir = target.join(sharing::RULES_FILE_DIRECTORY);
+                let dir_meta =
+                    tokio::fs::symlink_metadata(&dir)
+                        .await
+                        .map_err(|_| EngineError::Api {
+                            status: 404,
+                            message: "This repository has no .gitcrest/pipelines.json.".to_owned(),
+                        })?;
+                if dir_meta.file_type().is_symlink() || !dir_meta.is_dir() {
+                    return Err(EngineError::Api {
+                        status: 400,
+                        message: ".gitcrest must be a regular directory inside the repository."
+                            .to_owned(),
+                    });
+                }
+                let path = dir.join(sharing::RULES_FILE_NAME);
                 let meta =
                     tokio::fs::symlink_metadata(&path)
                         .await

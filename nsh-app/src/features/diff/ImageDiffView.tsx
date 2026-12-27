@@ -167,14 +167,14 @@ export function ImageDiffView(props: ImageDiffViewProps) {
                 {d.oldDataUri ? (
                   <Image
                     src={d.oldDataUri}
-                    class="absolute inset-4 w-full h-full"
+                    class="absolute inset-4"
                     resizeMode="contain"
                   />
                 ) : null}
                 {d.newDataUri ? (
                   <Image
                     src={d.newDataUri}
-                    class="absolute inset-4 w-full h-full"
+                    class="absolute inset-4"
                     style={{ opacity: onionAlpha() / 100 }}
                     resizeMode="contain"
                   />

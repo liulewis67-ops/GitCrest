@@ -49,6 +49,8 @@ jobs:
 
       - name: NSH + GPUI native desktop tests & release build
         run: |
+          pnpm nsh:typecheck
+          pnpm desktop:clippy
           pnpm desktop:test
           pnpm desktop:build
 
