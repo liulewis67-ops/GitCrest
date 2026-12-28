@@ -265,6 +265,7 @@ export interface PullPreflightDto {
   isClean: boolean;
   mergeRequiresPreservation: boolean;
   dirtyPaths: string[];
+  omittedDirtyPathCount: number;
   hasConflicts: boolean;
   operationInProgress: boolean;
   canPullMerge: boolean;

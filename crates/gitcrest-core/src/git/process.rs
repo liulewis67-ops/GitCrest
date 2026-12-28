@@ -7,7 +7,7 @@ use tokio::{
 
 use crate::domain::error::WorkflowError;
 
-const MAX_PREFLIGHT_OUTPUT: usize = 2 * 1024 * 1024;
+const MAX_PREFLIGHT_OUTPUT: usize = 16 * 1024 * 1024;
 const PREFLIGHT_DEADLINE: Duration = Duration::from_secs(20);
 
 #[cfg(windows)]

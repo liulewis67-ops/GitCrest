@@ -796,6 +796,7 @@ export function Phase4Dialogs() {
           if (pullError()) return <Text class={`text-[12px] ${palette().dangerText}`}>{pullError()}</Text>;
           const p = pullPreview();
           if (!p) return null;
+          const dirtyCount = p.dirtyPaths.length + (p.omittedDirtyPathCount ?? 0);
           return (
             <View class="flex-col gap-3">
               <View class={`p-2.5 rounded border ${palette().border} ${palette().surfaceSoft} flex-col gap-1`}>
@@ -803,7 +804,7 @@ export function Phase4Dialogs() {
                   {p.remoteName}/{p.remoteBranch} → {p.localBranch}
                 </Text>
                 <Text class={`text-[12px] ${palette().textMuted}`}>
-                  Ahead {p.ahead} · Behind {p.behind} · Worktree {p.isClean ? "Clean" : `${p.dirtyPaths.length} dirty`}
+                  Ahead {p.ahead} · Behind {p.behind} · Worktree {p.isClean ? "Clean" : `${dirtyCount} dirty`}
                 </Text>
               </View>
               <View class="flex-row items-center gap-2">
@@ -833,8 +834,8 @@ export function Phase4Dialogs() {
                 <Text class={`text-[12px] ${palette().textSecondary}`}>
                   {() =>
                     uiText(
-                      `检测到 ${p.dirtyPaths.length} 个未提交文件：拉取时将自动保护本地改动并在拉取完成后恢复（若产生冲突将保留备份并进入冲突解决）。`,
-                      `${p.dirtyPaths.length} uncommitted file(s) detected: local changes will be preserved automatically before pulling and restored afterward.`,
+                      `检测到 ${dirtyCount} 个未提交文件：拉取时将自动保护本地改动并在拉取完成后恢复（若产生冲突将保留备份并进入冲突解决）。`,
+                      `${dirtyCount} uncommitted file(s) detected: local changes will be preserved automatically before pulling and restored afterward.`,
                     )
                   }
                 </Text>

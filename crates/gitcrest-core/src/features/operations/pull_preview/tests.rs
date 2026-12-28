@@ -247,3 +247,65 @@ async fn operation_pull_preview_rejects_tracking_or_source_branch_changes_during
         assert_eq!(std::fs::read_to_string(path.join("b")).unwrap(), "local\n");
     }
 }
+
+#[tokio::test]
+async fn pull_protection_allows_large_dirty_and_ignored_worktrees() {
+    let dir = repository();
+    let path = dir.path();
+
+    // 1. Over 1,000 ignored files must not trip PullError::TooLarge.
+    std::fs::write(path.join(".gitignore"), "ignored/\n").unwrap();
+    git(path, &["add", ".gitignore"]);
+    git(path, &["commit", "-qm", "add gitignore"]);
+    let ignored_dir = path.join("ignored");
+    std::fs::create_dir_all(&ignored_dir).unwrap();
+    for i in 0..1050 {
+        std::fs::write(ignored_dir.join(format!("ign_{i}.txt")), "x").unwrap();
+    }
+    let clean = pull::read_pull_protection(
+        PullPreviewPorts {
+            git: &GitCommandService::default(),
+            branches: &GitBranchAdapter,
+            remote_read: &GitCommandService::default(),
+            remotes: &GitRemoteAdapter,
+        },
+        "repo",
+        path,
+        Some("main"),
+        false,
+    )
+    .await
+    .unwrap();
+    assert!(clean.preflight.is_clean);
+    assert!(!clean.preflight.merge_requires_preservation);
+    assert_eq!(clean.preflight.omitted_dirty_path_count, 0);
+
+    // 2. Over MAX_PATHS (200) dirty files must succeed and mark preservation required.
+    let dirty_dir = path.join("many_dirty");
+    std::fs::create_dir_all(&dirty_dir).unwrap();
+    for i in 0..220 {
+        std::fs::write(dirty_dir.join(format!("dirty_{i}.txt")), "y").unwrap();
+    }
+    let large = pull::read_pull_protection(
+        PullPreviewPorts {
+            git: &GitCommandService::default(),
+            branches: &GitBranchAdapter,
+            remote_read: &GitCommandService::default(),
+            remotes: &GitRemoteAdapter,
+        },
+        "repo",
+        path,
+        Some("main"),
+        false,
+    )
+    .await
+    .unwrap();
+    assert!(!large.preflight.is_clean);
+    assert!(large.preflight.merge_requires_preservation);
+    assert_eq!(large.preflight.dirty_paths.len(), 200);
+    assert_eq!(large.preflight.omitted_dirty_path_count, 20);
+    assert_eq!(
+        large.preservation_reason(RemotePullStrategy::Merge),
+        Some(PullPreservationReason::IncompletePaths)
+    );
+}

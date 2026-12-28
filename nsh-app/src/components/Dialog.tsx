@@ -31,28 +31,30 @@ export function Dialog(props: DialogProps) {
 
   return (
     <>
-      {() =>
-        props.open() ? (
+      {() => {
+        if (!props.open()) return null;
+        const p = palette();
+        const maxDialogHeight = Math.max(320, windowBounds().height - 48);
+        const chromeReserve = (props.subtitle ? 96 : 64) + (props.footer ? 60 : 0);
+        const bodyMaxHeight = Math.max(160, maxDialogHeight - chromeReserve);
+        return (
           <View class="absolute inset-0 z-50 items-center justify-center p-6">
             {/* Click-outside backdrop sibling (never intercepts clicks inside the dialog card) */}
-            <View onPress={tryClose} class={`absolute inset-0 ${palette().scrimBg}`} />
+            <View onPress={tryClose} class={`absolute inset-0 ${p.scrimBg}`} />
             <View
-              style={{ maxHeight: Math.max(320, windowBounds().height - 48) }}
-              class={(() => {
-                const p = palette();
-                return `relative ${props.widthClass ?? "w-[480px]"} max-w-full ${p.radiusDialog} border ${p.borderStrong} ${p.surfaceRaised} ${p.shadowOverlay} flex-col overflow-hidden`;
-              })()}
+              style={{ maxHeight: maxDialogHeight }}
+              class={`relative ${props.widthClass ?? "w-[480px]"} max-w-full ${p.radiusDialog} border ${p.borderStrong} ${p.surfaceRaised} ${p.shadowOverlay} flex-col overflow-hidden`}
             >
               {/* DialogHeader */}
               <View
-                class={`flex-row items-start justify-between gap-3 px-4 py-3.5 border-b ${palette().border} ${palette().surfaceRaised} shrink-0`}
+                class={`flex-row items-start justify-between gap-3 px-4 py-3.5 border-b ${p.border} ${p.surfaceRaised} shrink-0`}
               >
                 <View class="flex-col gap-1 flex-1 min-w-0">
-                  <Text class={`text-[16px] font-semibold leading-tight ${palette().text}`}>
+                  <Text class={`text-[16px] font-semibold leading-tight ${p.text}`}>
                     {() => (typeof props.title === "function" ? props.title() : props.title)}
                   </Text>
                   {props.subtitle ? (
-                    <Text class={`text-[13px] ${palette().textSecondary}`}>
+                    <Text class={`text-[13px] ${p.textSecondary}`}>
                       {() =>
                         typeof props.subtitle === "function"
                           ? props.subtitle()
@@ -71,22 +73,22 @@ export function Dialog(props: DialogProps) {
               </View>
 
               {/* DialogBody */}
-              <Scroll class={`flex-1 min-h-0 ${palette().surface}`}>
+              <Scroll style={{ maxHeight: bodyMaxHeight }} class={p.surface}>
                 <View class="p-4 flex-col gap-3">{props.children}</View>
               </Scroll>
 
               {/* DialogFooter */}
               {props.footer ? (
                 <View
-                  class={`flex-row items-center justify-end gap-2 px-4 py-3 border-t ${palette().border} ${palette().surfaceRaised} shrink-0`}
+                  class={`flex-row items-center justify-end gap-2 px-4 py-3 border-t ${p.border} ${p.surfaceRaised} shrink-0`}
                 >
                   {props.footer}
                 </View>
               ) : null}
             </View>
           </View>
-        ) : null
-      }
+        );
+      }}
     </>
   );
 }

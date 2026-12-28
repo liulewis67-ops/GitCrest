@@ -68,6 +68,47 @@ pub(crate) async fn read_pull_protection<G: GitReadPort + StatusReadPort>(
         ports.remotes,
     )
     .await?;
+    // When more than MAX_PATHS dirty files exist, preservation is already required
+    // regardless of per-file overlap or index state. Avoid scanning the full status
+    // snapshot (which can contain thousands of files) while still verifying preflight
+    // stability across reads.
+    if before.omitted_dirty_path_count > 0 {
+        let after = read_pull_preflight(
+            repo.into(),
+            path,
+            current,
+            detached,
+            ports.branches,
+            ports.remote_read,
+            ports.remotes,
+        )
+        .await?;
+        if before != after
+            || ports
+                .git
+                .read_head_oid(path)
+                .await
+                .map_err(map_workflow_error)?
+                .as_deref()
+                != Some(before.local_oid.as_str())
+            || ports
+                .git
+                .read_current_branch(path)
+                .await
+                .map_err(map_workflow_error)?
+                .as_deref()
+                != current
+        {
+            return Err(PullError::PreflightChanged);
+        }
+        let mut preflight = before;
+        preflight.merge_requires_preservation = true;
+        return Ok(PullProtectionPreview {
+            preflight,
+            overlapping_paths: Vec::new(),
+            has_staged_changes: false,
+        });
+    }
     let files = read_files(ports.git, repo, path).await?;
     let primary = files
         .iter()
@@ -154,13 +195,10 @@ async fn read_files<G: StatusReadPort>(
     path: &Path,
 ) -> Result<Vec<StatusFile>, PullError> {
     let mut files = git
-        .read_status(repo.into(), path, &[])
+        .read_status_fast(repo.into(), path, &[])
         .await
         .map_err(|_| PullError::GitFailed)?
         .files;
-    if files.len() > 1000 {
-        return Err(PullError::TooLarge);
-    }
     files.retain(StatusFile::has_unignored_changes);
     files.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(files)
