@@ -1,6 +1,6 @@
 # GitCrest
 
-GitCrest is a cross-platform native desktop Git workbench (**v0.2.0**) built with **Rust + GPUI (`nsh-platform-gpui` / `gpui-kit`)**, **NSH (QuickJS bytecode UI)**, and the shared **`gitcrest-core`** Rust Git engine.
+GitCrest is a cross-platform native desktop Git workbench (**v0.2.1**) built with **Rust + GPUI (`nsh-platform-gpui` / `gpui-kit`)**, **NSH (QuickJS bytecode UI)**, and the shared **`gitcrest-core`** Rust Git engine.
 
 ## Architecture
 

@@ -12,7 +12,7 @@ SetCompressorDictSize 32
 !include "..\..\build\installer.nsh"
 
 !ifndef PRODUCT_VERSION
-  !define PRODUCT_VERSION "0.2.0"
+  !define PRODUCT_VERSION "0.2.1"
 !endif
 !ifndef SOURCE_DIR
   !define SOURCE_DIR "..\..\dist\win-unpacked"
