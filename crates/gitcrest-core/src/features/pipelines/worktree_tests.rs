@@ -249,7 +249,14 @@ async fn a_conflict_waits_in_the_worktree_and_resolving_it_continues_to_the_next
     let worktree = contexts
         .path(&context_id("run1", 0))
         .expect("context registered");
-    assert!(worktree.starts_with(fixture.data_dir.join("pipelines/run1")));
+    let expected_run_dir = crate::storage::repository_paths::canonical_test_path(
+        &fixture.data_dir.join("pipelines/run1"),
+    );
+    assert!(
+        crate::storage::repository_paths::canonical_test_path(&worktree)
+            .starts_with(&expected_run_dir),
+        "expected worktree {worktree:?} to live under {expected_run_dir:?}"
+    );
     assert!(git(&worktree, &["status", "--porcelain"]).contains("AA feature.txt"));
     assert_user_tree_untouched(&fixture);
 
