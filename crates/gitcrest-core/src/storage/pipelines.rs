@@ -96,12 +96,13 @@ impl RepositoryStore {
     /// Like `insert_test_repository`, with the real path of a repository on disk.
     #[cfg(test)]
     pub(crate) fn insert_test_repository_at(&self, repo_id: &str, path: &std::path::Path) {
+        let canonical = crate::storage::repository_paths::canonical_test_path(path);
         self.connection
             .lock()
             .unwrap()
             .execute(
                 "INSERT INTO repositories (repo_id, path, branch, detached, state, is_favorite, \n                 last_accessed_at, availability) VALUES (?1, ?2, 'main', 0, 'normal', 0, 0, \n                 'available')",
-                params![repo_id, path.to_string_lossy()],
+                params![repo_id, canonical.to_string_lossy()],
             )
             .unwrap();
     }

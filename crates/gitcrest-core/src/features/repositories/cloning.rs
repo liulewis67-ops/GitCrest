@@ -396,7 +396,11 @@ mod tests {
             .await
             .unwrap()
             .expect("clone is registered");
-        assert_eq!(repository.path, parent.join("retry-me").to_string_lossy());
+        assert_eq!(
+            repository.path,
+            crate::storage::repository_paths::canonical_test_path(&parent.join("retry-me"))
+                .to_string_lossy()
+        );
         let status = crate::features::status::StatusService::new(repositories.clone())
             .snapshot(repo_id)
             .await

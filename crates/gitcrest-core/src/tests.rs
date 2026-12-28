@@ -1216,7 +1216,7 @@ async fn opens_a_selected_repository_and_subsequent_reads_use_repo_id() {
     assert!(repo_id.starts_with("repo_"));
     assert_eq!(
         std::path::PathBuf::from(repository["path"].as_str().unwrap()),
-        repository_path
+        crate::storage::repository_paths::canonical_test_path(&repository_path)
     );
     assert!(repository["head"].is_null());
     assert!(repository["branch"].is_string());

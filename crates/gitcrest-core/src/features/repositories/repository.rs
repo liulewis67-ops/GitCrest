@@ -498,7 +498,10 @@ mod tests {
         let accessed = manager.get(&opened.repo_id).await.unwrap().unwrap();
         assert!(accessed.last_accessed_at >= reopened.last_accessed_at);
         assert!(opened.repo_id.starts_with("repo_"));
-        assert_eq!(Path::new(&opened.path), fixture.root.as_path());
+        assert_eq!(
+            Path::new(&opened.path),
+            crate::storage::repository_paths::canonical_test_path(fixture.root.as_path())
+        );
         assert!(opened.head.as_deref().is_some_and(|head| head.len() >= 40));
         assert!(opened.branch.is_some());
         assert!(!opened.detached);
@@ -554,7 +557,10 @@ mod tests {
             .await
             .unwrap();
         let repository = manager.open_path(worktree.to_str().unwrap()).await.unwrap();
-        assert_eq!(Path::new(&repository.path), worktree.as_path());
+        assert_eq!(
+            Path::new(&repository.path),
+            crate::storage::repository_paths::canonical_test_path(worktree.as_path())
+        );
         assert_eq!(repository.branch.as_deref(), Some("feature"));
         assert_ne!(
             repository.repo_id,
@@ -607,7 +613,10 @@ mod tests {
             .initialize_path(new_folder.to_str().unwrap())
             .await
             .unwrap();
-        assert_eq!(Path::new(&repository.path), new_folder.as_path());
+        assert_eq!(
+            Path::new(&repository.path),
+            crate::storage::repository_paths::canonical_test_path(new_folder.as_path())
+        );
         assert_eq!(
             fs::read_to_string(new_folder.join("notes.txt")).unwrap(),
             "keep this file\n"

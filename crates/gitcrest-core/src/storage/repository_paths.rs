@@ -126,3 +126,10 @@ fn normalize_canonical_path(path: PathBuf) -> PathBuf {
 fn normalize_canonical_path(path: PathBuf) -> PathBuf {
     path
 }
+
+#[cfg(test)]
+pub(crate) fn canonical_test_path(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path)
+        .map(normalize_canonical_path)
+        .unwrap_or_else(|_| path.to_path_buf())
+}
