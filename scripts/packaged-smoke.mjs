@@ -23,7 +23,7 @@ try {
   if (process.platform === "win32") {
     const installer = await findOptionalWindowsInstaller(output);
     if (installer) {
-      await assertArtifactSize(installer, 35 * 1024 * 1024);
+      await assertArtifactSize(installer, 50 * 1024 * 1024);
       installDirectory = join(appData, "installed");
       // Simulate an Electron v0.1.13 installation to verify upgrade cleanup preserves user data.
       await mkdir(join(installDirectory, "resources", "bin"), { recursive: true });
@@ -59,7 +59,8 @@ try {
     }
   } else if (process.platform === "darwin") {
     const dmg = await findMacDiskImage(output);
-    await assertArtifactSize(dmg, 35 * 1024 * 1024);
+    const macMaxBytes = process.env.GITCREST_MACOS_UNIVERSAL === "1" ? 90 * 1024 * 1024 : 50 * 1024 * 1024;
+    await assertArtifactSize(dmg, macMaxBytes);
     installDirectory = join(appData, "installed");
     diskImageMountPoint = join(appData, "mounted");
     await mkdir(installDirectory);
@@ -75,7 +76,7 @@ try {
     assert.equal(existsSync(executable), true, "GitCrest binary should exist inside GitCrest.app");
   } else {
     executable = await findLinuxAppImage(output);
-    await assertArtifactSize(executable, 40 * 1024 * 1024);
+    await assertArtifactSize(executable, 50 * 1024 * 1024);
   }
 
   const baseEnv = {

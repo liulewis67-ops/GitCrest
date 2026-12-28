@@ -66,10 +66,12 @@ Function .onInit
 
   ; Handle electron-updater auto-update flags (--updated / --force-run)
   ${GetParameters} $R0
+  ClearErrors
   ${GetOptions} $R0 "--updated" $R1
   ${IfNot} ${Errors}
     StrCpy $ShouldRelaunchAfterInstall "1"
   ${EndIf}
+  ClearErrors
   ${GetOptions} $R0 "--force-run" $R1
   ${IfNot} ${Errors}
     StrCpy $ShouldRelaunchAfterInstall "1"

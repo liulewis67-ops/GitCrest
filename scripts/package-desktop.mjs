@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
+import { inflateSync } from "node:zlib";
 import { dump } from "js-yaml";
 
 const root = process.cwd();
@@ -47,7 +48,128 @@ function run(command, commandArgs, options = {}) {
   }
 }
 
-/** Build a multi-size Windows .ico (PNG-encoded frames) directly from build/icons/*.png. */
+function paethPredictor(a, b, c) {
+  const p = a + b - c;
+  const pa = Math.abs(p - a);
+  const pb = Math.abs(p - b);
+  const pc = Math.abs(p - c);
+  if (pa <= pb && pa <= pc) return a;
+  if (pb <= pc) return b;
+  return c;
+}
+
+function decodePngToRgba(pngBytes) {
+  const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  if (pngBytes.length < 33 || !pngBytes.subarray(0, 8).equals(sig)) {
+    throw new Error("Invalid PNG header while generating Windows icon.");
+  }
+  let width = 0;
+  let height = 0;
+  let bitDepth = 0;
+  let colorType = 0;
+  let interlace = 0;
+  const idatChunks = [];
+  let offset = 8;
+  while (offset + 12 <= pngBytes.length) {
+    const length = pngBytes.readUInt32BE(offset);
+    const type = pngBytes.subarray(offset + 4, offset + 8).toString("ascii");
+    const dataStart = offset + 8;
+    const dataEnd = dataStart + length;
+    if (dataEnd + 4 > pngBytes.length) break;
+    const data = pngBytes.subarray(dataStart, dataEnd);
+    if (type === "IHDR") {
+      width = data.readUInt32BE(0);
+      height = data.readUInt32BE(4);
+      bitDepth = data[8];
+      colorType = data[9];
+      interlace = data[12];
+    } else if (type === "IDAT") {
+      idatChunks.push(data);
+    } else if (type === "IEND") {
+      break;
+    }
+    offset = dataEnd + 4;
+  }
+  if (bitDepth !== 8 || (colorType !== 6 && colorType !== 2) || interlace !== 0) {
+    throw new Error(`Unsupported PNG format (depth=${bitDepth}, colorType=${colorType}, interlace=${interlace}).`);
+  }
+  const bpp = colorType === 6 ? 4 : 3;
+  const stride = width * bpp;
+  const raw = inflateSync(Buffer.concat(idatChunks));
+  const expectedRaw = height * (stride + 1);
+  if (raw.length < expectedRaw) {
+    throw new Error(`Truncated PNG image data (${raw.length} < ${expectedRaw}).`);
+  }
+  const recon = Buffer.alloc(height * stride);
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (stride + 1)];
+    const rowStart = y * (stride + 1) + 1;
+    const dstRow = y * stride;
+    const prevRow = (y - 1) * stride;
+    for (let x = 0; x < stride; x++) {
+      const cur = raw[rowStart + x];
+      const a = x >= bpp ? recon[dstRow + x - bpp] : 0;
+      const b = y > 0 ? recon[prevRow + x] : 0;
+      const c = x >= bpp && y > 0 ? recon[prevRow + x - bpp] : 0;
+      let val;
+      if (filter === 0) val = cur;
+      else if (filter === 1) val = (cur + a) & 0xff;
+      else if (filter === 2) val = (cur + b) & 0xff;
+      else if (filter === 3) val = (cur + ((a + b) >> 1)) & 0xff;
+      else if (filter === 4) val = (cur + paethPredictor(a, b, c)) & 0xff;
+      else throw new Error(`Unsupported PNG scanline filter: ${filter}`);
+      recon[dstRow + x] = val;
+    }
+  }
+  if (colorType === 6) {
+    return { width, height, rgba: recon };
+  }
+  const rgba = Buffer.alloc(width * height * 4);
+  for (let i = 0, j = 0; i < recon.length; i += 3, j += 4) {
+    rgba[j] = recon[i];
+    rgba[j + 1] = recon[i + 1];
+    rgba[j + 2] = recon[i + 2];
+    rgba[j + 3] = 255;
+  }
+  return { width, height, rgba };
+}
+
+function encodeRgbaToIcoDib(width, height, rgba) {
+  const xorSize = width * height * 4;
+  const andRowStride = Math.ceil(width / 32) * 4;
+  const andSize = andRowStride * height;
+  const dib = Buffer.alloc(40 + xorSize + andSize);
+  dib.writeUInt32LE(40, 0);
+  dib.writeInt32LE(width, 4);
+  dib.writeInt32LE(height * 2, 8);
+  dib.writeUInt16LE(1, 12);
+  dib.writeUInt16LE(32, 14);
+  dib.writeUInt32LE(0, 16);
+  dib.writeUInt32LE(xorSize + andSize, 20);
+
+  const andBase = 40 + xorSize;
+  for (let y = 0; y < height; y++) {
+    const srcY = height - 1 - y;
+    for (let x = 0; x < width; x++) {
+      const srcOff = (srcY * width + x) * 4;
+      const xorOff = 40 + (y * width + x) * 4;
+      const r = rgba[srcOff];
+      const g = rgba[srcOff + 1];
+      const b = rgba[srcOff + 2];
+      const a = rgba[srcOff + 3];
+      dib[xorOff] = b;
+      dib[xorOff + 1] = g;
+      dib[xorOff + 2] = r;
+      dib[xorOff + 3] = a;
+      if (a === 0) {
+        dib[andBase + y * andRowStride + (x >> 3)] |= 0x80 >> (x & 7);
+      }
+    }
+  }
+  return dib;
+}
+
+/** Build a standard multi-size Windows .ico (32-bit uncompressed BGRA DIB frames for NSIS & rc.exe compatibility). */
 async function ensureWindowsIcon() {
   const icoPath = join(root, "build", "icon.ico");
   const sizes = [16, 24, 32, 48, 64, 128, 256];
@@ -55,7 +177,8 @@ async function ensureWindowsIcon() {
   for (const size of sizes) {
     const pngPath = join(root, "build", "icons", `${size}x${size}.png`);
     if (existsSync(pngPath)) {
-      frames.push({ size, bytes: await readFile(pngPath) });
+      const { width, height, rgba } = decodePngToRgba(await readFile(pngPath));
+      frames.push({ size: width, bytes: encodeRgbaToIcoDib(width, height, rgba) });
     }
   }
   if (frames.length === 0) return undefined;
