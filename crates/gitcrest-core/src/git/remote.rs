@@ -18,7 +18,7 @@ use crate::{
 
 const MAX_REMOTE_OUTPUT: usize = 8 * 1024 * 1024;
 const MAX_CONFIG_OUTPUT: usize = 1024;
-const MAX_PREFLIGHT_OUTPUT: usize = 2 * 1024 * 1024;
+const MAX_PREFLIGHT_OUTPUT: usize = 16 * 1024 * 1024;
 const MAX_PUSH_PREVIEW_COMMITS: usize = 50;
 const MAX_REMOTES: usize = 128;
 const REMOTE_READ_DEADLINE: Duration = Duration::from_secs(20);

@@ -158,6 +158,7 @@ export interface WorkflowPreflightDto {
   operationInProgress: string;
   isClean: boolean;
   dirtyPaths: string[];
+  omittedDirtyPathCount: number;
   conflictedPaths: string[];
   canStart: boolean;
   mergeKind: string;

@@ -111,12 +111,10 @@ pub(crate) async fn read_plan<G: GitReadPort + DiffGitPort + StatusReadPort>(
 ) -> Result<PreservationPlan, PlanningError> {
     super::validate_metadata(name, description).map_err(PlanningError::Metadata)?;
     let mut status = git
-        .read_status(repo_id.into(), path, &[])
+        .read_status_fast(repo_id.into(), path, &[])
         .await
         .map_err(|_| PlanningError::Unavailable)?;
-    if status.files.len() > 1000 {
-        return Err(PlanningError::Evidence(EvidenceError::Unsupported));
-    }
+    status.files.retain(|file| file.has_unignored_changes());
     status
         .files
         .sort_by(|left, right| left.path.cmp(&right.path));

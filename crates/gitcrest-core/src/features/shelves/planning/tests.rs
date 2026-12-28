@@ -141,3 +141,38 @@ fn shelf_plan_batches_at_patch_storage_limit_and_rejects_oversized_items() {
     batches.flush();
     assert_eq!(batches.groups.len(), 2);
 }
+
+#[tokio::test]
+async fn shelf_plan_ignores_large_ignored_directories_without_failing() {
+    let dir = super::super::evidence::tests::repository();
+    let path = dir.path();
+    std::fs::write(path.join(".gitignore"), "ignored/\n").unwrap();
+    for args in [
+        vec!["add", ".gitignore"],
+        vec!["commit", "-qm", "add gitignore"],
+    ] {
+        let status = Command::new("git")
+            .arg("-C")
+            .arg(path)
+            .args(&args)
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+    let ignored_dir = path.join("ignored");
+    std::fs::create_dir_all(&ignored_dir).unwrap();
+    for i in 0..1050 {
+        std::fs::write(ignored_dir.join(format!("ign_{i}.txt")), "x").unwrap();
+    }
+    let plan = read_plan(
+        &GitCommandService::default(),
+        &DiffWorktreeAdapter,
+        "repo",
+        path,
+        "backup",
+        "",
+    )
+    .await
+    .unwrap();
+    assert!(!plan.groups.is_empty());
+}

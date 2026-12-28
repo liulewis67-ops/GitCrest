@@ -254,13 +254,11 @@ async fn capture<G: GitReadPort + DiffGitPort + StatusReadPort>(
     {
         return Err(EvidenceError::Unsupported);
     }
-    let status = git
-        .read_status(repo_id.to_owned(), path, &[])
+    let mut status = git
+        .read_status_fast(repo_id.to_owned(), path, &[])
         .await
         .map_err(|_| EvidenceError::Unavailable)?;
-    if status.files.len() > 1000 {
-        return Err(EvidenceError::Unsupported);
-    }
+    status.files.retain(|file| file.has_unignored_changes());
     let paths = status
         .files
         .iter()

@@ -1487,7 +1487,7 @@ pub(crate) async fn switch_repository_branch(
                 .collect::<Vec<_>>();
             let needs_carry = match branches::ensure_no_dirty_path_overlap_with_git(&path, fresh_repository.head.as_deref(), &target_name, &fresh_dirty_paths, branch_git.as_ref()).await {
                 Ok(()) => false,
-                Err(branches::BranchError::WorktreeDirty) if carry_changes => {
+                Err(branches::BranchError::WorktreeDirty | branches::BranchError::TooLarge) if carry_changes => {
                     if fresh_repository.state != "normal" || fresh_status.files.iter().any(|f| f.is_conflicted()) {
                         return Err(TaskFailure::diagnosed(GitFailureCode::PreconditionChanged, "Resolve existing conflicts or finish the running Git operation before switching branches."));
                     }
@@ -1622,7 +1622,7 @@ async fn switch_to_commit(
                 .collect::<Vec<_>>();
             let needs_carry = match branches::ensure_no_dirty_path_overlap_between_oids_with_git(&path, fresh_repository.head.as_deref(), &oid, &fresh_dirty_paths, branch_git.as_ref()).await {
                 Ok(()) => false,
-                Err(branches::BranchError::WorktreeDirty) if carry_changes => {
+                Err(branches::BranchError::WorktreeDirty | branches::BranchError::TooLarge) if carry_changes => {
                     if fresh_repository.state != "normal" || fresh_status.files.iter().any(|f| f.is_conflicted()) {
                         return Err(TaskFailure::diagnosed(GitFailureCode::PreconditionChanged, "Resolve existing conflicts or finish the running Git operation before checking out."));
                     }
@@ -1757,7 +1757,7 @@ async fn switch_to_remote_branch(
                 .collect::<Vec<_>>();
             let needs_carry = match branches::ensure_no_dirty_path_overlap_with_git(&path, fresh_repository.head.as_deref(), &checkout_ref, &fresh_dirty_paths, state.branch_git.as_ref()).await {
                 Ok(()) => false,
-                Err(branches::BranchError::WorktreeDirty) if carry_changes => {
+                Err(branches::BranchError::WorktreeDirty | branches::BranchError::TooLarge) if carry_changes => {
                     if fresh_repository.state != "normal" || fresh_status.files.iter().any(|f| f.is_conflicted()) {
                         return Err(TaskFailure::diagnosed(GitFailureCode::PreconditionChanged, "Resolve existing conflicts or finish the running Git operation before switching branches."));
                     }

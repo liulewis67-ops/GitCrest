@@ -187,13 +187,10 @@ async fn read_source<G: GitReadPort + StatusReadPort>(
         return Err(PreviewError::TooLarge);
     }
     let mut files = git
-        .read_status(repo.into(), path, &[])
+        .read_status_fast(repo.into(), path, &[])
         .await
         .map_err(|_| PreviewError::Unavailable)?
         .files;
-    if files.len() > 1000 {
-        return Err(PreviewError::TooLarge);
-    }
     files.retain(StatusFile::has_unignored_changes);
     if files.iter().any(StatusFile::is_conflicted) {
         return Err(PreviewError::ActiveWorkflow);

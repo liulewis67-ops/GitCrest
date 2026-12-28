@@ -1,4 +1,5 @@
 use std::{
+    collections::HashSet,
     future::Future,
     path::{Path, PathBuf},
     sync::Arc,
@@ -339,14 +340,32 @@ pub(crate) async fn ensure_no_dirty_path_overlap_between_oids_with_git(
 }
 
 fn overlapping_paths(dirty_paths: &[String], changed_paths: &[String]) -> Vec<String> {
+    if dirty_paths.is_empty() || changed_paths.is_empty() {
+        return Vec::new();
+    }
+    let mut changed_exact = HashSet::with_capacity(changed_paths.len());
+    let mut changed_ancestors = HashSet::new();
+    for changed in changed_paths {
+        changed_exact.insert(changed.as_str());
+        for (idx, byte) in changed.bytes().enumerate() {
+            if byte == b'/' {
+                changed_ancestors.insert(&changed[..idx]);
+            }
+        }
+    }
     dirty_paths
         .iter()
         .filter(|path| {
-            changed_paths.iter().any(|changed| {
-                changed == *path
-                    || changed.starts_with(&format!("{path}/"))
-                    || path.starts_with(&format!("{changed}/"))
-            })
+            let p = path.as_str();
+            if changed_exact.contains(p) || changed_ancestors.contains(p) {
+                return true;
+            }
+            for (idx, byte) in p.bytes().enumerate() {
+                if byte == b'/' && changed_exact.contains(&p[..idx]) {
+                    return true;
+                }
+            }
+            false
         })
         .cloned()
         .collect()
@@ -1022,5 +1041,30 @@ mod tests {
         assert_eq!(parse_track("[behind 4]"), Ok((Some(0), Some(4), false)));
         assert_eq!(parse_track("[gone]"), Ok((None, None, true)));
         assert_eq!(parse_track(""), Ok((None, None, false)));
+    }
+
+    #[test]
+    fn overlapping_paths_matches_exact_ancestor_and_descendant_only() {
+        let dirty = vec![
+            "a/b.rs".to_owned(),
+            "dir".to_owned(),
+            "nested/child/file.txt".to_owned(),
+            "dir2/other.rs".to_owned(),
+            "clean.rs".to_owned(),
+        ];
+        let changed = vec![
+            "a/b.rs".to_owned(),
+            "dir/sub/file.rs".to_owned(),
+            "nested/child".to_owned(),
+            "dir20/other.rs".to_owned(),
+        ];
+        assert_eq!(
+            overlapping_paths(&dirty, &changed),
+            vec![
+                "a/b.rs".to_owned(),
+                "dir".to_owned(),
+                "nested/child/file.txt".to_owned(),
+            ]
+        );
     }
 }

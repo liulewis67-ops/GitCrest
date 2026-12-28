@@ -461,10 +461,10 @@ export function Phase4Dialogs() {
                 </View>
               ) : null}
 
-              {p.dirtyPaths.length > 0 ? (
+              {p.dirtyPaths.length + (p.omittedDirtyPathCount ?? 0) > 0 ? (
                 <View class={`p-2.5 rounded-[5px] border ${palette().warningBorder} ${palette().warningBg}`}>
                   <Text class={`text-[12px] ${palette().warningText}`}>
-                    Working tree has {p.dirtyPaths.length} modified file(s):{" "}
+                    Working tree has {p.dirtyPaths.length + (p.omittedDirtyPathCount ?? 0)} modified file(s):{" "}
                     {p.dirtyPaths.slice(0, 4).join(", ")}
                   </Text>
                 </View>
