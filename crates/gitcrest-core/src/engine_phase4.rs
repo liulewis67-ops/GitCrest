@@ -821,14 +821,35 @@ impl ScopedCoreHandle {
             .repository_targets
             .task_target(repo_id)
             .await?;
-        let preview = workflows::recovery::read_task_recovery_preflight(
+        let preview = match workflows::recovery::read_task_recovery_preflight(
             &self.engine.state.git_commands,
             repo_id,
             task_id,
             &task.operation,
             &target.repository_path,
         )
-        .await?;
+        .await
+        {
+            Ok(preview) => preview,
+            Err(error) => {
+                if error.code == crate::api::error::ApiErrorCode::WorkflowNoActiveOperation {
+                    let _ = workflows::recovery::reconcile_stale_waiting_task(
+                        &self.engine.state,
+                        &task,
+                    )
+                    .await;
+                }
+                return Err(error.into());
+            }
+        };
+        if !workflows::recovery::task_matches_operation(&task.operation, preview.operation) {
+            let _ = workflows::recovery::reconcile_stale_waiting_task(&self.engine.state, &task)
+                .await;
+            return Err(EngineError::Api {
+                status: 409,
+                message: "The repository operation no longer matches the waiting task. Refresh task state.".to_owned(),
+            });
+        }
         Ok(WorkflowRecoverySummary {
             repo_id: preview.repo_id,
             task_id: preview.task_id,

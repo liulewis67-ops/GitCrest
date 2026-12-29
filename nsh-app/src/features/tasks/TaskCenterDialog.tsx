@@ -220,13 +220,22 @@ export function TaskCenterDialog() {
       })
       .catch((reason) => {
         if (!taskDrawerOpen() || gen > recoveryGeneration) return;
+        const message = formatCoreError(reason) || t("tk.recoveryFailed");
         recoveryMap.set({
           ...recoveryMap(),
           [task.taskId]: {
             loading: false,
-            error: formatCoreError(reason) || t("tk.recoveryFailed"),
+            error: message,
           },
         });
+        const lower = message.toLowerCase();
+        if (
+          lower.includes("no longer") ||
+          lower.includes("no active conflict") ||
+          lower.includes("already been resolved")
+        ) {
+          void refreshTasks();
+        }
       });
   }
 
@@ -1167,8 +1176,8 @@ export function TaskCenterDialog() {
                                       ) : null}
                                     </View>
 
-                                    {/* Cancel Button for Active Tasks */}
-                                    {isActive ? (
+                                    {/* Cancel Button for Active & Waiting Tasks */}
+                                    {isActive || task.status === "waitingForInput" ? (
                                       <View class="mt-0.5 flex-row items-center">
                                         <Button
                                           label={() =>

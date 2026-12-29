@@ -44,6 +44,7 @@ pub fn open_nsh_surface(
     // using the exact matching `nsh-js` runtime version and embedded at build time.
     let bundle = unsafe { Bundle::bytecode(crate::EMBEDDED_BUNDLE_BYTES.to_vec()) }
         .with_app_id(Some(crate::EMBEDDED_APP_ID));
+    let is_main = matches!(capability, WindowCapability::MainReadWrite);
     let options = AppOptions {
         inline_root: true,
         asset_base: asset_dir.map(|dir| AssetBase::Directory(dir.to_path_buf())),
@@ -59,6 +60,14 @@ pub fn open_nsh_surface(
         view.set_appearance(appearance, cx);
         view.on_error(|message| log::error!("GitCrest NSH surface error: {message}"));
         view.load(NshApp::Js(bundle));
+        if is_main {
+            cx.observe_window_activation(window, |view: &mut AppView, window, _cx| {
+                if window.is_window_active() {
+                    let _ = view.host().send("windowFocused", json!({}));
+                }
+            })
+            .detach();
+        }
     });
     view
 }
@@ -414,11 +423,17 @@ impl WindowManager {
                 let queued = manager_for_task
                     .borrow_mut()
                     .pending_conflict_windows
-                    .remove(&key)
-                    .unwrap_or_default();
+                    .remove(&key);
                 if let Ok(handle) = opened
                     && let Ok(view) = handle.entity(cx)
                 {
+                    let Some(queued) = queued else {
+                        // A CloseConflictWindow arrived while this window was still opening.
+                        let _ = handle.update(cx, |_, window, _| {
+                            window.remove_window();
+                        });
+                        return;
+                    };
                     for payload in queued {
                         let _ = view.read(cx).host().send("conflictFile", payload);
                     }
@@ -435,6 +450,23 @@ impl WindowManager {
         })
         .detach();
     }
+
+    pub fn close_conflict_window(&mut self, repo_id: &str, task_id: &str, cx: &mut App) {
+        self.prune_closed(cx);
+        let key = (repo_id.to_owned(), task_id.to_owned());
+        self.pending_conflict_windows.remove(&key);
+        if let Some(entry) = self.conflict_windows.remove(&key) {
+            let _ = entry.handle.update(cx, |_, window, _| {
+                window.remove_window();
+            });
+        }
+        if let Some(ref main) = self.main_view {
+            let _ = main.read(cx).host().send(
+                "tasksChanged",
+                json!({ "repoId": repo_id, "taskId": task_id }),
+            );
+        }
+    }
 }
 
 pub fn handle_host_command(
@@ -449,6 +481,11 @@ pub fn handle_host_command(
         }
         HostCommand::OpenConflictWindow(req) => {
             WindowManager::open_or_reuse_conflict_window(manager, asset_dir, req, cx);
+        }
+        HostCommand::CloseConflictWindow { repo_id, task_id } => {
+            manager
+                .borrow_mut()
+                .close_conflict_window(&repo_id, &task_id, cx);
         }
         HostCommand::FocusMainWindow { open_repo_path } => {
             WindowManager::focus_or_reopen_main_window(

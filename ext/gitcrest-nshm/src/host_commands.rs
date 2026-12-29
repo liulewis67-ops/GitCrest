@@ -22,6 +22,10 @@ pub struct ConflictWindowOpenRequest {
 pub enum HostCommand {
     OpenDiffWindow(DiffWindowOpenRequest),
     OpenConflictWindow(ConflictWindowOpenRequest),
+    CloseConflictWindow {
+        repo_id: String,
+        task_id: String,
+    },
     FocusMainWindow {
         open_repo_path: Option<String>,
     },

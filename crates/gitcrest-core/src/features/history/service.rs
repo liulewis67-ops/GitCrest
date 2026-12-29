@@ -81,6 +81,7 @@ async fn run_git_with_deadline(
     deadline: Duration,
 ) -> Result<Vec<u8>, HistoryError> {
     let mut command = Command::new("git");
+    crate::git::process::apply_git_process_defaults(&mut command);
     command
         .arg("-C")
         .arg(repository_path)
@@ -141,7 +142,9 @@ async fn run_git_bulk_with_deadline(
     let arguments = arguments.to_vec();
     tokio::task::spawn_blocking(move || {
         use std::io::Read;
-        let mut child = std::process::Command::new("git")
+        let mut command = std::process::Command::new("git");
+        crate::git::process::apply_std_git_process_defaults(&mut command);
+        let mut child = command
             .arg("-C")
             .arg(&repository_path)
             .args(&arguments)

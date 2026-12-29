@@ -37,7 +37,7 @@ function worktreeRemoveReason(wt: WorktreeDto): string | undefined {
 
 function BranchPickerPanel(props: { repoId: string }) {
   const scope = getOrCreateRepoScope(props.repoId);
-  const filter = signal("");
+  const filter = scope.branchPickerFilter;
   const selected = signal<Record<string, boolean>>({});
   const busy = signal(false);
 
@@ -89,6 +89,8 @@ function BranchPickerPanel(props: { repoId: string }) {
   });
 
   const currentLabel = computed(() => {
+    const current = scope.branches().find((b: BranchDto) => b.isCurrent);
+    if (current) return current.name;
     const repo = activeRepository();
     return repo?.detached
       ? t("bs.detached", { oid: repo.head ? repo.head.slice(0, 7) : "" })
@@ -584,6 +586,7 @@ function BranchPickerPanel(props: { repoId: string }) {
 
   return (
     <View
+      onContextMenu={() => {}}
       style={{
         left: Math.min(120, Math.max(8, windowBounds().width - 528)),
         top: 86,
@@ -651,6 +654,16 @@ function BranchPickerPanel(props: { repoId: string }) {
               }
             }}
           />
+          {() =>
+            filter().length > 0 ? (
+              <View
+                onPress={() => filter.set("")}
+                class={`absolute right-1.5 z-10 w-[18px] h-[18px] items-center justify-center rounded-full cursor-pointer ${palette().hoverSurface}`}
+              >
+                <Icon name="close" size={11} tone="muted" />
+              </View>
+            ) : null
+          }
         </View>
 
         {() => {
@@ -1113,6 +1126,7 @@ function WorktreePickerPanel(props: { repoId: string }) {
 
   return (
     <View
+      onContextMenu={() => {}}
       style={{
         left: 12,
         top: 86,

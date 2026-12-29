@@ -47,6 +47,7 @@ async fn run_git(
     arguments: &[&str],
 ) -> Result<(bool, String), IdentityError> {
     let mut command = Command::new("git");
+    crate::git::process::apply_git_process_defaults(&mut command);
     if let Some(path) = repository_path {
         command.arg("-C").arg(path);
     }

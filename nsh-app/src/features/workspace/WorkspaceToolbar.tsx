@@ -40,6 +40,9 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
         if (!repo || !scope) return null;
 
         const currentBranch = scope.branches().find((b) => b.isCurrent);
+        const isDetached = currentBranch ? false : repo.detached;
+        const displayedBranch = currentBranch?.name || repo.branch;
+        const displayedHead = currentBranch?.oid || repo.head;
         const ahead = currentBranch?.ahead ?? 0;
         const behind = currentBranch?.behind ?? 0;
         const status = scope.statusSummary();
@@ -187,15 +190,15 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
                 {/* Branch Selector: borderless quiet trigger (tint only when active or detached) */}
                 <View
                   tooltip={makeTooltip(() =>
-                    repo.detached
-                      ? t("page.detached", { oid: repo.head ? repo.head.slice(0, 7) : "" })
-                      : `${t("picker.branch")}: ${repo.branch || t("page.unbornBranch")}`,
+                    isDetached
+                      ? t("page.detached", { oid: displayedHead ? displayedHead.slice(0, 7) : "" })
+                      : `${t("picker.branch")}: ${displayedBranch || t("page.unbornBranch")}`,
                   )}
                   onPress={() => toggleBranchPicker(repo.repoId)}
                   class={`flex-row items-center gap-1.5 h-[28px] px-2 rounded-[6px] cursor-pointer min-w-0 ${
                     windowBounds().width < 1100 ? "max-w-[164px]" : "max-w-[230px]"
                   } ${
-                    repo.detached
+                    isDetached
                       ? palette().warningBg
                       : branchPickerOpen
                         ? palette().accentSoftBg
@@ -205,18 +208,18 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
                   <Icon
                     name="branch"
                     size={14}
-                    tone={repo.detached ? "warning" : "accentStrong"}
+                    tone={isDetached ? "warning" : "accentStrong"}
                   />
                   <Text
                     class={`text-[13px] font-semibold flex-1 min-w-0 truncate ${
-                      repo.detached ? palette().warningText : palette().text
+                      isDetached ? palette().warningText : palette().text
                     }`}
                   >
-                    {repo.detached
-                      ? t("page.detached", { oid: repo.head ? repo.head.slice(0, 7) : "" })
-                      : repo.branch || t("page.unbornBranch")}
+                    {isDetached
+                      ? t("page.detached", { oid: displayedHead ? displayedHead.slice(0, 7) : "" })
+                      : displayedBranch || t("page.unbornBranch")}
                   </Text>
-                  {!repo.detached && repo.head ? (
+                  {!isDetached && displayedHead ? (
                     <View class={`shrink-0 px-1.5 py-[2px] rounded-[4px] ${palette().surfaceSoft}`}>
                       <Text class={`text-[12px] leading-tight font-medium ${palette().textMuted}`}>
                         HEAD

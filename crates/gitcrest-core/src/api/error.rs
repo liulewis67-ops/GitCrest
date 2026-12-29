@@ -18,7 +18,7 @@ use crate::{
     },
 };
 
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 #[allow(dead_code)]
 pub(crate) enum ApiErrorCode {
@@ -120,7 +120,7 @@ pub(crate) struct ApiErrorDetails {
 
 pub(crate) struct ApiError {
     pub(crate) status: StatusCode,
-    code: ApiErrorCode,
+    pub(crate) code: ApiErrorCode,
     pub(crate) message: String,
     details: Option<serde_json::Value>,
 }

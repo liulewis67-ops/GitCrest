@@ -108,9 +108,11 @@ pub(crate) fn build_line(path: &str, mode: IgnoreMode) -> Result<String, IgnoreE
 }
 
 async fn git_path(repository_path: &Path, relative: &str) -> Result<PathBuf, IgnoreError> {
+    let mut command = Command::new("git");
+    crate::git::process::apply_git_process_defaults(&mut command);
     let output = tokio::time::timeout(
         Duration::from_secs(10),
-        Command::new("git")
+        command
             .arg("-C")
             .arg(repository_path)
             .args(["rev-parse", "--git-path", relative])

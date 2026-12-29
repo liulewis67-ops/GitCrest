@@ -4,8 +4,10 @@ use crate::api::error::ApiError;
 
 use super::service as workflows;
 use crate::{
+    domain::task::{TaskSnapshot, TaskStatus},
     domain::workflow::{WorkflowOperation, WorkflowRecoveryAction},
     ports::git::GitReadPort,
+    state::AppState,
 };
 
 pub(crate) fn workflow_operation_for_task(operation: &str) -> Option<WorkflowOperation> {
@@ -120,4 +122,99 @@ pub(crate) fn workflow_recovery_action_allowed(
         WorkflowRecoveryAction::Skip => preview.can_skip,
         WorkflowRecoveryAction::Abort => preview.can_abort,
     }
+}
+
+/// Checks whether a `WaitingForInput` workflow conflict task is already resolved or superseded
+/// in Git (e.g. finished/aborted externally or before a restart) and closes it automatically.
+pub(crate) async fn reconcile_stale_waiting_task(state: &AppState, task: &TaskSnapshot) -> bool {
+    if task.status != TaskStatus::WaitingForInput {
+        return false;
+    }
+    let Some(repo_id) = task.repo_id.as_deref() else {
+        return false;
+    };
+    let Some(expected_op) = workflow_operation_for_task(&task.operation) else {
+        return false;
+    };
+    let Ok(target) = state.repository_targets.task_target(repo_id).await else {
+        return false;
+    };
+    let Ok(actual_op) = state
+        .git_commands
+        .read_operation(&target.repository_path)
+        .await
+    else {
+        return false;
+    };
+    let is_carry_pull = matches!(task.operation.as_str(), "pullMergeCarry" | "pullRebaseCarry");
+    let stale_outcome = match expected_op {
+        WorkflowOperation::Merge
+        | WorkflowOperation::CherryPick
+        | WorkflowOperation::Revert
+        | WorkflowOperation::Rebase => {
+            if actual_op == Some(expected_op) {
+                None
+            } else if actual_op.is_none() && is_carry_pull {
+                // Carry-pull transitions from merge/rebase into local restore conflicts without a Git head marker.
+                None
+            } else if actual_op.is_none() {
+                Some((
+                    TaskStatus::Succeeded,
+                    "The Git conflict operation is no longer in progress; this task was closed automatically.",
+                ))
+            } else {
+                Some((
+                    TaskStatus::Cancelled,
+                    "Another Git operation is now active; this waiting task was closed automatically.",
+                ))
+            }
+        }
+        WorkflowOperation::ShelfApply | WorkflowOperation::ResolveConflicts => {
+            if actual_op.is_some() {
+                Some((
+                    TaskStatus::Cancelled,
+                    "Another Git operation is now active; this waiting conflict task was closed automatically.",
+                ))
+            } else {
+                None
+            }
+        }
+    };
+    let Some((status, message)) = stale_outcome else {
+        return false;
+    };
+    let resolved = state
+        .tasks
+        .resolve_waiting_for_input(&task.task_id, status, message)
+        .await
+        .unwrap_or(false);
+    if resolved {
+        let _ = state.repositories.refresh_metadata(repo_id).await;
+    }
+    resolved
+}
+
+/// Reconciles all `WaitingForInput` workflow conflict tasks whose underlying Git operation is
+/// already finished or superseded, returning the closed `(repo_id, task_id)` pairs.
+pub(crate) async fn reconcile_stale_waiting_tasks(state: &AppState) -> Vec<(String, String)> {
+    let waiting: Vec<TaskSnapshot> = state
+        .tasks
+        .list()
+        .await
+        .into_iter()
+        .filter(|task| {
+            task.status == TaskStatus::WaitingForInput
+                && task.repo_id.is_some()
+                && workflow_operation_for_task(&task.operation).is_some()
+        })
+        .collect();
+    let mut closed = Vec::new();
+    for task in waiting {
+        if reconcile_stale_waiting_task(state, &task).await {
+            if let Some(repo_id) = task.repo_id {
+                closed.push((repo_id, task.task_id));
+            }
+        }
+    }
+    closed
 }

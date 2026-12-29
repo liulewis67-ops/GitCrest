@@ -48,7 +48,9 @@ pub(super) fn validate_ref(reference: &str) -> Result<(), ReflogError> {
 }
 
 async fn git(repository_path: &Path, arguments: &[String]) -> Result<(bool, Vec<u8>), ReflogError> {
-    let output = Command::new("git")
+    let mut command = Command::new("git");
+    crate::git::process::apply_git_process_defaults(&mut command);
+    let output = command
         .arg("-C")
         .arg(repository_path)
         .args(arguments)

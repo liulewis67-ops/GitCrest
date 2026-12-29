@@ -67,6 +67,18 @@ function notifyTaskTransitions(nextList: TaskDto[], isInitialSeed: boolean) {
 
     if (isInitialSeed || prev === task.status) continue;
 
+    if (
+      prev === "waitingForInput" &&
+      (task.status === "succeeded" || task.status === "cancelled") &&
+      task.repoId
+    ) {
+      try {
+        GitCrest.closeConflictWindow(task.repoId, task.taskId);
+      } catch {
+        // Ignore if no ConflictWindow is open for this task
+      }
+    }
+
     if (task.status === "waitingForInput" && task.repoId && !autoOpenedConflictTasks.has(task.taskId)) {
       autoOpenedConflictTasks.add(task.taskId);
       try {
@@ -284,7 +296,14 @@ if (!windowRole || windowRole === "main") {
           // Ignore malformed event payload
         }
       }
-      if (ev.eventType.startsWith("task.") || ev.eventType.startsWith("pipeline.")) {
+      if (
+        ev.eventType.startsWith("task.") ||
+        ev.eventType.startsWith("pipeline.") ||
+        ((ev.eventType === "repository.updated" ||
+          ev.eventType === "status.changed" ||
+          ev.eventType === "log.refsChanged") &&
+          waitingConflictTasks().some((task) => !ev.repoId || task.repoId === ev.repoId))
+      ) {
         scheduleTaskRefresh(120);
       }
     });

@@ -64,7 +64,9 @@ async fn run_for_each_ref(
     repository_path: &Path,
     arguments: &[String],
 ) -> Result<String, TagError> {
-    let output = Command::new("git")
+    let mut command = Command::new("git");
+    crate::git::process::apply_git_process_defaults(&mut command);
+    let output = command
         .arg("-C")
         .arg(repository_path)
         .arg("for-each-ref")

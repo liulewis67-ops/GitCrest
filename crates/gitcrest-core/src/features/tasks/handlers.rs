@@ -41,6 +41,7 @@ pub(super) async fn set_settings(
 }
 
 pub(super) async fn list_tasks(State(state): State<AppState>) -> Json<Vec<TaskSnapshot>> {
+    let _ = crate::features::workflows::recovery::reconcile_stale_waiting_tasks(&state).await;
     Json(state.tasks.list().await)
 }
 

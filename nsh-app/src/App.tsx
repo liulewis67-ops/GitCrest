@@ -133,6 +133,26 @@ function MainWindowApp() {
     void refreshTasks();
   });
 
+  // Listen for task/conflict completion events pushed when a ConflictWindow closes or resolves.
+  host.on("tasksChanged", () => {
+    void refreshTasks();
+    void refreshCatalog();
+  });
+
+  // Immediately refresh active workspace status & metadata when returning from another editor.
+  let lastFocusRefreshMs = 0;
+  host.on("windowFocused", () => {
+    const now = Date.now();
+    if (now - lastFocusRefreshMs < 400) return;
+    lastFocusRefreshMs = now;
+    const rid = activeRepoId();
+    if (!rid) return;
+    const scope = getOrCreateRepoScope(rid);
+    void scope.refreshStatus(true);
+    void scope.refreshBranches();
+    void refreshCatalog();
+  });
+
   // Listen for forwarded launches from a second desktop instance (single-instance lock IPC).
   host.on("secondInstance", (payload: unknown) => {
     const p = (payload ?? {}) as Record<string, unknown>;
@@ -257,7 +277,10 @@ function MainWindowApp() {
         const w = ev?.bounds?.width;
         const h = ev?.bounds?.height;
         if (w && h && w > 0 && h > 0) {
-          windowBounds.set({ width: w, height: h });
+          const cur = windowBounds();
+          if (cur.width !== w || cur.height !== h) {
+            windowBounds.set({ width: w, height: h });
+          }
         }
       }}
       onFileDragEnter={() => dragOver.set(true)}

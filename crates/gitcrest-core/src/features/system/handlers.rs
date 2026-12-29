@@ -18,9 +18,11 @@ pub(super) async fn version() -> impl IntoResponse {
 pub(super) async fn lfs_status() -> Json<super::dto::LfsStatus> {
     use std::{process::Stdio, time::Duration};
 
+    let mut command = tokio::process::Command::new("git");
+    crate::git::process::apply_git_process_defaults(&mut command);
     let output = tokio::time::timeout(
         Duration::from_secs(5),
-        tokio::process::Command::new("git")
+        command
             .args(["lfs", "version"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

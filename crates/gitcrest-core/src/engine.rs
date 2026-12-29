@@ -755,6 +755,10 @@ impl ScopedCoreHandle {
 
     pub async fn list_tasks(&self) -> Result<Vec<TaskSnapshot>, EngineError> {
         self.require_main_write()?;
+        let _ = crate::features::workflows::recovery::reconcile_stale_waiting_tasks(
+            &self.engine.state,
+        )
+        .await;
         Ok(self.engine.state.tasks.list().await)
     }
 
@@ -2365,6 +2369,123 @@ mod tests {
                 .await,
             Err(EngineError::PermissionDenied(_))
         ));
+
+        engine.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn engine_auto_closes_resolved_conflict_tasks_and_allows_cancelling_waiting_tasks() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo_dir = dir.path().join("conflict-reconcile");
+        std::fs::create_dir_all(&repo_dir).unwrap();
+        let git = |args: &[&str]| {
+            let output = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&repo_dir)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "git {:?} failed: {}",
+                args,
+                String::from_utf8_lossy(&output.stderr)
+            );
+        };
+        git(&["init", "--quiet", "--initial-branch=main"]);
+        git(&["config", "user.name", "GitCrest Test"]);
+        git(&["config", "user.email", "test@example.test"]);
+        std::fs::write(repo_dir.join("shared.txt"), "base\n").unwrap();
+        git(&["add", "shared.txt"]);
+        git(&["commit", "--quiet", "-m", "base"]);
+        git(&["switch", "-qc", "incoming"]);
+        std::fs::write(repo_dir.join("shared.txt"), "incoming\n").unwrap();
+        git(&["commit", "--quiet", "-am", "incoming"]);
+        git(&["switch", "-q", "main"]);
+        std::fs::write(repo_dir.join("shared.txt"), "local\n").unwrap();
+        git(&["commit", "--quiet", "-am", "local"]);
+
+        // Trigger a real merge conflict so MERGE_HEAD is present.
+        let merge_out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&repo_dir)
+            .args(["merge", "incoming"])
+            .output()
+            .unwrap();
+        assert!(!merge_out.status.success());
+
+        let db_path = dir.path().join("reconcile.sqlite");
+        let engine = CoreEngine::start(CoreEngineConfig {
+            database_path: db_path,
+            operation_creation_enabled: false,
+            start_watcher: false,
+        })
+        .await
+        .unwrap();
+        let main = engine.scoped(WindowCapability::MainReadWrite);
+        let first = main
+            .open_and_first_snapshot(repo_dir.to_str().unwrap())
+            .await
+            .unwrap();
+        let repo_id = first.repository.repo_id;
+
+        // Adopt the active merge conflict -> creates a WaitingForInput merge task.
+        let adopted = main.adopt_workflow(&repo_id).await.unwrap();
+        let task = adopted.task.expect("adopted waiting conflict task");
+        assert_eq!(task.status, TaskStatus::WaitingForInput);
+
+        // Even if the file is resolved and staged, MERGE_HEAD still exists so list_tasks keeps it waiting.
+        std::fs::write(repo_dir.join("shared.txt"), "resolved\n").unwrap();
+        git(&["add", "shared.txt"]);
+        let listed = main.list_tasks().await.unwrap();
+        let still_waiting = listed
+            .iter()
+            .find(|item| item.task_id == task.task_id)
+            .unwrap();
+        assert_eq!(still_waiting.status, TaskStatus::WaitingForInput);
+
+        // Once the merge commit completes externally, MERGE_HEAD is gone -> list_tasks auto-closes it.
+        git(&["commit", "--quiet", "--no-edit"]);
+        let listed_after = main.list_tasks().await.unwrap();
+        let auto_closed = listed_after
+            .iter()
+            .find(|item| item.task_id == task.task_id)
+            .unwrap();
+        assert_eq!(auto_closed.status, TaskStatus::Succeeded);
+
+        // A second waiting task whose merge is already gone is also auto-closed on preflight.
+        let stale = engine
+            .state
+            .tasks
+            .register_waiting_conflict(
+                repo_id.clone(),
+                None,
+                "merge".into(),
+                "Stale merge conflict.".into(),
+            )
+            .await
+            .unwrap();
+        assert!(main
+            .read_workflow_recovery_preflight(&repo_id, &stale.task_id)
+            .await
+            .is_err());
+        let reconciled = main.get_task(&stale.task_id).await.unwrap().unwrap();
+        assert_eq!(reconciled.status, TaskStatus::Succeeded);
+
+        // A waiting task can also be cancelled directly via cancel_task.
+        let manual = engine
+            .state
+            .tasks
+            .register_waiting_conflict(
+                repo_id.clone(),
+                None,
+                "resolveConflicts".into(),
+                "Waiting task to cancel.".into(),
+            )
+            .await
+            .unwrap();
+        let cancelled = main.cancel_task(&manual.task_id).await.unwrap().unwrap();
+        assert_eq!(cancelled.status, TaskStatus::Cancelled);
 
         engine.shutdown().await;
     }

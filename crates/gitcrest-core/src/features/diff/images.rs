@@ -94,9 +94,11 @@ async fn git_output(
     repository_path: &Path,
     arguments: &[&str],
 ) -> Result<(bool, Vec<u8>), ImageError> {
+    let mut command = Command::new("git");
+    crate::git::process::apply_git_process_defaults(&mut command);
     let output = tokio::time::timeout(
         GIT_TIMEOUT,
-        Command::new("git")
+        command
             .arg("-C")
             .arg(repository_path)
             .args(arguments)

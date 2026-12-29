@@ -44,7 +44,9 @@ pub(super) fn validate_oid(oid: &str) -> Result<(), TagError> {
 }
 
 async fn run_git(repository_path: &Path, arguments: &[&str]) -> Result<(bool, String), TagError> {
-    let output = Command::new("git")
+    let mut command = Command::new("git");
+    crate::git::process::apply_git_process_defaults(&mut command);
+    let output = command
         .arg("-C")
         .arg(repository_path)
         .args(arguments)

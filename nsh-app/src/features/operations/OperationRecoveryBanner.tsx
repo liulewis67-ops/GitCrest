@@ -107,13 +107,41 @@ export function OperationRecoveryBanner() {
                       uiText("请先解决冲突文件以继续。", "Resolve conflicted files to continue.")}
                   </Text>
                 </View>
-                <Button
-                  label={() => uiText("解决冲突", "Resolve conflicts")}
-                  icon="external"
-                  size="xs"
-                  variant="secondary"
-                  onPress={() => GitCrest.openConflictWindow(repoId, waitingTask.taskId, "")}
-                />
+                <View class="flex-row items-center gap-1.5 shrink-0">
+                  <Button
+                    label={() => uiText("解决冲突", "Resolve conflicts")}
+                    icon="external"
+                    size="xs"
+                    variant="secondary"
+                    disabled={() => busy()}
+                    onPress={() => GitCrest.openConflictWindow(repoId, waitingTask.taskId, "")}
+                  />
+                  <Button
+                    label={() => uiText("取消任务", "Cancel task")}
+                    size="xs"
+                    variant="ghost"
+                    disabled={() => busy()}
+                    onPress={async () => {
+                      busy.set(true);
+                      try {
+                        await GitCrest.cancelTask(waitingTask.taskId);
+                        await refreshTasks();
+                        pushNotice(
+                          "info",
+                          uiText("已取消待处理任务", "Cancelled waiting task"),
+                        );
+                      } catch (err) {
+                        pushNotice(
+                          "error",
+                          uiText("取消任务失败", "Cancel task failed"),
+                          formatCoreError(err),
+                        );
+                      } finally {
+                        busy.set(false);
+                      }
+                    }}
+                  />
+                </View>
               </View>
             ) : null}
 

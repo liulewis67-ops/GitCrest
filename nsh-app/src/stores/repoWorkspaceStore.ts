@@ -19,6 +19,7 @@ import {
 } from "../api/native";
 import { composeCommitMessage, splitCommitMessage } from "../domain/commit-message";
 import { formatCoreError, uiText } from "../domain/i18n";
+import { refreshCatalog } from "./catalogStore";
 import { openDialog, pushNotice } from "./dialogStore";
 import { branchChangePolicy, fullFileDiffMode } from "./settingsStore";
 import { hasBlockingWriteTask, upsertTask, waitForTaskCompletion } from "./taskCenterStore";
@@ -87,6 +88,8 @@ export interface RepoWorkspaceScope {
   readonly historySearchQuery: Signal<string>;
   readonly historyAuthorFilter: Signal<string>;
   readonly historyPathFilter: Signal<string>;
+  readonly branchSidebarFilter: Signal<string>;
+  readonly branchPickerFilter: Signal<string>;
   readonly commitSummary: Signal<string>;
   readonly commitDescription: Signal<string>;
   readonly amend: Signal<boolean>;
@@ -188,6 +191,8 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
   const historySearchQuery = signal("");
   const historyAuthorFilter = signal("");
   const historyPathFilter = signal("");
+  const branchSidebarFilter = signal("");
+  const branchPickerFilter = signal("");
   const commitSummary = signal("");
   const commitDescription = signal("");
   const amend = signal(false);
@@ -267,28 +272,49 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     syncViewport();
   }
 
+  let inFlightStatusRefresh: Promise<void> | null = null;
+  let trailingStatusDirty = false;
+  let trailingStatusForce = false;
+
   async function refreshStatus(force = false) {
     if (!repoId) return;
-    try {
-      const next = await GitCrest.refreshStatus(repoId, force);
-      statusSummary.set(next);
-      syncViewport();
-      const activePath = selectedFilePath();
-      if (activePath) {
-        if (next.totalFiles === 0) {
-          selectedFilePath.set("");
-          diffSessionId.set("");
-          imageDiff.set(null);
-          diffOutline.set([]);
-          diffStats.set({ rows: 0, added: 0, removed: 0, buildMs: 0 });
-        } else {
-          // Re-hydrate diff session in case Rust invalidated working-tree LRU cache during status refresh.
-          void openFileDiff(activePath, diffScope(), true);
+    if (inFlightStatusRefresh) {
+      trailingStatusDirty = true;
+      trailingStatusForce = trailingStatusForce || force;
+      return inFlightStatusRefresh;
+    }
+    const run = (async () => {
+      try {
+        const next = await GitCrest.refreshStatus(repoId, force);
+        statusSummary.set(next);
+        syncViewport();
+        const activePath = selectedFilePath();
+        if (activePath) {
+          if (next.totalFiles === 0) {
+            selectedFilePath.set("");
+            diffSessionId.set("");
+            imageDiff.set(null);
+            diffOutline.set([]);
+            diffStats.set({ rows: 0, added: 0, removed: 0, buildMs: 0 });
+          } else {
+            // Re-hydrate diff session in case Rust invalidated working-tree LRU cache during status refresh.
+            void openFileDiff(activePath, diffScope(), true);
+          }
+        }
+      } catch (err) {
+        pushNotice("error", formatCoreError(err));
+      } finally {
+        inFlightStatusRefresh = null;
+        if (trailingStatusDirty) {
+          const nextForce = trailingStatusForce;
+          trailingStatusDirty = false;
+          trailingStatusForce = false;
+          void refreshStatus(nextForce);
         }
       }
-    } catch (err) {
-      pushNotice("error", formatCoreError(err));
-    }
+    })();
+    inFlightStatusRefresh = run;
+    return run;
   }
 
   function toggleCommitSelection(path: string) {
@@ -600,6 +626,15 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
       const task = await GitCrest.switchBranch(repoId, name, remote, commit, carryChanges);
       upsertTask(task);
       pushNotice("info", uiText(`正在切换到 ${name}…`, `Switching to ${name}...`));
+      const settled = await waitForTaskCompletion(task.taskId);
+      await Promise.all([refreshBranches(), refreshCatalog(), refreshWorktrees()]);
+      void refreshStatus(true);
+      if (mode() === "history") {
+        void loadHistory(0, 100);
+      }
+      if (settled?.status === "succeeded") {
+        pushNotice("success", uiText(`已切换到 ${name}`, `Switched to ${name}`));
+      }
     } catch (err) {
       pushNotice("error", formatCoreError(err));
     }
@@ -1016,11 +1051,16 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
   const stopEvents = repoId
     ? GitCrest.onRepoEvent(repoId, (ev) => {
         lastEventSeq.set(ev.seq);
-        if (ev.eventType === "status.changed" || ev.eventType === "events.resync") {
+        if (
+          ev.eventType === "status.changed" ||
+          ev.eventType === "events.resync" ||
+          ev.eventType === "repository.updated"
+        ) {
           void refreshStatus(false);
         }
         if (ev.eventType === "log.refsChanged" || ev.eventType === "repository.updated") {
           void refreshBranches();
+          void refreshCatalog();
           if (mode() === "history") {
             void loadHistory(0, 100);
             void refreshTags();
@@ -1066,6 +1106,8 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     historySearchQuery,
     historyAuthorFilter,
     historyPathFilter,
+    branchSidebarFilter,
+    branchPickerFilter,
     commitSummary,
     commitDescription,
     amend,

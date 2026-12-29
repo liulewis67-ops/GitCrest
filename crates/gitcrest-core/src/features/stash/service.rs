@@ -58,7 +58,9 @@ pub(super) fn parse_line(index: usize, line: &str) -> Option<StashEntry> {
 
 /// The stash list, newest first. A repository without a stash has an empty list.
 pub(crate) async fn list(repository_path: &Path) -> Result<Vec<StashEntry>, StashError> {
-    let output = Command::new("git")
+    let mut reflog_command = Command::new("git");
+    crate::git::process::apply_git_process_defaults(&mut reflog_command);
+    let output = reflog_command
         .arg("-C")
         .arg(repository_path)
         .args([
@@ -81,7 +83,9 @@ pub(crate) async fn list(repository_path: &Path) -> Result<Vec<StashEntry>, Stas
     };
     if !output.status.success() {
         // No refs/stash yet: nothing has been stashed.
-        let missing = Command::new("git")
+        let mut verify_command = Command::new("git");
+        crate::git::process::apply_git_process_defaults(&mut verify_command);
+        let missing = verify_command
             .arg("-C")
             .arg(repository_path)
             .args(["rev-parse", "--verify", "--quiet", "refs/stash"])

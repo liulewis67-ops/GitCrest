@@ -297,7 +297,7 @@ export function TaskCenter({ target, tasks, repositories = [], error, actionId, 
                               </pre>
                             </div>
                           </details>
-                          {isActive && (
+                          {(isActive || task.status === "waitingForInput") && (
                             <div className="taskCancelRow">
                               <Button variant="quiet" size="compact" className="taskCancelButton" type="button" disabled={task.cancelRequested || actionId === task.taskId} onClick={() => onCancel(task.taskId)}>
                                 {task.cancelRequested ? t("tk.stopping") : actionId === task.taskId ? t("tk.requesting") : t("tk.cancel")}

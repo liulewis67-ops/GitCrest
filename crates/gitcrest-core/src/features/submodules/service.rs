@@ -20,7 +20,9 @@ async fn git(
     working_directory: &Path,
     arguments: &[&str],
 ) -> Result<(bool, Vec<u8>), SubmoduleError> {
-    let output = Command::new("git")
+    let mut command = Command::new("git");
+    crate::git::process::apply_git_process_defaults(&mut command);
+    let output = command
         .arg("-C")
         .arg(working_directory)
         .args(arguments)

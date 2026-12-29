@@ -13,6 +13,15 @@ const PREFLIGHT_DEADLINE: Duration = Duration::from_secs(20);
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+/// Suppress console window flashes on Windows GUI builds for non-Git background subprocesses
+/// without overriding locale or Git environment variables.
+pub(crate) fn apply_no_window(command: &mut Command) {
+    #[cfg(windows)]
+    command.creation_flags(CREATE_NO_WINDOW);
+    #[cfg(not(windows))]
+    let _ = command;
+}
+
 /// Apply standard background Git subprocess defaults: deterministic C locale,
 /// suppress optional index locks, and prevent console window flashes on Windows GUI builds.
 pub(crate) fn apply_git_process_defaults(command: &mut Command) {
@@ -21,12 +30,10 @@ pub(crate) fn apply_git_process_defaults(command: &mut Command) {
         .env("LC_ALL", "C")
         .env("LANG", "C")
         .env("LANGUAGE", "C");
-    #[cfg(windows)]
-    command.creation_flags(CREATE_NO_WINDOW);
+    apply_no_window(command);
 }
 
 /// Apply standard background Git subprocess defaults to a synchronous `std::process::Command`.
-#[allow(dead_code)]
 pub(crate) fn apply_std_git_process_defaults(command: &mut std::process::Command) {
     command
         .env("GIT_OPTIONAL_LOCKS", "0")

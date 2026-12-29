@@ -621,24 +621,55 @@ impl TaskService {
     }
 
     pub async fn cancel(&self, task_id: &str) -> Result<Option<TaskSnapshot>, String> {
-        let (snapshot, sender) = {
+        let (snapshot, previous_waiting, sender, invalidate_repo) = {
             let mut data = self.inner.data.lock().await;
             let Some(task) = data.tasks.get_mut(task_id) else {
                 return Ok(None);
             };
-            let sender = if !task.status.is_terminal() && task.status != TaskStatus::WaitingForInput
-            {
-                task.cancel_requested = true;
+            if task.status == TaskStatus::WaitingForInput {
+                let previous = task.clone();
+                let repo_id = task.repo_id.clone();
+                task.status = TaskStatus::Cancelled;
+                task.phase = "Cancelled".into();
+                task.message = Some("Cancelled by user.".into());
+                task.error_category = None;
+                task.failure_code = None;
+                task.command_exit_code = None;
+                task.diagnostics_truncated = false;
+                task.cancel_requested = false;
                 task.updated_at_ms = now_ms();
-                data.cancellations.get(task_id).cloned()
+                (Some(task.clone()), Some(previous), None, repo_id)
             } else {
-                None
-            };
-            (data.tasks.get(task_id).cloned(), sender)
+                let is_non_terminal = !task.status.is_terminal();
+                if is_non_terminal {
+                    task.cancel_requested = true;
+                    task.updated_at_ms = now_ms();
+                }
+                let snapshot = task.clone();
+                let sender = if is_non_terminal {
+                    data.cancellations.get(task_id).cloned()
+                } else {
+                    None
+                };
+                (Some(snapshot), None, sender, None)
+            }
         };
         let Some(snapshot) = snapshot else {
             return Ok(None);
         };
+        if let Some(previous) = previous_waiting {
+            if let Err(error) = persist_service_snapshot(&self.inner, snapshot.clone()).await {
+                let mut data = self.inner.data.lock().await;
+                data.tasks.insert(task_id.to_owned(), previous);
+                return Err(error);
+            }
+            if let (Some(repo_id), Some(invalidator)) =
+                (invalidate_repo.as_deref(), self.inner.status_invalidator.as_ref())
+            {
+                invalidator(repo_id);
+            }
+            return Ok(Some(snapshot));
+        }
         if let Some(sender) = sender {
             if let Err(error) = persist_service_snapshot(&self.inner, snapshot.clone()).await {
                 let mut data = self.inner.data.lock().await;
@@ -1598,8 +1629,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn waiting_for_input_releases_execution_and_cannot_be_cancelled_as_a_running_task() {
-        let service = TaskService::default();
+    async fn waiting_for_input_releases_execution_and_can_be_cancelled_or_resolved() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = RepositoryStore::open(&directory.path().join("waiting-cancel.sqlite")).unwrap();
+        let service = TaskService::with_store(store.clone()).unwrap();
         let waiting = service
             .submit(
                 Some("repo".into()),
@@ -1631,19 +1664,37 @@ mod tests {
             Some("Resolve conflicts before continuing.")
         );
 
-        let unchanged = service.cancel(&waiting.task_id).await.unwrap().unwrap();
-        assert_eq!(unchanged.status, TaskStatus::WaitingForInput);
-        assert!(!unchanged.cancel_requested);
+        let cancelled = service.cancel(&waiting.task_id).await.unwrap().unwrap();
+        assert_eq!(cancelled.status, TaskStatus::Cancelled);
+        assert_eq!(cancelled.phase, "Cancelled");
+        assert!(!cancelled.cancel_requested);
+        let reloaded = TaskService::with_store(store)
+            .unwrap()
+            .get(&waiting.task_id)
+            .await
+            .unwrap();
+        assert_eq!(reloaded.status, TaskStatus::Cancelled);
+
+        // Resolving a fresh waiting task still transitions it to Succeeded.
+        let second = service
+            .register_waiting_conflict(
+                "repo".into(),
+                None,
+                "merge".into(),
+                "Resolve conflicts before continuing.".into(),
+            )
+            .await
+            .unwrap();
         assert!(service
             .resolve_waiting_for_input(
-                &waiting.task_id,
+                &second.task_id,
                 TaskStatus::Succeeded,
                 "The merge was continued.",
             )
             .await
             .unwrap());
         assert_eq!(
-            service.get(&waiting.task_id).await.unwrap().status,
+            service.get(&second.task_id).await.unwrap().status,
             TaskStatus::Succeeded
         );
     }

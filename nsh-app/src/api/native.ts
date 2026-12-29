@@ -935,6 +935,7 @@ export interface GitCrestNativeApi {
   openInExternalTool(command: string, targetPath: string): boolean;
   openConflictWindow(repoId: string, taskId: string, path: string): boolean;
   returnToTaskCenter(repoId: string, taskId: string): boolean;
+  closeConflictWindow(repoId: string, taskId: string): boolean;
   setLogConsole(consoleId: string, title: string, lines: string[]): number;
   adoptWorkflow(repoId: string): Promise<WorkflowAdoptionDto>;
   readWorkflowRecoveryPreflight(

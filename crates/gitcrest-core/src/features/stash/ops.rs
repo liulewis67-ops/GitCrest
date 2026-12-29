@@ -14,6 +14,7 @@ async fn git_output(
     input: Option<&[u8]>,
 ) -> Result<(bool, Vec<u8>), StashError> {
     let mut command = Command::new("git");
+    crate::git::process::apply_git_process_defaults(&mut command);
     command
         .arg("-C")
         .arg(repository_path)

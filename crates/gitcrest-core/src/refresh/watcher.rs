@@ -155,7 +155,7 @@ pub async fn run<R, G>(
                 else { std::future::pending::<()>().await; }
             } => {
                 flush_at = None;
-                publish_pending(&status, &events, &mut pending);
+                publish_pending(&repositories, &status, &events, &mut pending).await;
             }
             input = receiver.recv() => {
                 if let Some(input) = input {
@@ -291,11 +291,21 @@ where
     R: RepositoryPathPort + Clone + 'static,
     G: StatusReadPort + Clone + 'static,
 {
-    let root = tokio::fs::canonicalize(&root).await.map_err(|_| ())?;
+    let root = normalize_watch_path(tokio::fs::canonicalize(&root).await.map_err(|_| ())?);
     let git_dir = git_path(&root, "--git-dir").await?;
     let common_dir = git_path(&root, "--git-common-dir").await?;
     let git_dir = absolute_git_path(&root, git_dir);
     let common_dir = absolute_git_path(&root, common_dir);
+    let git_dir = normalize_watch_path(
+        tokio::fs::canonicalize(&git_dir)
+            .await
+            .unwrap_or(git_dir),
+    );
+    let common_dir = normalize_watch_path(
+        tokio::fs::canonicalize(&common_dir)
+            .await
+            .unwrap_or(common_dir),
+    );
     let (pruned_top_dirs, watched_top_dirs) = classify_top_level_directories(&root).await;
     let pruned_mode = !pruned_top_dirs.is_empty();
     let callback_location = WatchLocation {
@@ -479,6 +489,67 @@ async fn git_path(root: &Path, argument: &str) -> Result<PathBuf, ()> {
     ))
 }
 
+fn normalize_watch_path(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let raw = path.to_string_lossy();
+        if let Some(stripped) = raw.strip_prefix(r"\\?\") {
+            let bytes = stripped.as_bytes();
+            if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+                return PathBuf::from(stripped);
+            }
+        }
+    }
+    path
+}
+
+fn normalized_slash_path(path: &Path) -> String {
+    let raw = path.to_string_lossy();
+    let stripped = if cfg!(windows) {
+        if let Some(rest) = raw.strip_prefix(r"\\?\") {
+            let bytes = rest.as_bytes();
+            if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+                rest
+            } else {
+                raw.as_ref()
+            }
+        } else {
+            raw.as_ref()
+        }
+    } else {
+        raw.as_ref()
+    };
+    stripped.replace('\\', "/").trim_end_matches('/').to_owned()
+}
+
+fn strip_watch_prefix(path: &Path, prefix: &Path) -> Option<String> {
+    let path_str = normalized_slash_path(path);
+    let prefix_str = normalized_slash_path(prefix);
+    if prefix_str.is_empty() {
+        return None;
+    }
+    let rest = if cfg!(windows) {
+        let path_lower = path_str.to_ascii_lowercase();
+        let prefix_lower = prefix_str.to_ascii_lowercase();
+        if path_lower == prefix_lower {
+            ""
+        } else if path_lower.starts_with(&prefix_lower)
+            && path_str.as_bytes().get(prefix_str.len()) == Some(&b'/')
+        {
+            &path_str[prefix_str.len() + 1..]
+        } else {
+            return None;
+        }
+    } else if path_str == prefix_str {
+        ""
+    } else if let Some(rest) = path_str.strip_prefix(&prefix_str) {
+        rest.strip_prefix('/')?
+    } else {
+        return None;
+    };
+    Some(rest.to_owned())
+}
+
 fn absolute_git_path(root: &Path, path: PathBuf) -> PathBuf {
     if path.is_absolute() {
         path
@@ -524,12 +595,9 @@ fn classify_event(event: &Event, location: &WatchLocation) -> DirtyScope {
 
 fn classify_path(path: &Path, location: &WatchLocation) -> DirtyScope {
     let mut scope = DirtyScope::default();
-    if let Some(relative) = path
-        .strip_prefix(&location.git_dir)
-        .ok()
-        .or_else(|| path.strip_prefix(&location.common_dir).ok())
+    if let Some(relative) = strip_watch_prefix(path, &location.git_dir)
+        .or_else(|| strip_watch_prefix(path, &location.common_dir))
     {
-        let relative = relative.to_string_lossy().replace('\\', "/");
         let normalized = relative.trim_start_matches('/');
         let lower = normalized.to_ascii_lowercase();
         if lower == "config" || lower == "config.worktree" || lower == "info/exclude" {
@@ -570,12 +638,19 @@ fn classify_path(path: &Path, location: &WatchLocation) -> DirtyScope {
         }
         return scope;
     }
-    let Ok(relative) = path.strip_prefix(&location.root) else {
+    let Some(path_string) = strip_watch_prefix(path, &location.root) else {
         return scope;
     };
-    let path_string = relative.to_string_lossy().replace('\\', "/");
     if let Some(top_segment) = path_string.split('/').next() {
-        if location.ignored_top_dirs.contains(top_segment) {
+        let ignored = if cfg!(windows) {
+            location
+                .ignored_top_dirs
+                .iter()
+                .any(|dir| dir.eq_ignore_ascii_case(top_segment))
+        } else {
+            location.ignored_top_dirs.contains(top_segment)
+        };
+        if ignored {
             return scope;
         }
     }
@@ -583,8 +658,9 @@ fn classify_path(path: &Path, location: &WatchLocation) -> DirtyScope {
         scope.full("gitDirectoryChanged");
         scope.repository_updated = true;
         scope.refs_changed = true;
-    } else if relative
-        .file_name()
+    } else if path_string
+        .rsplit('/')
+        .next()
         .is_some_and(|name| name == ".gitignore")
     {
         scope.full("ignoreRulesChanged");
@@ -594,7 +670,8 @@ fn classify_path(path: &Path, location: &WatchLocation) -> DirtyScope {
     scope
 }
 
-fn publish_pending<R: RepositoryPathPort, G: StatusReadPort>(
+async fn publish_pending<R: RepositoryPathPort, G: StatusReadPort>(
+    repositories: &RepositoryManager,
     status: &StatusService<R, G>,
     events: &EventBus,
     pending: &mut HashMap<String, DirtyScope>,
@@ -605,6 +682,9 @@ fn publish_pending<R: RepositoryPathPort, G: StatusReadPort>(
             status.invalidate(&repo_id);
         } else {
             status.invalidate_scope(&repo_id, &paths);
+        }
+        if scope.repository_updated {
+            let _ = repositories.refresh_metadata(&repo_id).await;
         }
         if scope.full || !scope.paths.is_empty() {
             events.publish(
@@ -938,6 +1018,84 @@ mod tests {
             unexpected.is_err(),
             "watcherAttached full refresh should be suppressed right after initial snapshot"
         );
+
+        let _ = shutdown_sender.send(true);
+        watcher.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn watches_nested_edits_when_pruned_mode_skips_ignored_top_dirs() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("pruned-watched-repo");
+        std::fs::create_dir_all(root.join("src/nested")).unwrap();
+        std::fs::create_dir_all(root.join("node_modules/pkg")).unwrap();
+        let git = |arguments: &[&str]| {
+            let mut command = Command::new("git");
+            crate::git::process::apply_std_git_process_defaults(&mut command);
+            let output = command
+                .arg("-C")
+                .arg(&root)
+                .args(arguments)
+                .output()
+                .unwrap();
+            assert!(output.status.success());
+        };
+        git(&["init", "--quiet"]);
+        git(&["config", "user.name", "Watcher Test"]);
+        git(&["config", "user.email", "watcher@example.invalid"]);
+        std::fs::write(root.join(".gitignore"), "node_modules/\n").unwrap();
+        std::fs::write(root.join("src/nested/app.js"), "console.log(1);\n").unwrap();
+        std::fs::write(root.join("node_modules/pkg/index.js"), "ignored\n").unwrap();
+        git(&["add", ".gitignore", "src/nested/app.js"]);
+        git(&["commit", "--quiet", "-m", "initial"]);
+
+        let repositories = RepositoryManager::default();
+        let repository = repositories
+            .open_path(root.to_str().unwrap())
+            .await
+            .unwrap();
+        let status = StatusService::new(repositories.clone());
+        let events = EventBus::default();
+        let mut receiver = events.subscribe();
+        let (shutdown_sender, shutdown_receiver) = watch::channel(false);
+        let watcher = tokio::spawn(run(
+            repositories.clone(),
+            status.clone(),
+            events,
+            shutdown_receiver,
+        ));
+
+        tokio::time::timeout(Duration::from_secs(8), async {
+            loop {
+                let event = receiver.recv().await.unwrap();
+                if event.repo_id.as_deref() == Some(&repository.repo_id)
+                    && event.event_type == "status.changed"
+                    && event.payload["full"] == true
+                {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("watcher should attach in pruned mode");
+
+        std::fs::write(root.join("src/nested/app.js"), "console.log(2);\n").unwrap();
+        tokio::time::timeout(Duration::from_secs(8), async {
+            loop {
+                let event = receiver.recv().await.unwrap();
+                if event.repo_id.as_deref() == Some(&repository.repo_id)
+                    && event.event_type == "status.changed"
+                    && (event.payload["full"] == true
+                        || event.payload["paths"].as_array().is_some_and(|paths| {
+                            paths.iter().any(|p| p == "src/nested/app.js")
+                        }))
+                {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("nested edit in pruned mode should emit status.changed");
 
         let _ = shutdown_sender.send(true);
         watcher.await.unwrap();

@@ -2510,6 +2510,14 @@ impl GitCrest {
         Ok(true)
     }
 
+    /// Close a standalone GPUI `ConflictWindow` bound to `(repo_id, task_id)` and notify the main
+    /// window to refresh its task list.
+    pub fn close_conflict_window(repo_id: String, task_id: String) -> Result<bool, String> {
+        let _ = require_conflict_capability(&repo_id, &task_id)?;
+        send_host_command(HostCommand::CloseConflictWindow { repo_id, task_id })?;
+        Ok(true)
+    }
+
     /// Update lines stored in a Rust-backed `<NativeLogConsole />` session and return its revision.
     pub fn set_log_console(console_id: String, title: String, lines: Vec<String>) -> u32 {
         if !is_main_capability_soft() {
@@ -3680,12 +3688,22 @@ impl GitCrest {
     pub async fn cancel_task(task_id: String) -> Result<bool, String> {
         let runtime = require_runtime()?;
         let handle = caller_handle(runtime)?;
+        let cancel_id = task_id.clone();
         let res = runtime
             .tokio_handle
-            .spawn(async move { handle.cancel_task(&task_id).await })
+            .spawn(async move { handle.cancel_task(&cancel_id).await })
             .await
             .map_err(|e| format!("Cancel task worker failed: {e}"))?
             .map_err(|e| e.to_string())?;
+        if let Some(ref snapshot) = res
+            && snapshot.status == gitcrest_core::TaskStatus::Cancelled
+            && let Some(ref repo_id) = snapshot.repo_id
+        {
+            let _ = send_host_command(HostCommand::CloseConflictWindow {
+                repo_id: repo_id.clone(),
+                task_id: snapshot.task_id.clone(),
+            });
+        }
         Ok(res.is_some())
     }
 

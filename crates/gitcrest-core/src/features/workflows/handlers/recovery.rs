@@ -123,18 +123,32 @@ pub(in crate::features::workflows) async fn preflight_repository_workflow_recove
         .task_target(&repo_id)
         .await
         .map_err(ApiError::from_repository_error)?;
-    let preview = crate::features::workflows::recovery::read_task_recovery_preflight(
+    let preview = match crate::features::workflows::recovery::read_task_recovery_preflight(
         &state.git_commands,
         &repo_id,
         &query.task_id,
         &task.operation,
         &target.repository_path,
     )
-    .await?;
+    .await
+    {
+        Ok(preview) => preview,
+        Err(error) => {
+            if error.code == ApiErrorCode::WorkflowNoActiveOperation {
+                let _ = crate::features::workflows::recovery::reconcile_stale_waiting_task(
+                    &state, &task,
+                )
+                .await;
+            }
+            return Err(error);
+        }
+    };
     if !crate::features::workflows::recovery::task_matches_operation(
         &task.operation,
         preview.operation,
     ) {
+        let _ = crate::features::workflows::recovery::reconcile_stale_waiting_task(&state, &task)
+            .await;
         return Err(ApiError::new(
             StatusCode::CONFLICT,
             ApiErrorCode::WorkflowNoActiveOperation,

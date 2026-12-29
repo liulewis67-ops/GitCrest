@@ -4704,7 +4704,9 @@ pub(crate) async fn terminate_process_tree(child: &mut tokio::process::Child) {
                         .join("taskkill.exe")
                 })
                 .unwrap_or_else(|| "taskkill.exe".into());
-            let result = Command::new(taskkill)
+            let mut taskkill_cmd = Command::new(taskkill);
+            super::process::apply_no_window(&mut taskkill_cmd);
+            let result = taskkill_cmd
                 .args(["/PID", &pid.to_string(), "/T", "/F"])
                 .stdin(std::process::Stdio::null())
                 .stdout(std::process::Stdio::null())

@@ -68,6 +68,26 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
 
   const conflictedPaths = computed(() => recovery()?.conflictedPaths ?? []);
 
+  function isConflictAlreadyResolvedError(err: unknown): boolean {
+    const text = formatCoreError(err).toLowerCase();
+    return (
+      text.includes("no longer has a merge") ||
+      text.includes("no active conflict workflow") ||
+      text.includes("no longer matches the waiting task") ||
+      text.includes("no longer available") ||
+      text.includes("already been resolved") ||
+      text.includes("workflownoactiveoperation")
+    );
+  }
+
+  function closeSelfWindow() {
+    try {
+      GitCrest.closeConflictWindow(repoId, taskId);
+    } catch {
+      // Non-fatal if host command channel is unavailable
+    }
+  }
+
   async function refreshRecovery(autoSelectPath?: string) {
     try {
       const preflight = await GitCrest.readWorkflowRecoveryPreflight(repoId, taskId, true);
@@ -85,6 +105,16 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
         remainingBlocks.set(0);
       }
     } catch (err) {
+      if (isConflictAlreadyResolvedError(err)) {
+        recovery.set(null);
+        meta.set(null);
+        selectedPath.set("");
+        dirty.set(false);
+        remainingBlocks.set(0);
+        errorBanner.set("");
+        closeSelfWindow();
+        return;
+      }
       errorBanner.set(formatCoreError(err));
     }
   }
@@ -337,6 +367,8 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
           recovery.set(next);
           if (next.conflictedPaths.length > 0) {
             await loadConflictFile(next.conflictedPaths[0]);
+          } else if (!next.canContinue) {
+            closeSelfWindow();
           } else {
             meta.set(null);
             selectedPath.set("");
@@ -344,13 +376,14 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
             remainingBlocks.set(0);
           }
         } catch {
-          // Waiting conflict task has completed cleanly; clear remaining conflict UI state.
+          // Waiting conflict task has completed cleanly; close the conflict window automatically.
           recovery.set(null);
           meta.set(null);
           selectedPath.set("");
           dirty.set(false);
           remainingBlocks.set(0);
           errorBanner.set("");
+          closeSelfWindow();
         }
       }
     } catch (err) {
@@ -708,10 +741,22 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
                   `HEAD ${recovery()!.headOid.slice(0, 7) || "unborn"} · 剩余 ${recovery()!.conflictedPaths.length} 个文件`,
                   `HEAD ${recovery()!.headOid.slice(0, 7) || "unborn"} · ${recovery()!.conflictedPaths.length} remaining`,
                 )
-              : uiText("正在加载冲突状态…", "Loading conflict state...")
+              : errorBanner()
+                ? uiText("冲突状态已不可用", "Conflict state unavailable")
+                : uiText("正在加载冲突状态…", "Loading conflict state...")
           }
         </Text>
         <View class="shrink-0 flex-row items-center gap-2">
+          {() =>
+            !recovery() && errorBanner() ? (
+              <Button
+                label={() => uiText("关闭窗口", "Close Window")}
+                size="xs"
+                variant="secondary"
+                onPress={closeSelfWindow}
+              />
+            ) : null
+          }
           {() =>
             recovery()?.canAbort ? (
               <Button

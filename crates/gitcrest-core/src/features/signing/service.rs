@@ -27,9 +27,11 @@ fn clean(value: &str, limit: usize) -> String {
 }
 
 async fn config_value(repository_path: &Path, key: &str) -> Result<Option<String>, SigningError> {
+    let mut command = Command::new("git");
+    crate::git::process::apply_git_process_defaults(&mut command);
     let output = tokio::time::timeout(
         CONFIG_TIMEOUT,
-        Command::new("git")
+        command
             .arg("-C")
             .arg(repository_path)
             .args(["config", "--get", key])
@@ -94,9 +96,11 @@ pub(crate) async fn read_config(
 /// no private key reaches this process; no branch or tag moves. The unreachable commit object it
 /// writes is removed by Git's normal clean-up.
 pub(crate) async fn test_signing(repository_path: &Path) -> Result<(bool, String), SigningError> {
+    let mut mktree_command = Command::new("git");
+    crate::git::process::apply_git_process_defaults(&mut mktree_command);
     let tree = tokio::time::timeout(
         CONFIG_TIMEOUT,
-        Command::new("git")
+        mktree_command
             .arg("-C")
             .arg(repository_path)
             .args(["mktree"])
@@ -113,9 +117,11 @@ pub(crate) async fn test_signing(repository_path: &Path) -> Result<(bool, String
     if !tree.status.success() || tree_id.is_empty() {
         return Err(SigningError::Failed);
     }
+    let mut commit_tree_command = Command::new("git");
+    crate::git::process::apply_git_process_defaults(&mut commit_tree_command);
     let output = tokio::time::timeout(
         TEST_TIMEOUT,
-        Command::new("git")
+        commit_tree_command
             .arg("-C")
             .arg(repository_path)
             .args(["commit-tree", "-S", "-m", "GitCrest signing test", &tree_id])

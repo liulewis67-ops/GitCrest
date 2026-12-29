@@ -32,7 +32,7 @@ export interface BranchesSidebarProps {
 }
 
 export function BranchesSidebar(props: BranchesSidebarProps) {
-  const filter = signal("");
+  const filter = props.scope.branchSidebarFilter;
   const localOpen = signal(true);
   const remoteOpen = signal(true);
   const worktreesOpen = signal(true);
