@@ -503,10 +503,13 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
       {/* Target Branch & Actionable Next-Step Status Strip */}
       {() => {
         const repo = activeRepository();
+        const currentBranch = props.scope.branches().find((b) => b.isCurrent);
         const summary = props.scope.statusSummary();
-        const targetLabel = repo?.detached
-          ? uiText("分离 HEAD", "Detached HEAD")
-          : repo?.branch || uiText("初始分支", "Unborn branch");
+        const targetLabel = currentBranch
+          ? currentBranch.name
+          : repo?.detached
+            ? uiText("分离 HEAD", "Detached HEAD")
+            : repo?.branch || uiText("初始分支", "Unborn branch");
         const busyTask = hasBlockingWriteTask(props.scope.repoId);
         let hint: string | null = null;
         let showSelectAll = false;

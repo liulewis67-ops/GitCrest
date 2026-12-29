@@ -991,6 +991,7 @@ pub(crate) async fn create_repository_branch(
                     )
                     .await;
                 }
+                let _ = repositories.refresh_metadata(&directory_repo_id).await;
                 // Register the new worktree so the app can open it right away.
                 Ok(match new_worktree_folder {
                     Some(folder) => repositories
@@ -1055,8 +1056,10 @@ pub(crate) async fn rename_repository_branch(
     .map_err(ApiError::from_branch_error)?;
     let path = target.repository_path;
     let command = state.git_commands.clone();
+    let repositories = state.repositories.clone();
     let favorites_store = state.branch_favorites.clone();
     let repo_for_favorite = repo_id.clone();
+    let repo_for_refresh = repo_id.clone();
     let old_full_name = format!("refs/heads/{}", request.name);
     let new_full_name = format!("refs/heads/{}", request.new_name);
     let favorite_mutation = branches::BranchFavoriteMutation::Rename {
@@ -1095,6 +1098,7 @@ pub(crate) async fn rename_repository_branch(
                         "Branch favorite storage is unavailable.".into(),
                     ),
                 })?;
+                let _ = repositories.refresh_metadata(&repo_for_refresh).await;
                 Ok(None)
             },
         )

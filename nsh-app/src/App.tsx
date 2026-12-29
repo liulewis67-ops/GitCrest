@@ -77,6 +77,7 @@ import {
   setActivePage,
   taskDrawerOpen,
   toolbarPicker,
+  waitingConflictTasks,
   windowBounds,
   type WorkspaceMode,
 } from "./stores";
@@ -151,6 +152,9 @@ function MainWindowApp() {
     void scope.refreshStatus(true);
     void scope.refreshBranches();
     void refreshCatalog();
+    if (waitingConflictTasks().length > 0) {
+      void refreshTasks();
+    }
   });
 
   // Listen for forwarded launches from a second desktop instance (single-instance lock IPC).

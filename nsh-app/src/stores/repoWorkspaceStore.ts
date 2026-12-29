@@ -90,6 +90,7 @@ export interface RepoWorkspaceScope {
   readonly historyPathFilter: Signal<string>;
   readonly branchSidebarFilter: Signal<string>;
   readonly branchPickerFilter: Signal<string>;
+  readonly worktreePickerFilter: Signal<string>;
   readonly commitSummary: Signal<string>;
   readonly commitDescription: Signal<string>;
   readonly amend: Signal<boolean>;
@@ -193,6 +194,7 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
   const historyPathFilter = signal("");
   const branchSidebarFilter = signal("");
   const branchPickerFilter = signal("");
+  const worktreePickerFilter = signal("");
   const commitSummary = signal("");
   const commitDescription = signal("");
   const amend = signal(false);
@@ -1108,6 +1110,7 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     historyPathFilter,
     branchSidebarFilter,
     branchPickerFilter,
+    worktreePickerFilter,
     commitSummary,
     commitDescription,
     amend,

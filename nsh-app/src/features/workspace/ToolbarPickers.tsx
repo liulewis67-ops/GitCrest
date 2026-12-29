@@ -15,9 +15,11 @@ import {
   openDialog,
   openFloatingContextMenu,
   pushNotice,
+  refreshCatalog,
   switchWorktree,
   toolbarPicker,
   upsertTask,
+  waitForTaskCompletion,
   windowBounds,
   type PointerPositionEvent,
 } from "../../stores";
@@ -116,6 +118,15 @@ function BranchPickerPanel(props: { repoId: string }) {
       const task = await GitCrest.createBranch(props.repoId, q, checkout, "");
       upsertTask(task);
       closeToolbarPicker();
+      const finished = await waitForTaskCompletion(task.taskId);
+      if (finished && finished.status !== "succeeded") {
+        pushNotice(
+          "error",
+          uiText("创建分支失败", "Create branch failed"),
+          finished.message || undefined,
+        );
+        return;
+      }
       pushNotice(
         "success",
         checkout
@@ -123,6 +134,14 @@ function BranchPickerPanel(props: { repoId: string }) {
           : uiText(`已创建分支 ${q}`, `Created branch ${q}`),
       );
       void scope.refreshBranches();
+      void refreshCatalog();
+      void scope.refreshWorktrees();
+      if (checkout) {
+        void scope.refreshStatus(true);
+        if (scope.mode() === "history") {
+          void scope.loadHistory(0, 100);
+        }
+      }
     } catch (err) {
       pushNotice("error", formatCoreError(err));
     } finally {
@@ -836,7 +855,7 @@ function BranchPickerPanel(props: { repoId: string }) {
 
 function WorktreePickerPanel(props: { repoId: string }) {
   const scope = getOrCreateRepoScope(props.repoId);
-  const filter = signal("");
+  const filter = scope.worktreePickerFilter;
   const selected = signal<Record<string, boolean>>({});
 
   const allWorktrees = computed(() => scope.worktrees());

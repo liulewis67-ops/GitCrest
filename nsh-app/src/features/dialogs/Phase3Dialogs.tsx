@@ -21,6 +21,7 @@ import {
   openDialog,
   openRepository,
   pushNotice,
+  refreshCatalog,
   removeRepositoryFromCatalog,
   upsertTask,
   waitForTaskCompletion,
@@ -40,6 +41,47 @@ export function Phase3Dialogs() {
   // Rename Branch dialog state
   const renameBranchNewName = signal("");
   const renameBranchBusy = signal(false);
+
+  async function submitCreateBranch() {
+    const dlg = activeDialog();
+    const name = branchName().trim();
+    if (dlg?.kind !== "createBranch" || !name) return;
+    const checkout = branchCheckout();
+    const repoId = dlg.repoId;
+    try {
+      const task = await GitCrest.createBranch(repoId, name, checkout, dlg.startPoint ?? "");
+      upsertTask(task);
+      branchName.set("");
+      closeDialog();
+      const finished = await waitForTaskCompletion(task.taskId);
+      if (finished && finished.status !== "succeeded") {
+        pushNotice(
+          "error",
+          uiText("创建分支失败", "Create branch failed"),
+          finished.message || undefined,
+        );
+        return;
+      }
+      pushNotice(
+        "success",
+        checkout
+          ? uiText(`已创建并切换到分支 ${name}`, `Created and switched to ${name}`)
+          : uiText(`已创建分支 ${name}`, `Created branch ${name}`),
+      );
+      const scope = getOrCreateRepoScope(repoId);
+      void scope.refreshBranches();
+      void refreshCatalog();
+      void scope.refreshWorktrees();
+      if (checkout) {
+        void scope.refreshStatus(true);
+        if (scope.mode() === "history") {
+          void scope.loadHistory(0, 100);
+        }
+      }
+    } catch (err) {
+      pushNotice("error", formatCoreError(err));
+    }
+  }
 
   effect(() => {
     const dlg = activeDialog();
@@ -486,24 +528,7 @@ export function Phase3Dialogs() {
               label={() => uiText("创建分支", "Create Branch")}
               variant="primary"
               disabled={() => !branchName().trim()}
-              onPress={async () => {
-                const dlg = activeDialog();
-                if (dlg?.kind !== "createBranch") return;
-                try {
-                  const task = await GitCrest.createBranch(
-                    dlg.repoId,
-                    branchName().trim(),
-                    branchCheckout(),
-                    dlg.startPoint ?? "",
-                  );
-                  upsertTask(task);
-                  branchName.set("");
-                  closeDialog();
-                  pushNotice("success", `Branch created`);
-                } catch (err) {
-                  pushNotice("error", formatCoreError(err));
-                }
-              }}
+              onPress={() => void submitCreateBranch()}
             />
           </View>
         }
@@ -515,24 +540,7 @@ export function Phase3Dialogs() {
             placeholder="feature/my-branch"
             value={branchName()}
             onChange={({ value }: { value: string }) => branchName.set(value)}
-            onSubmit={async () => {
-              const dlg = activeDialog();
-              if (dlg?.kind !== "createBranch" || !branchName().trim()) return;
-              try {
-                const task = await GitCrest.createBranch(
-                  dlg.repoId,
-                  branchName().trim(),
-                  branchCheckout(),
-                  dlg.startPoint ?? "",
-                );
-                upsertTask(task);
-                branchName.set("");
-                closeDialog();
-                pushNotice("success", uiText("已创建分支", "Branch created"));
-              } catch (err) {
-                pushNotice("error", formatCoreError(err));
-              }
-            }}
+            onSubmit={() => void submitCreateBranch()}
           />
           <View class="flex-row items-center justify-between">
             <Button
@@ -1345,6 +1353,7 @@ export function Phase3Dialogs() {
                       `${d.currentName} → ${next}`,
                     );
                     void getOrCreateRepoScope(d.repoId).refreshBranches();
+                    void refreshCatalog();
                   } else {
                     pushNotice(
                       "error",
