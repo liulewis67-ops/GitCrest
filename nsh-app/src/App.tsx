@@ -461,7 +461,7 @@ function MainWindowApp() {
           </View>
         }
       >
-        <Scroll class="max-h-80">
+        <Scroll smoothWheel class="max-h-80">
           <View class="flex-col gap-1.5">
             {shortcutActions.map((item) => (
               <ShortcutRecorder action={item.id} label={t(item.labelKey)} />
@@ -578,7 +578,7 @@ function MainWindowApp() {
                   onPress={closeFloatingCommitMenu}
                 />
               </View>
-              <Scroll style={{ maxHeight: scrollMaxHeight }} class="p-1">
+              <Scroll smoothWheel style={{ maxHeight: scrollMaxHeight }} class="p-1">
                 <View class="flex-col gap-0.5">
                   {entries.map((entry) => {
                     if (entry.kind === "item") {
@@ -715,7 +715,7 @@ function MainWindowApp() {
               style={{ left: clampedLeft, top: clampedTop, width: menuWidth }}
               class={`absolute z-50 ${p.radiusDialog} border ${p.border} ${p.surfaceRaised} ${p.shadowOverlay} p-1 flex-col overflow-hidden`}
             >
-              <Scroll style={{ maxHeight: maxMenuHeight }}>
+              <Scroll smoothWheel style={{ maxHeight: maxMenuHeight }}>
                 <View class="flex-col gap-0.5">
                   {entries.map((entry) => {
                     if (entry.kind === "item") {

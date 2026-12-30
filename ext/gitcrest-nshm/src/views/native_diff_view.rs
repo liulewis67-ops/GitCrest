@@ -1,10 +1,11 @@
+use super::wheel::ListScroll;
 use std::{ops::Range, sync::Arc};
 
 use gitcrest_syntax::HighlightTokenKind;
 use gpui_kit::{
     AnyElement, App, AppContext, Entity, FocusHandle, HighlightStyle, InteractiveElement,
     IntoElement, MouseButton, ParentElement, ScrollStrategy, SharedString, Styled, StyledText,
-    UniformListScrollHandle, Window, div, px, rgb, rgba, uniform_list,
+    Window, div, px, rgb, rgba, uniform_list,
 };
 use nsh_platform_gpui::{ComponentContext, NativeComponent};
 use serde_json::{Value, json};
@@ -22,7 +23,7 @@ pub struct NativeDiffView {
     split_layout: bool,
     interactive_staging: bool,
     scroll_to_line: u32,
-    scroll_handle: UniformListScrollHandle,
+    scroll_handle: ListScroll,
     focus: Option<FocusHandle>,
     state_entity: Option<Entity<u64>>,
     window_role: String,
@@ -37,7 +38,7 @@ impl NativeDiffView {
             split_layout: true,
             interactive_staging: true,
             scroll_to_line: 0,
-            scroll_handle: UniformListScrollHandle::new(),
+            scroll_handle: ListScroll::default(),
             focus: None,
             state_entity: None,
             window_role: "main".to_owned(),
@@ -67,6 +68,10 @@ impl NativeComponent for NativeDiffView {
 
     fn set_prop(&mut self, name: &str, value: Option<&Value>, _: &mut Window, cx: &mut App) {
         match name {
+            "reduceMotion" => {
+                let reduced = value.and_then(Value::as_bool).unwrap_or(false);
+                self.scroll_handle.reduce_motion(reduced);
+            }
             "windowRole" => {
                 self.window_role = value.and_then(Value::as_str).unwrap_or("main").to_owned();
             }
@@ -203,7 +208,7 @@ impl NativeComponent for NativeDiffView {
         let hunk_btn_fg = rgb(pal.accent_strong);
         let hunk_btn_radius = (4.0 * pal.radius_scale).round().clamp(2.0, 6.0);
 
-        let mut list = uniform_list(
+        let list = uniform_list(
             "gitcrest-native-diff-list",
             row_count,
             move |range, _, cx| {
@@ -376,11 +381,10 @@ impl NativeComponent for NativeDiffView {
                     .collect()
             },
         )
-        .size_full()
-        .track_scroll(&self.scroll_handle);
-        if crate::is_overlay_active_for(&self.window_role) {
-            list = list.overflow_y_hidden();
-        }
+        .size_full();
+        let list = self
+            .scroll_handle
+            .track(list, crate::is_overlay_active_for(&self.window_role));
 
         Some(
             div()

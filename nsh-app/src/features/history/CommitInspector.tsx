@@ -255,7 +255,7 @@ export function CommitInspector(props: CommitInspectorProps) {
             </View>
 
             {/* Changed Files List */}
-            <Scroll class="flex-1 min-h-0 p-1.5">
+            <Scroll smoothWheel class="flex-1 min-h-0 p-1.5">
               {detail.files.map((file) => {
                 const isSelected = () => props.scope.selectedCommitFilePath() === file.path;
                 const parts = splitFilePath(file.path);

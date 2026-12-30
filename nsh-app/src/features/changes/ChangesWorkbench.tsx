@@ -4,7 +4,7 @@
 // Right Diff stage with 36px header, segmented Unstaged/Staged & Split/Unified switches, grouped Diff Options
 // popover, Focus toggle, Blame strip, 120Hz NativeDiffView / ImageDiffView, and AST StructureOutline.
 
-import { computed, effect, Scroll, signal, Text, View } from "nsh";
+import { computed, effect, Scroll, reduceMotion, signal, Text, View } from "nsh";
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { GitCrest, NativeDiffView, type VirtualStatusRow } from "../../api/native";
 import {
@@ -507,7 +507,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                   </View>
 
                   {/* Borderless Change Tree (v0.1.13 `.changeTree`) */}
-                  <Scroll class="flex-1 min-h-0 px-1.5 pb-2">
+                  <Scroll smoothWheel class="flex-1 min-h-0 px-1.5 pb-2">
                     {() => {
                       const rows = props.scope.visibleStatusRows();
                       if (rows.length === 0) {
@@ -1156,6 +1156,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                       <ImageDiffView diff={() => props.scope.imageDiff()} />
                     ) : (
                       <NativeDiffView
+                        reduceMotion={reduceMotion()}
                         class="flex-1 min-h-0"
                         sessionId={props.scope.diffSessionId()}
                         layout={diffLayout()}

@@ -2,7 +2,7 @@
 // dismissible advanced filter popover + removable filter chips + 120Hz NativeCommitGraph +
 // inline selected commit file diff + CommitInspector).
 
-import { computed, signal, Text, View } from "nsh";
+import { computed, reduceMotion, signal, Text, View } from "nsh";
 import { Input, ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { GitCrest, NativeCommitGraph, NativeDiffView } from "../../api/native";
 import {
@@ -45,8 +45,13 @@ export interface HistoryWorkbenchProps {
 
 export function HistoryWorkbench(props: HistoryWorkbenchProps) {
   const filtersOpen = signal(false);
+  const waitingForFile = computed(
+    () => props.scope.commitDetailLoading() && !props.scope.selectedCommitFilePath(),
+  );
   const hasCommitDiff = computed(() =>
-    Boolean(props.scope.selectedCommitFilePath() && props.scope.selectedCommitOid()),
+    Boolean(
+      props.scope.selectedCommitOid() && (props.scope.selectedCommitFilePath() || waitingForFile()),
+    ),
   );
 
   function runSearch() {
@@ -313,6 +318,7 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
           >
             <ResizablePanel minSize={140} class="relative flex-col min-w-0">
               <NativeCommitGraph
+                reduceMotion={reduceMotion()}
                 class="flex-1 min-h-0"
                 graphId={props.scope.graphId()}
                 selectedOid={props.scope.selectedCommitOid()}
@@ -366,6 +372,13 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
             >
               {() => {
                 if (!hasCommitDiff()) return null;
+                if (waitingForFile()) {
+                  return (
+                    <View class={`flex-1 items-center justify-center ${palette().canvas}`}>
+                      <Text class={`text-[12px] ${palette().textMuted}`}>{() => t("cd.loading")}</Text>
+                    </View>
+                  );
+                }
                 return (
                   <View class={`flex-1 flex-col min-h-0 ${palette().canvas}`}>
                     <View
@@ -456,6 +469,7 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
                           <ImageDiffView diff={() => props.scope.commitImageDiff()} />
                         ) : (
                           <NativeDiffView
+                            reduceMotion={reduceMotion()}
                             class="flex-1 min-h-0"
                             sessionId={props.scope.commitDiffSessionId()}
                             layout={diffLayout()}

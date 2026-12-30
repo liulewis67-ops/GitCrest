@@ -1000,6 +1000,7 @@ pub struct ConflictBuffer {
     regions: Option<Vec<Merge3Region>>,
     undo_stack: Vec<String>,
     redo_stack: Vec<String>,
+    revision: u64,
 }
 
 impl ConflictBuffer {
@@ -1028,11 +1029,16 @@ impl ConflictBuffer {
             regions,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
+            revision: 0,
         }
     }
 
     pub fn blocks(&self) -> Vec<ConflictBlock> {
         find_conflict_blocks(&self.merged_normalized)
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// Return 0-based line indices highlighted in `ours_normalized` and `theirs_normalized`
@@ -1126,6 +1132,7 @@ impl ConflictBuffer {
         let prev = std::mem::replace(&mut self.merged_normalized, next_normalized);
         self.undo_stack.push(prev);
         self.redo_stack.clear();
+        self.revision = self.revision.wrapping_add(1);
     }
 
     /// Accept `Ours`, `Theirs`, or `Both` for the 1-based conflict block `block_index`
@@ -1172,6 +1179,7 @@ impl ConflictBuffer {
         };
         let current = std::mem::replace(&mut self.merged_normalized, prev);
         self.redo_stack.push(current);
+        self.revision = self.revision.wrapping_add(1);
         true
     }
 
@@ -1181,6 +1189,7 @@ impl ConflictBuffer {
         };
         let current = std::mem::replace(&mut self.merged_normalized, next);
         self.undo_stack.push(current);
+        self.revision = self.revision.wrapping_add(1);
         true
     }
 
@@ -1205,6 +1214,21 @@ impl ConflictBuffer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn revision_tracks_edits_and_history_but_not_noops() {
+        let mut buf = ConflictBuffer::new("one", "two", None, "one");
+        buf.apply_text("one".into());
+        assert_eq!(buf.revision(), 0);
+        buf.apply_text("two".into());
+        assert_eq!(buf.revision(), 1);
+        assert!(buf.undo());
+        assert_eq!(buf.revision(), 2);
+        assert!(buf.redo());
+        assert_eq!(buf.revision(), 3);
+        assert!(!buf.redo());
+        assert_eq!(buf.revision(), 3);
+    }
 
     #[test]
     fn mixed_crlf_lf_and_eof_newline_survive_conflict_resolution_round_trip() {

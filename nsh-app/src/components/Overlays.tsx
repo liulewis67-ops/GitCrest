@@ -206,7 +206,7 @@ export function ContextMenu(props: ContextMenuProps) {
       widthClass={props.widthClass ?? "w-60"}
       align={props.align ?? "right"}
     >
-      <Scroll class="max-h-[420px]">
+      <Scroll smoothWheel class="max-h-[420px]">
         <View class="flex-col gap-0.5">
           {() => {
             const p = palette();
@@ -351,7 +351,7 @@ export function SearchableSelect(props: SearchableSelectProps) {
             onChange={({ value }: { value: string }) => query.set(value)}
           />
         </View>
-        <Scroll class="max-h-60 mt-1">
+        <Scroll smoothWheel class="max-h-60 mt-1">
           {() => {
             const list = filtered();
             if (list.length === 0) {

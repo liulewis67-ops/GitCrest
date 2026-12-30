@@ -1,13 +1,13 @@
+use super::wheel::ListScroll;
 use std::{
     collections::HashSet,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, RwLock, Weak},
 };
 
 use gitcrest_core::layout::BlockChoice;
 use gpui_kit::{
     AnyElement, App, AppContext, Entity, FocusHandle, InteractiveElement, IntoElement,
-    ParentElement, ScrollStrategy, SharedString, Styled, Subscription, UniformListScrollHandle,
-    Window,
+    ParentElement, ScrollStrategy, SharedString, Styled, Subscription, Window,
     component::{
         Sizable,
         button::{Button, ButtonVariants},
@@ -22,21 +22,34 @@ use serde_json::{Value, json};
 
 use crate::{
     bridge::notify_conflict_changed,
-    sessions::SESSIONS,
+    sessions::{ConflictSessionData, SESSIONS},
     theme::{NativeThemePalette, current_code_font_family, current_palette, ui_text},
 };
 
 pub const NAME: &str = "gitcrest.conflictView";
 
+// Ours/theirs never change during an edit. A reload can replace the
+// underlying session without changing its ID, so track the allocation.
+struct ConflictRows {
+    session: Weak<RwLock<ConflictSessionData>>,
+    ours: Arc<Vec<SharedString>>,
+    theirs: Arc<Vec<SharedString>>,
+    ours_hl: Arc<HashSet<usize>>,
+    theirs_hl: Arc<HashSet<usize>>,
+    anchors: Arc<Vec<(usize, usize)>>,
+    revision: Option<u64>,
+    block_lines: Vec<usize>,
+}
+
 pub struct NativeConflictView {
     context: ComponentContext,
     session_id: String,
-    synced_revision: u64,
+    rows: Option<ConflictRows>,
     merged_input: Option<Entity<EditorState>>,
     _input_sub: Option<Subscription>,
     last_synced_text: Arc<Mutex<String>>,
-    ours_scroll: UniformListScrollHandle,
-    theirs_scroll: UniformListScrollHandle,
+    ours_scroll: ListScroll,
+    theirs_scroll: ListScroll,
     active_block: Arc<Mutex<usize>>,
     compact_show_theirs: Arc<Mutex<bool>>,
     ui_rev: Option<Entity<u64>>,
@@ -48,12 +61,12 @@ impl NativeConflictView {
         Box::new(Self {
             context,
             session_id: String::new(),
-            synced_revision: 0,
+            rows: None,
             merged_input: None,
             _input_sub: None,
             last_synced_text: Arc::new(Mutex::new(String::new())),
-            ours_scroll: UniformListScrollHandle::new(),
-            theirs_scroll: UniformListScrollHandle::new(),
+            ours_scroll: ListScroll::default(),
+            theirs_scroll: ListScroll::default(),
             active_block: Arc::new(Mutex::new(1)),
             compact_show_theirs: Arc::new(Mutex::new(false)),
             ui_rev: None,
@@ -138,10 +151,18 @@ impl NativeComponent for NativeConflictView {
 
     fn set_prop(&mut self, name: &str, value: Option<&Value>, _: &mut Window, _: &mut App) {
         match name {
+            "reduceMotion" => {
+                let reduced = value.and_then(Value::as_bool).unwrap_or(false);
+                self.ours_scroll.reduce_motion(reduced);
+                self.theirs_scroll.reduce_motion(reduced);
+            }
             "sessionId" => {
                 let next = value.and_then(Value::as_str).unwrap_or("").to_owned();
                 if next != self.session_id {
+                    self.ours_scroll.cancel();
+                    self.theirs_scroll.cancel();
                     self.session_id = next;
+                    self.rows = None;
                     self.merged_input = None;
                     self._input_sub = None;
                     *self
@@ -150,9 +171,6 @@ impl NativeComponent for NativeConflictView {
                         .unwrap_or_else(|e| e.into_inner()) = String::new();
                     *self.active_block.lock().unwrap_or_else(|e| e.into_inner()) = 1;
                 }
-            }
-            "revision" => {
-                self.synced_revision = value.and_then(Value::as_u64).unwrap_or(0);
             }
             _ => {}
         }
@@ -193,47 +211,43 @@ impl NativeComponent for NativeConflictView {
             );
         };
 
-        let (
-            ours_lines,
-            theirs_lines,
-            ours_hl,
-            theirs_hl,
-            anchors,
-            merged_text,
-            blocks,
-            can_undo,
-            can_redo,
-        ) = {
-            let guard = session_arc.read().unwrap_or_else(|e| e.into_inner());
-            let (ours_hl, theirs_hl, anchors) = guard.buffer.side_highlights();
-            (
+        let guard = session_arc.read().unwrap_or_else(|e| e.into_inner());
+        let buffer = &guard.buffer;
+        if self
+            .rows
+            .as_ref()
+            .is_none_or(|rows| rows.session.as_ptr() != Arc::as_ptr(&session_arc))
+        {
+            let lines = |s: &str| {
                 Arc::new(
-                    guard
-                        .buffer
-                        .ours_normalized
-                        .lines()
-                        .map(str::to_owned)
-                        .collect::<Vec<_>>(),
-                ),
-                Arc::new(
-                    guard
-                        .buffer
-                        .theirs_normalized
-                        .lines()
-                        .map(str::to_owned)
-                        .collect::<Vec<_>>(),
-                ),
-                Arc::new(ours_hl),
-                Arc::new(theirs_hl),
-                Arc::new(anchors),
-                guard.buffer.merged_normalized.clone(),
-                guard.buffer.blocks(),
-                guard.buffer.can_undo(),
-                guard.buffer.can_redo(),
-            )
-        };
-
-        let blocks_count = blocks.len();
+                    s.lines()
+                        .map(|line| SharedString::from(line.to_owned()))
+                        .collect(),
+                )
+            };
+            let (ours_hl, theirs_hl, anchors) = buffer.side_highlights();
+            self.rows = Some(ConflictRows {
+                session: Arc::downgrade(&session_arc),
+                ours: lines(&buffer.ours_normalized),
+                theirs: lines(&buffer.theirs_normalized),
+                ours_hl: Arc::new(ours_hl),
+                theirs_hl: Arc::new(theirs_hl),
+                anchors: Arc::new(anchors),
+                revision: None,
+                block_lines: Vec::new(),
+            });
+        }
+        let rows = self.rows.as_mut().unwrap();
+        let changed = rows.revision != Some(buffer.revision());
+        if changed {
+            rows.block_lines = buffer.blocks().iter().map(|b| b.line).collect();
+            rows.revision = Some(buffer.revision());
+        }
+        let merged_text = changed.then(|| buffer.merged_normalized.clone());
+        let can_undo = buffer.can_undo();
+        let can_redo = buffer.can_redo();
+        drop(guard);
+        let blocks_count = rows.block_lines.len();
         let active_block_idx = {
             let mut active = self.active_block.lock().unwrap_or_else(|e| e.into_inner());
             if blocks_count == 0 {
@@ -243,13 +257,16 @@ impl NativeComponent for NativeConflictView {
             }
             *active
         };
-        let active_line = blocks
-            .iter()
-            .find(|b| b.index == active_block_idx)
-            .map(|b| b.line)
+        let active_line = rows
+            .block_lines
+            .get(active_block_idx.saturating_sub(1))
+            .copied()
             .unwrap_or(0);
 
-        self.ensure_editor(window, cx, &merged_text);
+        if let Some(text) = merged_text {
+            self.ensure_editor(window, cx, &text);
+        }
+        let rows = self.rows.as_ref().unwrap();
         let editor_entity = self.merged_input.clone().unwrap();
 
         let make_action_btn =
@@ -327,8 +344,8 @@ impl NativeComponent for NativeConflictView {
             "conflict-ours-list",
             ui_text("当前版本 (Ours)", "Current (Ours)"),
             rgb(pal.accent),
-            Arc::clone(&ours_lines),
-            Arc::clone(&ours_hl),
+            Arc::clone(&rows.ours),
+            Arc::clone(&rows.ours_hl),
             self.ours_scroll.clone(),
             pane_hdr,
             border_col,
@@ -343,8 +360,8 @@ impl NativeComponent for NativeConflictView {
             "conflict-theirs-list",
             ui_text("传入版本 (Theirs)", "Incoming (Theirs)"),
             rgb(pal.green),
-            Arc::clone(&theirs_lines),
-            Arc::clone(&theirs_hl),
+            Arc::clone(&rows.theirs),
+            Arc::clone(&rows.theirs_hl),
             self.theirs_scroll.clone(),
             pane_hdr,
             border_col,
@@ -436,14 +453,14 @@ impl NativeComponent for NativeConflictView {
         let ui_rev_prev = ui_rev.clone();
         let ours_scroll_prev = self.ours_scroll.clone();
         let theirs_scroll_prev = self.theirs_scroll.clone();
-        let anchors_prev = Arc::clone(&anchors);
+        let anchors_prev = Arc::clone(&rows.anchors);
         let ctx_prev = self.context.clone();
 
         let active_next_ref = Arc::clone(&self.active_block);
         let ui_rev_next = ui_rev.clone();
         let ours_scroll_next = self.ours_scroll.clone();
         let theirs_scroll_next = self.theirs_scroll.clone();
-        let anchors_next = Arc::clone(&anchors);
+        let anchors_next = Arc::clone(&rows.anchors);
         let ctx_next = self.context.clone();
 
         let compact_toggle_ref = Arc::clone(&self.compact_show_theirs);
@@ -661,9 +678,9 @@ fn render_virtual_readonly_pane(
     list_id: &'static str,
     title: &'static str,
     dot_color: gpui_kit::Rgba,
-    lines: Arc<Vec<String>>,
+    lines: Arc<Vec<SharedString>>,
     highlights: Arc<HashSet<usize>>,
-    scroll_handle: UniformListScrollHandle,
+    scroll_handle: ListScroll,
     hdr_bg: gpui_kit::Rgba,
     border_col: gpui_kit::Rgba,
     fg: gpui_kit::Rgba,
@@ -674,13 +691,10 @@ fn render_virtual_readonly_pane(
     row_h: f32,
 ) -> gpui_kit::Div {
     let line_count = lines.len();
-    let lines_ref = Arc::clone(&lines);
-    let hl_ref = Arc::clone(&highlights);
-    let mut list = uniform_list(list_id, line_count, move |range, _, _| {
+    let list = uniform_list(list_id, line_count, move |range, _, _| {
         range
             .map(|idx| {
-                let text = lines_ref.get(idx).cloned().unwrap_or_default();
-                let is_changed = hl_ref.contains(&idx);
+                let is_changed = highlights.contains(&idx);
                 div()
                     .h(px(row_h))
                     .w_full()
@@ -707,17 +721,14 @@ fn render_virtual_readonly_pane(
                             .overflow_hidden()
                             .whitespace_nowrap()
                             .text_color(fg)
-                            .child(SharedString::from(text)),
+                            .child(lines[idx].clone()),
                     )
                     .into_any_element()
             })
             .collect()
     })
-    .size_full()
-    .track_scroll(&scroll_handle);
-    if crate::is_overlay_active_for("conflict") {
-        list = list.overflow_y_hidden();
-    }
+    .size_full();
+    let list = scroll_handle.track(list, crate::is_overlay_active_for("conflict"));
 
     div()
         .flex_1()

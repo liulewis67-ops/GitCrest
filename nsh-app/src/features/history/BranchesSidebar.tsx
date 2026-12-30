@@ -430,7 +430,7 @@ export function BranchesSidebar(props: BranchesSidebarProps) {
       </View>
 
       {/* Scrollable Sections */}
-      <Scroll class="flex-1 min-h-0 px-2 pb-3">
+      <Scroll smoothWheel class="flex-1 min-h-0 px-2 pb-3">
         {/* All Branches Reset Row */}
         <View
           onPress={() => {

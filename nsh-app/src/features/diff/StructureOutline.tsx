@@ -33,7 +33,7 @@ export function StructureOutline(props: StructureOutlineProps) {
         ) : null}
       </View>
 
-      <Scroll class="flex-1 min-h-0 p-1.5">
+      <Scroll smoothWheel class="flex-1 min-h-0 p-1.5">
         {() => {
           const list = props.items();
           if (list.length === 0) {

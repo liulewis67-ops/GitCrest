@@ -927,7 +927,7 @@ export function Phase3Dialogs() {
             />
           </View>
 
-          <Scroll class="max-h-80">
+          <Scroll smoothWheel class="max-h-80">
             {() => {
               const dlg = activeDialog();
               if (dlg?.kind !== "reflog") return null;
@@ -1153,7 +1153,7 @@ export function Phase3Dialogs() {
                     />
                   </View>
 
-                  <Scroll class={`max-h-72 rounded border ${palette().border}`}>
+                  <Scroll smoothWheel class={`max-h-72 rounded border ${palette().border}`}>
                     {compareResult()!.files.length === 0 ? (
                       <View class="p-4 items-center">
                         <Text class={`text-[12px] ${palette().textMuted}`}>
@@ -1251,7 +1251,7 @@ export function Phase3Dialogs() {
           </View>
         }
       >
-        <Scroll class="max-h-64">
+        <Scroll smoothWheel class="max-h-64">
           {() => {
             if (submodulesLoading()) {
               return (
@@ -1449,7 +1449,7 @@ export function Phase3Dialogs() {
                 <Text class={`text-[12.5px] font-mono ${palette().textSecondary}`}>{d.detail}</Text>
               ) : null}
               {d.targets && d.targets.length > 0 ? (
-                <Scroll class="max-h-40">
+                <Scroll smoothWheel class="max-h-40">
                   <View
                     class={`p-2.5 rounded-[6px] border ${palette().border} ${palette().surfaceSoft} flex-col gap-1`}
                   >

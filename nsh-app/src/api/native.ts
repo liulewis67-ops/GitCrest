@@ -66,6 +66,7 @@ export interface StatusRowDto {
 
 export interface StatusSummaryDto {
   repoId: string;
+  rowsRevision: number;
   totalFiles: number;
   visibleRows: number;
   stagedCount: number;
@@ -1215,6 +1216,7 @@ export const GitCrest = nativeCore.GitCrest;
 
 export const NativeDiffView = nativeComponent<
   {
+    reduceMotion: boolean;
     sessionId: string;
     layout: "split" | "unified";
     interactiveStaging: boolean;
@@ -1228,6 +1230,7 @@ export const NativeDiffView = nativeComponent<
   }
 >("gitcrest.diffView", {
   props: [
+    "reduceMotion",
     "sessionId",
     "layout",
     "interactiveStaging",
@@ -1239,7 +1242,7 @@ export const NativeDiffView = nativeComponent<
 });
 
 export const NativeCommitGraph = nativeComponent<
-  { graphId: string; selectedOid: string },
+  { reduceMotion: boolean; graphId: string; selectedOid: string },
   {
     selectCommit: {
       oid: string;
@@ -1266,7 +1269,7 @@ export const NativeCommitGraph = nativeComponent<
     };
   }
 >("gitcrest.commitGraph", {
-  props: ["graphId", "selectedOid"],
+  props: ["reduceMotion", "graphId", "selectedOid"],
   events: ["selectCommit", "contextCommit"],
 });
 
@@ -1281,21 +1284,21 @@ export interface UpdateStatusDto {
 }
 
 export const NativeConflictView = nativeComponent<
-  { sessionId: string; revision: number },
+  { reduceMotion: boolean; sessionId: string; revision: number },
   {
     dirtyChange: { dirty: boolean; remainingBlocks: number };
     activeBlockChange: { blockIndex: number };
   }
 >("gitcrest.conflictView", {
-  props: ["sessionId", "revision"],
+  props: ["reduceMotion", "sessionId", "revision"],
   events: ["dirtyChange", "activeBlockChange"],
 });
 
 export const NativeLogConsole = nativeComponent<
-  { consoleId: string; revision: number; followTail?: boolean },
+  { reduceMotion: boolean; consoleId: string; revision: number; followTail?: boolean },
   Record<string, never>
 >("gitcrest.logConsole", {
-  props: ["consoleId", "revision", "followTail"],
+  props: ["reduceMotion", "consoleId", "revision", "followTail"],
   events: [],
 });
 

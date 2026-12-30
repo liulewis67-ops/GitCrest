@@ -761,7 +761,7 @@ function BranchPickerPanel(props: { repoId: string }) {
       </View>
 
       {/* Scrollable Choices */}
-      <Scroll style={{ maxHeight: 360 }} class="p-1.5">
+      <Scroll smoothWheel style={{ maxHeight: 360 }} class="p-1.5">
         {() => {
           const p = palette();
           const q = filter().trim();
@@ -1260,7 +1260,7 @@ function WorktreePickerPanel(props: { repoId: string }) {
       </View>
 
       {/* Scrollable Worktree List */}
-      <Scroll style={{ maxHeight: 360 }} class="p-1.5">
+      <Scroll smoothWheel style={{ maxHeight: 360 }} class="p-1.5">
         {() => {
           const p = palette();
           const mains = mainTrees();

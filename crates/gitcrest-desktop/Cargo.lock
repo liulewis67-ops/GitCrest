@@ -2816,6 +2816,7 @@ dependencies = [
  "gitcrest-core",
  "gitcrest-syntax",
  "gpui-kit",
+ "log",
  "nsh-core",
  "nsh-platform-gpui",
  "reqwest",

@@ -2,7 +2,7 @@
 // Supports WorkingTree / Index / Commit / Range scopes, sibling tab discovery (up to 100 tabs),
 // live tab push from Main Window via `host.on("diffTab")`, ImageDiff, Blame, and AST StructureOutline.
 
-import { computed, effect, host, keymap, Scroll, signal, Text, View } from "nsh";
+import { computed, effect, host, keymap, Scroll, reduceMotion, signal, Text, View } from "nsh";
 import {
   GitCrest,
   isComparableImagePath,
@@ -430,7 +430,7 @@ export function DiffWindowApp(props: { initial: DiffWindowParams }) {
       {() =>
         tabs().length > 1 ? (
           <View class={`h-[36px] flex-row items-end px-2.5 border-b ${palette().border} ${palette().canvas}`}>
-            <Scroll horizontal class="flex-1 min-w-0 h-full">
+            <Scroll smoothWheel horizontal class="flex-1 min-w-0 h-full">
               <Tabs
                 variant="document"
                 items={() =>
@@ -493,6 +493,7 @@ export function DiffWindowApp(props: { initial: DiffWindowParams }) {
               <ImageDiffView diff={() => imageDiff()} />
             ) : (
               <NativeDiffView
+                reduceMotion={reduceMotion()}
                 class="flex-1 min-h-0"
                 sessionId={sessionId()}
                 layout={diffLayout()}

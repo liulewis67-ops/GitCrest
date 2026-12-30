@@ -109,6 +109,7 @@ export function ConflictSuggestionPanel(props: {
                 </Text>
               </View>
               <Scroll
+                smoothWheel
                 class={`flex-1 min-h-0 rounded-md border p-2 ${palette().border} ${palette().canvas}`
                 }
               >

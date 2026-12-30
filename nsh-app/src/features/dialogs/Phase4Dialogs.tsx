@@ -551,7 +551,7 @@ export function Phase4Dialogs() {
                 <Badge label={p.canStart ? "Clean" : "Blocked"} tone={p.canStart ? "success" : "danger"} />
               </View>
 
-              <Scroll class="max-h-64">
+              <Scroll smoothWheel class="max-h-64">
                 <View class="flex-col gap-1.5">
                   {items.map((item, idx) => (
                     <View
@@ -714,7 +714,7 @@ export function Phase4Dialogs() {
                   </View>
 
                   {p.affectedPaths.length > 0 ? (
-                    <Scroll class="max-h-36">
+                    <Scroll smoothWheel class="max-h-36">
                       <View class="flex-col gap-0.5">
                         {p.affectedPaths.slice(0, 30).map((path) => (
                           <Text class={`text-[12px] font-mono ${palette().textSecondary}`}>
@@ -958,7 +958,7 @@ export function Phase4Dialogs() {
                   </View>
 
                   {p.commitsToPush.length > 0 ? (
-                    <Scroll class="max-h-32">
+                    <Scroll smoothWheel class="max-h-32">
                       <View class="flex-col gap-1">
                         {p.commitsToPush.slice(0, 12).map((c) => (
                           <Text class={`text-[12px] font-mono ${palette().textSecondary}`}>
@@ -1023,7 +1023,7 @@ export function Phase4Dialogs() {
             <View class="flex-col gap-3">
               {remError() ? <Text class={`text-[12px] ${palette().dangerText}`}>{remError()}</Text> : null}
 
-              <Scroll class="max-h-56">
+              <Scroll smoothWheel class="max-h-56">
                 <View class="flex-col gap-1.5">
                   {list?.remotes.map((r) => (
                     <View
@@ -1483,6 +1483,7 @@ export function Phase4Dialogs() {
                 </View>
               ) : (
                 <Scroll
+                  smoothWheel
                   class={`max-h-[240px] rounded-[6px] border ${palette().border} ${palette().canvas} p-1.5`}
                 >
                   <View class="flex-col gap-0.5">
@@ -1752,6 +1753,7 @@ export function Phase4Dialogs() {
                 </View>
 
                 <Scroll
+                  smoothWheel
                   class={`max-h-[190px] rounded-[6px] border ${palette().border} ${palette().canvas} p-1.5`}
                 >
                   <View class="flex-col gap-0.5">

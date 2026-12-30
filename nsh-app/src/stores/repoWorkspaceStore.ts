@@ -39,6 +39,7 @@ const VIEWPORT_SLICE_SIZE = 100;
 function emptyStatusSummary(repoId: string): StatusSummaryDto {
   return {
     repoId,
+    rowsRevision: 0,
     totalFiles: 0,
     visibleRows: 0,
     stagedCount: 0,
@@ -462,18 +463,21 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     const run = (async () => {
       try {
         const next = await GitCrest.refreshStatus(repoId, force);
-        statusSummary.set(next);
-        syncViewport();
+        if (next.rowsRevision !== statusSummary().rowsRevision) {
+          statusSummary.set(next);
+          syncViewport();
+        }
         const activePath = selectedFilePath();
         if (activePath) {
           if (next.totalFiles === 0) {
+            ++fileDiffRequestSeq;
             selectedFilePath.set("");
             diffSessionId.set("");
             imageDiff.set(null);
             diffOutline.set([]);
             diffStats.set({ rows: 0, added: 0, removed: 0, buildMs: 0 });
-          } else {
-            // Re-hydrate diff session in case Rust invalidated working-tree LRU cache during status refresh.
+          } else if (!trailingStatusDirty) {
+            // Text may have changed even if the status codes stayed the same.
             void openFileDiff(activePath, diffScope(), true);
           }
         }
@@ -937,12 +941,15 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
 
   async function inspectCommit(oid: string) {
     if (!repoId || !oid) return;
+    if (selectedCommitOid() === oid && commitDetailLoading()) return;
     const seq = ++inspectSeq;
     const prevFilePath = selectedCommitFilePath();
     selectedCommitOid.set(oid);
     commitDetailLoading.set(true);
     commitDetailError.set("");
     if (selectedCommitDetail()?.oid !== oid) {
+      // Invalidate the previous patch before awaiting the new detail.
+      ++commitDiffRequestSeq;
       selectedCommitDetail.set(null);
       selectedCommitFilePath.set("");
       commitDiffSessionId.set("");
@@ -953,13 +960,15 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
       if (seq !== inspectSeq) return;
       selectedCommitDetail.set(detail);
       selectedCommitSubject.set(detail.message.split("\n")[0] ?? "");
-      commitDetailLoading.set(false);
       // Match v0.1.13 `CommitChanges`: preserve open file if touched by this commit, else open first file.
       const nextFile =
         detail.files.find((f) => f.path === prevFilePath)?.path ?? detail.files[0]?.path ?? "";
       if (nextFile) {
-        await openCommitFileDiff(oid, nextFile);
+        const opening = openCommitFileDiff(oid, nextFile);
+        commitDetailLoading.set(false);
+        await opening;
       } else {
+        commitDetailLoading.set(false);
         selectedCommitFilePath.set("");
         commitDiffSessionId.set("");
         commitImageDiff.set(null);
@@ -974,25 +983,26 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
   }
 
   async function openCommitFileDiff(oid: string, path: string, force = false) {
-    if (!repoId || !oid || !path) return;
+    if (!repoId || !oid || !path || selectedCommitOid() !== oid) return;
     if (
       !force &&
       selectedCommitFilePath() === path &&
-      selectedCommitOid() === oid &&
       (commitDiffSessionId() !== "" || commitImageDiff() !== null)
     ) {
       return;
     }
     const reqSeq = ++commitDiffRequestSeq;
     selectedCommitFilePath.set(path);
+    const isCurrent = () =>
+      reqSeq === commitDiffRequestSeq && selectedCommitFilePath() === path && selectedCommitOid() === oid;
     if (isComparableImagePath(path)) {
       try {
         const img = await GitCrest.readImageDiff(repoId, path, "commit", oid, false);
-        if (reqSeq !== commitDiffRequestSeq) return;
+        if (!isCurrent()) return;
         commitImageDiff.set(img);
         commitDiffSessionId.set("");
       } catch (err) {
-        if (reqSeq !== commitDiffRequestSeq) return;
+        if (!isCurrent()) return;
         commitImageDiff.set(null);
         pushNotice("error", formatCoreError(err));
       }
@@ -1003,10 +1013,10 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     }
     try {
       const res = await GitCrest.openCommitFileDiff(repoId, oid, path, fullFileDiffMode(), false);
-      if (reqSeq !== commitDiffRequestSeq) return;
+      if (!isCurrent()) return;
       commitDiffSessionId.set(res.sessionId);
     } catch (err) {
-      if (reqSeq !== commitDiffRequestSeq) return;
+      if (!isCurrent()) return;
       pushNotice("error", formatCoreError(err));
     }
   }

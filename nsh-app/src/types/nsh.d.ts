@@ -29,6 +29,7 @@ declare module "nsh" {
   export function computed<T>(fn: () => T): Accessor<T>;
   export function effect(fn: () => void | (() => void)): () => void;
   export function untracked<T>(fn: () => T): T;
+  export function reduceMotion(): boolean;
   export function mount(root: () => unknown): void;
 
   export interface NshHost {
@@ -71,6 +72,7 @@ declare module "nsh" {
 
   export interface ScrollProps extends BaseViewProps {
     horizontal?: boolean;
+    smoothWheel?: boolean;
     onScroll?: (event: any) => void;
   }
 

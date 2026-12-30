@@ -137,6 +137,27 @@ pub struct CommitGraphData {
     pub layout_ms: f64,
 }
 
+impl CommitGraphData {
+    /// Resolve loaded children in display order. A filtered-out parent can
+    /// have a placeholder edge to the next row, so check the real OID too.
+    pub fn child_oids(&self, row: usize) -> Vec<&str> {
+        let oid = &self.nodes[row].oid;
+        let mut children: Vec<_> = self
+            .layout
+            .query_visible_edges(row, row)
+            .into_iter()
+            .filter(|edge| edge.to == row && self.nodes[edge.from].parents.contains(oid))
+            .map(|edge| edge.from)
+            .collect();
+        children.sort_unstable();
+        children.dedup();
+        children
+            .into_iter()
+            .map(|i| self.nodes[i].oid.as_str())
+            .collect()
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct ConflictSessionData {
     pub session_id: String,
@@ -947,6 +968,22 @@ mod tests {
             "[Phase 1 Bench] 10k-line Rust Rope Diff + Tree-sitter highlight build: {:.2}ms",
             diff.build_ms
         );
+    }
+
+    #[test]
+    fn indexed_children_match_loaded_parent_links_in_display_order() {
+        let mut graph = build_benchmark_graph("filtered".to_owned(), 200);
+        // A missing parent gets a placeholder edge to row 1 in the layout.
+        graph.nodes[0].parents[0] = "not-in-page".to_owned();
+        for row in 0..graph.nodes.len() {
+            let expected: Vec<_> = graph
+                .nodes
+                .iter()
+                .filter(|node| node.parents.contains(&graph.nodes[row].oid))
+                .map(|node| node.oid.as_str())
+                .collect();
+            assert_eq!(graph.child_oids(row), expected);
+        }
     }
 
     #[test]

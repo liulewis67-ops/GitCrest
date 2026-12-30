@@ -214,8 +214,18 @@ pub struct CommitMessageSuggestion {
 /// In-process GitCrest core runtime with zero HTTP/Axum/TCP loopback overhead.
 pub struct CoreEngine {
     state: AppState,
+    // Keep only the parent of the most recently inspected commit. The NSH
+    // inspector immediately requests a patch through a new scoped handle.
+    inspected_commit: Mutex<Option<InspectedCommit>>,
     watcher_shutdown: watch::Sender<bool>,
     watcher_task: Mutex<Option<JoinHandle<()>>>,
+}
+
+struct InspectedCommit {
+    repo_id: String,
+    path: PathBuf,
+    oid: String,
+    first_parent: Option<String>,
 }
 
 impl CoreEngine {
@@ -248,6 +258,7 @@ impl CoreEngine {
 
         Ok(Arc::new(Self {
             state,
+            inspected_commit: Mutex::new(None),
             watcher_shutdown,
             watcher_task: Mutex::new(watcher_task),
         }))
@@ -654,7 +665,27 @@ impl ScopedCoreHandle {
             .repository_targets
             .task_target(repo_id)
             .await?;
-        Ok(history::read_commit(repo_id.to_owned(), &target.repository_path, oid).await?)
+        self.inspect_at(repo_id, target.repository_path, oid).await
+    }
+
+    async fn inspect_at(
+        &self,
+        repo_id: &str,
+        path: PathBuf,
+        oid: &str,
+    ) -> Result<CommitDetail, EngineError> {
+        let detail = history::read_commit(repo_id.to_owned(), &path, oid).await?;
+        *self
+            .engine
+            .inspected_commit
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(InspectedCommit {
+            repo_id: repo_id.to_owned(),
+            path,
+            oid: detail.oid.clone(),
+            first_parent: detail.parents.first().cloned(),
+        });
+        Ok(detail)
     }
 
     /// Read lightweight refs snapshot (HEAD, branches, tags) for commit graph decoration.
@@ -755,10 +786,9 @@ impl ScopedCoreHandle {
 
     pub async fn list_tasks(&self) -> Result<Vec<TaskSnapshot>, EngineError> {
         self.require_main_write()?;
-        let _ = crate::features::workflows::recovery::reconcile_stale_waiting_tasks(
-            &self.engine.state,
-        )
-        .await;
+        let _ =
+            crate::features::workflows::recovery::reconcile_stale_waiting_tasks(&self.engine.state)
+                .await;
         Ok(self.engine.state.tasks.list().await)
     }
 
@@ -794,13 +824,34 @@ impl ScopedCoreHandle {
             .repository_targets
             .task_target(repo_id)
             .await?;
-        let commit = history::read_commit(repo_id.to_owned(), &target.repository_path, oid).await?;
+        // Check the capability and resolve the current repository first. Only
+        // reuse a parent read by the core, never one supplied by the UI.
+        // Some(None) is a cached root commit. Release the lock before Git I/O.
+        let cached = self
+            .engine
+            .inspected_commit
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .filter(|entry| {
+                entry.repo_id == repo_id && entry.path == target.repository_path && entry.oid == oid
+            })
+            .map(|entry| entry.first_parent.clone());
+        let parent = match cached {
+            Some(parent) => parent,
+            None => self
+                .inspect_at(repo_id, target.repository_path.clone(), oid)
+                .await?
+                .parents
+                .into_iter()
+                .next(),
+        };
         Ok(diff::read_commit_file(
             &self.engine.state.git_commands,
             repo_id.to_owned(),
             &target.repository_path,
             oid,
-            commit.parents.first().map(String::as_str),
+            parent.as_deref(),
             relative_path,
             context,
         )
@@ -2130,6 +2181,28 @@ mod tests {
 
         // Phase 3 in-process operations & DiffReadOnly capability enforcement.
         let init_oid = history.commits[0].oid.clone();
+        let detail = main
+            .read_commit_detail(&first.repository.repo_id, &init_oid)
+            .await
+            .unwrap();
+        assert!(detail.parents.is_empty());
+        assert!(matches!(
+            diff_win
+                .read_commit_file_diff("other-repo", &init_oid, "README.md", DiffContext::Hunks)
+                .await,
+            Err(EngineError::PermissionDenied(_))
+        ));
+        assert!(matches!(
+            diff_win
+                .read_commit_file_diff(
+                    &first.repository.repo_id,
+                    "not-an-oid",
+                    "README.md",
+                    DiffContext::Hunks
+                )
+                .await,
+            Err(EngineError::History(HistoryError::InvalidCommit))
+        ));
         let commit_diff = diff_win
             .read_commit_file_diff(
                 &first.repository.repo_id,

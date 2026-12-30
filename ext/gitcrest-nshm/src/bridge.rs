@@ -626,6 +626,7 @@ impl GitCrest {
         if !can_read_repo_soft(&repo_id) {
             return StatusSummaryDto {
                 repo_id,
+                rows_revision: 0,
                 total_files: 0,
                 visible_rows: 0,
                 staged_count: 0,

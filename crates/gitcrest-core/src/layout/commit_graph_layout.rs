@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 const EDGE_BUCKET_SIZE: usize = 64;
 const ACTIVE_CHECKPOINT_STRIDE: usize = 256;
@@ -349,16 +349,12 @@ impl IncrementalCommitGraphLayout {
         let clamped_last = last_row.min(self.commit_count - 1);
         let start_bucket = first_row / EDGE_BUCKET_SIZE;
         let end_bucket = clamped_last / EDGE_BUCKET_SIZE;
-        let mut seen: HashSet<(usize, usize)> = HashSet::new();
         let mut result = Vec::new();
         for bucket in start_bucket..=end_bucket {
             let Some(refs) = self.edge_buckets.get(&bucket) else {
                 continue;
             };
             for &(from, edge_idx) in refs {
-                if !seen.insert((from, edge_idx)) {
-                    continue;
-                }
                 let Some(edge) = self
                     .edges_by_from
                     .get(from)
@@ -369,7 +365,12 @@ impl IncrementalCommitGraphLayout {
                 };
                 let e_first = edge.from.min(edge.to);
                 let e_last = edge.from.max(edge.to);
-                if e_last >= first_row && e_first <= last_row {
+                // Each edge occurs once in every bucket it spans. Only emit
+                // it in the first overlapping bucket, without a per-row set.
+                if bucket == start_bucket.max(e_first / EDGE_BUCKET_SIZE)
+                    && e_last >= first_row
+                    && e_first <= clamped_last
+                {
                     result.push(edge);
                 }
             }
@@ -650,6 +651,31 @@ mod tests {
         assert!(visible
             .iter()
             .all(|e| e.from.max(e.to) >= 200 && e.from.min(e.to) <= 240));
+    }
+
+    #[test]
+    fn bucket_queries_match_full_scan_even_across_page_repairs() {
+        let nodes = synthetic_dag(512);
+        let mut layout = IncrementalCommitGraphLayout::new();
+        for count in [65, 180, 512] {
+            layout.update(&nodes[..count]);
+            for (first, last) in [(0, 511), (63, 64), (64, 64), (64, 190), (111, 280)] {
+                let mut expected = layout
+                    .edges_by_from
+                    .iter()
+                    .flatten()
+                    .copied()
+                    .filter(|e| {
+                        e.from.min(e.to) <= last.min(count - 1) && e.from.max(e.to) >= first
+                    })
+                    .collect::<Vec<_>>();
+                let mut actual = layout.query_visible_edges(first, last);
+                for edges in [&mut expected, &mut actual] {
+                    edges.sort_by_key(|e| (e.from, e.to, e.merge));
+                }
+                assert_eq!(actual, expected);
+            }
+        }
     }
 
     #[test]

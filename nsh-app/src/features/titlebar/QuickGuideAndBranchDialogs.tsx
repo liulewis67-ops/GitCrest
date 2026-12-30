@@ -92,7 +92,7 @@ export function QuickGuideAndBranchDialogs() {
               onChange={({ value }: { value: string }) => guideQuery.set(value)}
             />
           </View>
-          <Scroll class="max-h-[380px]">
+          <Scroll smoothWheel class="max-h-[380px]">
             {() => {
               const q = guideQuery().trim().toLowerCase();
               const prefs = shortcutPreferences();

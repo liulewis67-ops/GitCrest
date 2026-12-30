@@ -73,7 +73,7 @@ export function Dialog(props: DialogProps) {
               </View>
 
               {/* DialogBody */}
-              <Scroll style={{ maxHeight: bodyMaxHeight }} class={p.surface}>
+              <Scroll smoothWheel style={{ maxHeight: bodyMaxHeight }} class={p.surface}>
                 <View class="p-4 flex-col gap-3">{props.children}</View>
               </Scroll>
 

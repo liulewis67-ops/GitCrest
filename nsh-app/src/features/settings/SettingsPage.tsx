@@ -440,7 +440,7 @@ export function SettingsPage() {
         </View>
 
         {/* Right Scrollable Settings Content Column — centered with balanced breathing room */}
-        <Scroll class="flex-1 min-h-0">
+        <Scroll smoothWheel class="flex-1 min-h-0">
           <View class="w-full items-center px-8 pt-6 pb-16">
             <View class="w-full max-w-[920px] flex-col gap-5">
             {() => {

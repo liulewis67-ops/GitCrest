@@ -63,7 +63,7 @@ export function ShelfCenter(props: { scope: RepoWorkspaceScope }) {
         </View>
       </View>
 
-      <Scroll class="flex-1 min-h-0 px-1.5 py-1">
+      <Scroll smoothWheel class="flex-1 min-h-0 px-1.5 py-1">
         {() => {
           if (loading() && shelves().length === 0) {
             return (
@@ -320,7 +320,7 @@ export function StashList(props: { scope: RepoWorkspaceScope }) {
         </View>
       </View>
 
-      <Scroll class="flex-1 min-h-0 px-1.5 py-1">
+      <Scroll smoothWheel class="flex-1 min-h-0 px-1.5 py-1">
         {() => {
           if (loading() && stashes().length === 0) {
             return (

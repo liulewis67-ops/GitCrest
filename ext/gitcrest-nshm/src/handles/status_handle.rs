@@ -29,6 +29,7 @@ pub struct VirtualStatusRow {
 #[derive(Clone, Debug, PartialEq, JsObject)]
 pub struct StatusSummaryDto {
     pub repo_id: String,
+    pub rows_revision: u32,
     pub total_files: u32,
     pub visible_rows: u32,
     pub staged_count: u32,
@@ -41,10 +42,18 @@ pub struct StatusSummaryDto {
     pub filter_query: String,
 }
 
+#[derive(Clone, Copy, Default)]
+struct FileLocation {
+    index: usize,
+    row: Option<usize>,
+    directory_row: Option<usize>,
+}
+
 #[derive(Default)]
 struct RepoStatusTable {
+    rows_revision: u32,
     files: Vec<StatusFile>,
-    file_index_by_path: HashMap<String, usize>,
+    locations: HashMap<String, FileLocation>,
     collapsed_keys: HashSet<String>,
     selected_for_commit: HashSet<String>,
     selection_initialized: bool,
@@ -56,7 +65,7 @@ struct RepoStatusTable {
     filter_query: String,
     tree_mode: bool,
     visible_rows: Vec<VirtualStatusRow>,
-    visible_file_rows: HashMap<String, Vec<usize>>,
+    selected_by_dir_row: HashMap<usize, u32>,
 }
 
 impl RepoStatusTable {
@@ -99,8 +108,13 @@ impl RepoStatusTable {
     }
 
     fn set_files(&mut self, files: Vec<StatusFile>) {
+        // A focus refresh often produces exactly the same tree. This only
+        // covers status rows, never the contents of a modified file.
+        if self.files == files && (!files.is_empty() || !self.selection_initialized) {
+            return;
+        }
         self.files = files;
-        self.file_index_by_path.clear();
+        self.locations.clear();
         self.staged_count = 0;
         self.unstaged_count = 0;
         self.untracked_count = 0;
@@ -137,7 +151,13 @@ impl RepoStatusTable {
         self.recount_sensitive_selected();
 
         for (idx, file) in self.files.iter().enumerate() {
-            self.file_index_by_path.insert(file.path.clone(), idx);
+            self.locations.insert(
+                file.path.clone(),
+                FileLocation {
+                    index: idx,
+                    ..Default::default()
+                },
+            );
             if file.categories.contains(&ChangeCategory::Conflicted) {
                 self.conflicted_count += 1;
             }
@@ -155,8 +175,13 @@ impl RepoStatusTable {
     }
 
     fn rebuild_visible_rows(&mut self) {
+        self.rows_revision = self.rows_revision.wrapping_add(1);
         self.visible_rows.clear();
-        self.visible_file_rows.clear();
+        self.selected_by_dir_row.clear();
+        for location in self.locations.values_mut() {
+            location.row = None;
+            location.directory_row = None;
+        }
 
         let query = self.filter_query.trim().to_ascii_lowercase();
         let groups: [(&str, ChangeCategory); 4] = [
@@ -206,10 +231,7 @@ impl RepoStatusTable {
             if !self.tree_mode {
                 for file in matching {
                     let row_idx = self.visible_rows.len();
-                    self.visible_file_rows
-                        .entry(file.path.clone())
-                        .or_default()
-                        .push(row_idx);
+                    self.locations.get_mut(&file.path).unwrap().row = Some(row_idx);
                     self.visible_rows
                         .push(self.make_file_row(file, group_name, 1));
                 }
@@ -227,16 +249,20 @@ impl RepoStatusTable {
                 if dir.is_empty() {
                     for file in dir_files {
                         let row_idx = self.visible_rows.len();
-                        self.visible_file_rows
-                            .entry(file.path.clone())
-                            .or_default()
-                            .push(row_idx);
+                        self.locations.get_mut(&file.path).unwrap().row = Some(row_idx);
                         self.visible_rows
                             .push(self.make_file_row(file, group_name, 1));
                     }
                 } else {
                     let dir_key = format!("dir:{group_name}:{dir}");
                     let dir_expanded = !self.collapsed_keys.contains(&dir_key);
+                    let dir_row = self.visible_rows.len();
+                    let mut selected = 0;
+                    for file in &dir_files {
+                        self.locations.get_mut(&file.path).unwrap().directory_row = Some(dir_row);
+                        selected += u32::from(self.selected_for_commit.contains(&file.path));
+                    }
+                    self.selected_by_dir_row.insert(dir_row, selected);
                     self.visible_rows.push(VirtualStatusRow {
                         row_id: dir_key,
                         kind: "dir".to_owned(),
@@ -252,17 +278,12 @@ impl RepoStatusTable {
                         unstaged: category == ChangeCategory::Unstaged,
                         untracked: category == ChangeCategory::Untracked,
                         conflicted: category == ChangeCategory::Conflicted,
-                        selected_for_commit: dir_files
-                            .iter()
-                            .all(|f| self.selected_for_commit.contains(&f.path)),
+                        selected_for_commit: selected == dir_files.len() as u32,
                     });
                     if dir_expanded {
                         for file in dir_files {
                             let row_idx = self.visible_rows.len();
-                            self.visible_file_rows
-                                .entry(file.path.clone())
-                                .or_default()
-                                .push(row_idx);
+                            self.locations.get_mut(&file.path).unwrap().row = Some(row_idx);
                             self.visible_rows
                                 .push(self.make_file_row(file, group_name, 2));
                         }
@@ -300,6 +321,7 @@ impl RepoStatusTable {
     fn summary(&self, repo_id: &str) -> StatusSummaryDto {
         StatusSummaryDto {
             repo_id: repo_id.to_owned(),
+            rows_revision: self.rows_revision,
             total_files: self.files.len() as u32,
             visible_rows: self.visible_rows.len() as u32,
             staged_count: self.staged_count,
@@ -339,6 +361,7 @@ impl StatusTableHandle {
             .map(|table| table.summary(repo_id))
             .unwrap_or_else(|| StatusSummaryDto {
                 repo_id: repo_id.to_owned(),
+                rows_revision: 0,
                 total_files: 0,
                 visible_rows: 0,
                 staged_count: 0,
@@ -376,66 +399,36 @@ impl StatusTableHandle {
         let table = guard
             .entry(repo_id.to_owned())
             .or_insert_with(RepoStatusTable::new);
-        table.selection_initialized = true;
-        let now_selected = if table.selected_for_commit.contains(path) {
-            table.remove_selected(path);
-            false
-        } else {
-            // Never select conflicted files for commit.
-            let is_conflicted = table
-                .file_index_by_path
-                .get(path)
-                .and_then(|&idx| table.files.get(idx))
-                .is_some_and(|f| f.categories.contains(&ChangeCategory::Conflicted));
-            if !is_conflicted {
-                table.insert_selected(path.to_owned());
-                true
-            } else {
-                false
-            }
+        let Some(&location) = table.locations.get(path) else {
+            return table.summary(repo_id);
         };
-        if let Some(indices) = table.visible_file_rows.get(path) {
-            for &row_idx in indices {
-                if let Some(row) = table.visible_rows.get_mut(row_idx) {
-                    row.selected_for_commit = now_selected;
-                }
-            }
+        let selected = !table.selected_for_commit.contains(path);
+        if selected
+            && table.files[location.index]
+                .categories
+                .contains(&ChangeCategory::Conflicted)
+        {
+            return table.summary(repo_id);
         }
-        let dir = parent_dir_of(path);
-        if !dir.is_empty() {
-            let group_name = table
-                .file_index_by_path
-                .get(path)
-                .and_then(|&idx| table.files.get(idx))
-                .map(|file| match file_primary_category(file) {
-                    ChangeCategory::Conflicted => "conflicted",
-                    ChangeCategory::Staged => "staged",
-                    ChangeCategory::Unstaged => "unstaged",
-                    ChangeCategory::Untracked | ChangeCategory::Ignored => "untracked",
-                });
-            if let Some(group_name) = group_name {
-                let target_cat = match group_name {
-                    "staged" => ChangeCategory::Staged,
-                    "unstaged" => ChangeCategory::Unstaged,
-                    "conflicted" => ChangeCategory::Conflicted,
-                    _ => ChangeCategory::Untracked,
-                };
-                let all_selected = table
-                    .files
-                    .iter()
-                    .filter(|f| {
-                        file_primary_category(f) == target_cat && parent_dir_of(&f.path) == dir
-                    })
-                    .all(|f| table.selected_for_commit.contains(&f.path));
-                let dir_row_id = format!("dir:{group_name}:{dir}");
-                if let Some(dir_row) = table
-                    .visible_rows
-                    .iter_mut()
-                    .find(|r| r.row_id == dir_row_id)
-                {
-                    dir_row.selected_for_commit = all_selected;
-                }
+        table.selection_initialized = true;
+        table.rows_revision = table.rows_revision.wrapping_add(1);
+        if selected {
+            table.insert_selected(path.to_owned());
+        } else {
+            table.remove_selected(path);
+        }
+        if let Some(idx) = location.row {
+            table.visible_rows[idx].selected_for_commit = selected;
+        }
+        if let Some(idx) = location.directory_row {
+            let count = table.selected_by_dir_row.get_mut(&idx).unwrap();
+            if selected {
+                *count += 1;
+            } else {
+                *count -= 1;
             }
+            let dir = &mut table.visible_rows[idx];
+            dir.selected_for_commit = *count == dir.file_count;
         }
         table.summary(repo_id)
     }

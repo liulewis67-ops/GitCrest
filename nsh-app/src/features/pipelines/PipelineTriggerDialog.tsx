@@ -188,7 +188,7 @@ export function PipelineTriggerDialog() {
                 <Text class={`text-[12px] font-semibold ${palette().textSecondary}`}>
                   {() => t("pl.trigger.targets")}
                 </Text>
-                <Scroll class="max-h-40">
+                <Scroll smoothWheel class="max-h-40">
                   <View
                     class={`p-2 rounded-[6px] border ${palette().border} ${palette().surfaceSoft} flex-col gap-1`}
                   >

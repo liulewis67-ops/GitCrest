@@ -490,7 +490,7 @@ export function TaskCenterDialog() {
               </View>
 
               {/* Scrollable Task Body (`.taskCenterScroll`) */}
-              <Scroll class={`flex-1 min-h-0 ${p.surface}`}>
+              <Scroll smoothWheel class={`flex-1 min-h-0 ${p.surface}`}>
                 <View class="flex-col gap-4 px-[18px] py-[14px] pb-5 min-w-0">
                   {errorMessage() ? (
                     <View
@@ -1084,7 +1084,7 @@ export function TaskCenterDialog() {
                                               </Text>
                                             </View>
                                           ) : (
-                                            <Scroll class="max-h-[220px]">
+                                            <Scroll smoothWheel class="max-h-[220px]">
                                               <View class="flex-col py-1.5 min-w-0">
                                                 {displayLines.map((line, lineIndex) => {
                                                   const kind = classifyLogLine(line);

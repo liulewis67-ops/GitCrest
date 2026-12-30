@@ -3,7 +3,7 @@
 // unsaved-switch confirmation guard, binary conflict side picker, Mark Resolved + Continue/Skip/Abort,
 // and Return to Task Center.
 
-import { computed, effect, host, keymap, Scroll, signal, Text, View } from "nsh";
+import { computed, effect, host, keymap, Scroll, reduceMotion, signal, Text, View } from "nsh";
 import {
   GitCrest,
   NativeConflictView,
@@ -516,7 +516,7 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
               tone={conflictedPaths().length > 0 ? "warning" : "success"}
             />
           </View>
-          <Scroll class="flex-1 min-h-0">
+          <Scroll smoothWheel class="flex-1 min-h-0">
             {() => {
               const paths = conflictedPaths();
               if (paths.length === 0) {
@@ -698,6 +698,7 @@ export function ConflictWindowApp(props: { initial: ConflictWindowParams }) {
                 </View>
 
                 <NativeConflictView
+                  reduceMotion={reduceMotion()}
                   class="flex-1 min-h-0"
                   sessionId={current.sessionId}
                   revision={revision()}

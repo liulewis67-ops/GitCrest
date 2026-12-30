@@ -385,7 +385,7 @@ export function CommandPalette(props: CommandPaletteProps) {
               </View>
 
               {/* Command List */}
-              <Scroll class="max-h-[340px] p-1.5">
+              <Scroll smoothWheel class="max-h-[340px] p-1.5">
                 {() => {
                   const list = enabledCommands();
                   const disabledList = unavailableCommands();

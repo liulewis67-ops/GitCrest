@@ -2,7 +2,7 @@
 // Opens on Global (all projects) by default, clean segmented scope switch, consistent card & input tokens,
 // 12px typography floor, manual run execution, recovery controls, and 120Hz <NativeLogConsole />.
 
-import { effect, Scroll, signal, Text, View } from "nsh";
+import { effect, Scroll, reduceMotion, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import {
   GitCrest,
@@ -590,7 +590,7 @@ export function AutomationsPanel() {
           }
         </Text>
 
-        <Scroll class="max-h-40">
+        <Scroll smoothWheel class="max-h-40">
           <View class="flex-col gap-1.5">
             {() => {
               const list = runs();
@@ -705,6 +705,7 @@ export function AutomationsPanel() {
 
         <View class="h-[180px] w-full">
           <NativeLogConsole
+            reduceMotion={reduceMotion()}
             class="flex-1 min-h-0"
             consoleId={selectedRunId() ? `pipeline:${selectedRunId()}` : "pipeline:empty"}
             revision={logRevision()}

@@ -1,6 +1,7 @@
+use super::wheel::ListScroll;
 use gpui_kit::{
     AnyElement, App, FocusHandle, IntoElement, ParentElement, ScrollStrategy, SharedString, Styled,
-    UniformListScrollHandle, Window, div, px, rgb, uniform_list,
+    Window, div, px, rgb, uniform_list,
 };
 use nsh_platform_gpui::{ComponentContext, NativeComponent};
 use serde_json::Value;
@@ -17,7 +18,7 @@ pub struct NativeLogConsole {
     console_id: String,
     last_revision: u64,
     follow_tail: bool,
-    scroll_handle: UniformListScrollHandle,
+    scroll_handle: ListScroll,
     focus: Option<FocusHandle>,
 }
 
@@ -28,7 +29,7 @@ impl NativeLogConsole {
             console_id: String::new(),
             last_revision: 0,
             follow_tail: true,
-            scroll_handle: UniformListScrollHandle::new(),
+            scroll_handle: ListScroll::default(),
             focus: None,
         })
     }
@@ -45,9 +46,14 @@ impl NativeComponent for NativeLogConsole {
 
     fn set_prop(&mut self, name: &str, value: Option<&Value>, _: &mut Window, _: &mut App) {
         match name {
+            "reduceMotion" => {
+                let reduced = value.and_then(Value::as_bool).unwrap_or(false);
+                self.scroll_handle.reduce_motion(reduced);
+            }
             "consoleId" => {
                 let next = value.and_then(Value::as_str).unwrap_or("").to_owned();
                 if next != self.console_id {
+                    self.scroll_handle.cancel();
                     self.console_id = next;
                     self.last_revision = 0;
                 }
@@ -177,8 +183,8 @@ impl NativeComponent for NativeLogConsole {
             },
         )
         .flex_1()
-        .w_full()
-        .track_scroll(&self.scroll_handle);
+        .w_full();
+        let list = self.scroll_handle.track(list, crate::is_overlay_active());
 
         Some(
             div()

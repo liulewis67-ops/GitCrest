@@ -320,6 +320,7 @@ export function CommitWorkbench(props: CommitWorkbenchProps) {
             ) : aiSuggestion() ? (
               <View class="flex-col gap-2">
                 <Scroll
+                  smoothWheel
                   class={`max-h-[110px] p-2 rounded-[4px] ${palette().canvas} border ${palette().border}`}
                 >
                   <Text class={`text-[12px] font-mono ${palette().text}`}>

@@ -54,6 +54,28 @@ mod tests {
     }
 
     #[test]
+    fn status_refresh_and_toggles_preserve_directory_counts() {
+        let table = StatusTableHandle::default();
+        let files = vec![make_status_file(0), make_status_file(150)];
+        let initial = table.set_files("repo", files.clone());
+        assert_eq!(initial, table.set_files("repo", files.clone()));
+        let dir = || table.read_visible_rows("repo", 1, 1).remove(0);
+        assert!(dir().selected_for_commit);
+        let toggled = table.toggle_commit_selection("repo", &files[0].path);
+        assert_ne!(initial.rows_revision, toggled.rows_revision);
+        assert!(!dir().selected_for_commit);
+        assert_eq!(toggled, table.set_files("repo", files.clone()));
+        table.toggle_row_expanded("repo", &dir().row_id);
+        table.toggle_commit_selection("repo", &files[0].path);
+        assert!(dir().selected_for_commit);
+        table.set_filter("repo", "00150".into(), true);
+        table.toggle_commit_selection("repo", &files[0].path);
+        assert!(dir().selected_for_commit);
+        let changed = table.set_files("repo", vec![make_status_file(300), make_status_file(150)]);
+        assert_ne!(toggled.rows_revision, changed.rows_revision);
+    }
+
+    #[test]
     fn status_table_handle_10k_files_toggle_selection_is_sub_millisecond() {
         let handle = StatusTableHandle::default();
         let files: Vec<StatusFile> = (0..10_000).map(make_status_file).collect();

@@ -165,7 +165,7 @@ export function WelcomePage(props: WelcomePageProps) {
                 <View
                   class={`flex-1 min-h-0 rounded-[10px] border ${palette().border} ${palette().surface} overflow-hidden flex-col`}
                 >
-                  <Scroll class="flex-1 min-h-0">
+                  <Scroll smoothWheel class="flex-1 min-h-0">
                     {() => {
                       const list = filteredRepos();
                       const parents = duplicateParents();

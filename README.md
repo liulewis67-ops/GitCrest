@@ -23,6 +23,7 @@ To publish, push a `v` tag matching the version in `package.json`. The [desktop 
 - Build the optimized release desktop binary with `pnpm desktop:build` (or full typecheck + release build with `pnpm build`).
 - Typecheck the active NSH UI with `pnpm nsh:typecheck`.
 - Run desktop & bridge unit tests with `pnpm desktop:test`, and full workspace checks with `pnpm check`.
+- On Windows with PowerShell 7.4+, run `pwsh -File scripts/performance/windows-nsh-scroll.ps1` after a release build. It opens an isolated offscreen window with a 10,000-line diff and 97 changed files. `Draws` counts GPUI redraws, `DiffMoves` counts changes in the rendered diff offset, and `OverBudget` counts CPU draw times above 8.33 ms. Add `-NoTrace` to compare draw times without offset logging. The printed temporary directory contains the fixture and raw logs. Verifying 120 Hz presentation requires a high-refresh display and a foreground measurement.
 - Package platform release artifacts with `pnpm desktop:package:windows-release`, `pnpm desktop:package:macos-release`, or `pnpm desktop:package:linux-release`.
 
 ## Development guidelines
