@@ -247,7 +247,7 @@ function MainWindowApp() {
     if (scope) {
       scope.mode.set(normalized);
       if (normalized === "history") {
-        if (!scope.graphId()) void scope.loadHistory(0, 100);
+        if (!scope.graphId() || scope.isHistoryStale()) void scope.loadHistory(0, 100);
         void scope.refreshWorktrees();
         void scope.refreshTags();
         void scope.refreshSubmodules();

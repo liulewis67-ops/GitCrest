@@ -101,6 +101,7 @@ pub(super) struct TaskServiceInner {
     pub(super) operation_finished: std::sync::RwLock<Option<Arc<OperationFinishedObserver>>>,
     /// Tells whether a repository is held by something that owns its working tree.
     pub(super) repository_hold: std::sync::RwLock<Option<RepositoryHold>>,
+    pub(super) events: std::sync::RwLock<Option<crate::events::publisher::EventBus>>,
     pub(super) write_access: Option<super::write_access::WriteAccess>,
 }
 
@@ -123,6 +124,7 @@ impl Default for TaskServiceInner {
             authentication_failures: std::sync::RwLock::new(None),
             operation_finished: std::sync::RwLock::new(None),
             repository_hold: std::sync::RwLock::new(None),
+            events: std::sync::RwLock::new(None),
             write_access: None,
         }
     }
@@ -394,6 +396,7 @@ impl TaskService {
                 authentication_failures: std::sync::RwLock::new(None),
                 operation_finished: std::sync::RwLock::new(None),
                 repository_hold: std::sync::RwLock::new(None),
+                events: std::sync::RwLock::new(None),
                 write_access: None,
             }),
         })
@@ -495,6 +498,12 @@ impl TaskService {
     ) {
         if let Ok(mut current) = self.inner.authentication_failures.write() {
             *current = Some(Arc::new(observer));
+        }
+    }
+
+    pub(crate) fn set_events(&self, events: crate::events::publisher::EventBus) {
+        if let Ok(mut current) = self.inner.events.write() {
+            *current = Some(events);
         }
     }
 
@@ -613,7 +622,8 @@ impl TaskService {
             data.tasks.get(task_id).cloned()
         };
         if let Some(snapshot) = snapshot {
-            persist_service_snapshot(&self.inner, snapshot).await?;
+            persist_service_snapshot(&self.inner, snapshot.clone()).await?;
+            publish_task_event(&self.inner, &snapshot);
             Ok(true)
         } else {
             Ok(false)
@@ -668,6 +678,7 @@ impl TaskService {
             {
                 invalidator(repo_id);
             }
+            publish_task_event(&self.inner, &snapshot);
             return Ok(Some(snapshot));
         }
         if let Some(sender) = sender {
@@ -679,6 +690,7 @@ impl TaskService {
                 }
                 return Err(error);
             }
+            publish_task_event(&self.inner, &snapshot);
             let _ = sender.send(true);
         }
         Ok(Some(snapshot))
@@ -884,6 +896,7 @@ impl TaskService {
             data.cancellations.remove(&task_id);
             return Err(TaskSubmitError::StorageUnavailable);
         }
+        publish_task_event(&self.inner, &snapshot);
         let worker_inner = self.inner.clone();
         workers.spawn(async move {
             super::scheduler::run_task(
@@ -948,6 +961,8 @@ impl TaskService {
         data.tasks
             .insert(snapshot.task_id.clone(), snapshot.clone());
         trim_tasks(&mut data, self.retention_days());
+        drop(data);
+        publish_task_event(&self.inner, &snapshot);
         Ok(snapshot)
     }
 }
@@ -1060,18 +1075,45 @@ pub(super) async fn update_task(
     task_id: &str,
     update: impl FnOnce(&mut TaskSnapshot),
 ) {
-    let snapshot = {
+    let (snapshot, status_changed) = {
         let mut data = inner.data.lock().await;
+        let mut status_changed = false;
         if let Some(task) = data.tasks.get_mut(task_id) {
             if !task.status.is_terminal() {
+                let previous_status = task.status;
                 update(task);
+                status_changed = task.status != previous_status;
             }
         }
-        data.tasks.get(task_id).cloned()
+        (data.tasks.get(task_id).cloned(), status_changed)
     };
     if let Some(snapshot) = snapshot {
-        let _ = persist_service_snapshot(inner, snapshot).await;
+        let _ = persist_service_snapshot(inner, snapshot.clone()).await;
+        if status_changed {
+            publish_task_event(inner, &snapshot);
+        }
     }
+}
+
+fn publish_task_event(inner: &TaskServiceInner, snapshot: &TaskSnapshot) {
+    let Some(events) = inner.events.read().ok().and_then(|current| current.clone()) else {
+        return;
+    };
+    let event_type = if snapshot.status.is_terminal() {
+        "task.completed"
+    } else {
+        "task.updated"
+    };
+    events.publish(
+        snapshot.repo_id.clone(),
+        event_type,
+        serde_json::json!({
+            "taskId": snapshot.task_id,
+            "operation": snapshot.operation,
+            "status": snapshot.status,
+            "phase": snapshot.phase,
+        }),
+    );
 }
 
 pub(super) async fn finish_task(
@@ -1951,5 +1993,49 @@ mod tests {
             })
             .await;
         }
+    }
+
+    #[tokio::test]
+    async fn task_lifecycle_publishes_event_bus_notifications() {
+        let events = crate::events::publisher::EventBus::default();
+        let mut rx = events.subscribe();
+        let service = TaskService::default();
+        service.set_events(events);
+
+        let task = service
+            .submit(
+                Some("repo-events".into()),
+                None,
+                "repo-events",
+                "branchSwitch",
+                |_ctx| async move { Ok(None) },
+            )
+            .await
+            .unwrap();
+
+        let mut seen = Vec::new();
+        timeout(Duration::from_secs(2), async {
+            loop {
+                let envelope = rx.recv().await.expect("task event");
+                if envelope.payload.get("taskId").and_then(|v| v.as_str())
+                    == Some(task.task_id.as_str())
+                {
+                    let et = envelope.event_type.clone();
+                    seen.push((envelope.repo_id.clone(), et.clone()));
+                    if et == "task.completed" {
+                        break;
+                    }
+                }
+            }
+        })
+        .await
+        .expect("task.completed event must be emitted");
+
+        assert!(seen
+            .iter()
+            .any(|(repo, et)| repo.as_deref() == Some("repo-events") && et == "task.updated"));
+        assert!(seen
+            .iter()
+            .any(|(repo, et)| repo.as_deref() == Some("repo-events") && et == "task.completed"));
     }
 }

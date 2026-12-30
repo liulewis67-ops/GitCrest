@@ -182,6 +182,7 @@ pub(crate) async fn assemble_app_state(
         clone_filesystem,
     );
     let events = EventBus::default();
+    tasks.set_events(events.clone());
     let accounts = crate::features::accounts::AccountService::new(
         Arc::new(store.clone()),
         credentials::system_account_secret_store(),

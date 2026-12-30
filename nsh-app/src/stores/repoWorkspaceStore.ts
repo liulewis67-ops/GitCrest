@@ -1,8 +1,8 @@
 // 3. Per-Repository Isolated Workspace Store (`RepoScopeMap`)
-// Every open repository gets its own independent set of fine-grained NSH Signals and a dedicated
-// `GitCrest.onRepoEvent(repoId, ...)` listener so background tabs do zero work on active-tab edits.
+// Every open repository gets its own independent set of fine-grained NSH Signals and receives
+// routed domain events from a single VM-scoped EventBus dispatcher (immune to reactive owner cleanup).
 
-import { signal, type Signal } from "nsh";
+import { host, signal, type Signal } from "nsh";
 import {
   GitCrest,
   isComparableImagePath,
@@ -10,10 +10,12 @@ import {
   type BranchDto,
   type CommitDetailDto,
   type ImageDiffDto,
+  type RepoEventDto,
   type StatusSummaryDto,
   type StructureOutlineItemDto,
   type SubmoduleDto,
   type TagDto,
+  type TaskDto,
   type VirtualStatusRow,
   type WorktreeDto,
 } from "../api/native";
@@ -22,7 +24,12 @@ import { formatCoreError, uiText } from "../domain/i18n";
 import { refreshCatalog } from "./catalogStore";
 import { openDialog, pushNotice } from "./dialogStore";
 import { branchChangePolicy, fullFileDiffMode } from "./settingsStore";
-import { hasBlockingWriteTask, upsertTask, waitForTaskCompletion } from "./taskCenterStore";
+import {
+  hasBlockingWriteTask,
+  onTaskTransition,
+  upsertTask,
+  waitForTaskCompletion,
+} from "./taskCenterStore";
 
 export type WorkspaceMode = "changes" | "history" | "conflicts";
 export type ActiveDiffScope = "workingTree" | "index";
@@ -131,6 +138,8 @@ export interface RepoWorkspaceScope {
   toggleBranchFavorite(fullName: string, favorite: boolean): Promise<void>;
   deleteBranch(name: string, allowUnmerged?: boolean): Promise<void>;
   loadHistory(offset?: number, limit?: number): Promise<void>;
+  isHistoryStale(): boolean;
+  markHistoryStale(): void;
   inspectCommit(oid: string): Promise<void>;
   openCommitFileDiff(oid: string, path: string, force?: boolean): Promise<void>;
   exportCommitPatch(oid: string): Promise<void>;
@@ -149,6 +158,171 @@ export interface RepoWorkspaceScope {
 }
 
 const repoScopes = new Map<string, RepoWorkspaceScope>();
+const repoEventHandlers = new Map<string, (ev: RepoEventDto) => void>();
+const refreshedTerminalTasks = new Set<string>();
+const refreshedWaitingTasks = new Set<string>();
+
+const WORKFLOW_TASK_OPERATIONS = new Set([
+  "resolveConflicts",
+  "merge",
+  "cherryPick",
+  "revert",
+  "rebase",
+  "rebaseRollback",
+  "reset",
+  "resetRestore",
+  "remoteBranchDelete",
+]);
+
+function refreshBranchesThenCatalog(scope: RepoWorkspaceScope) {
+  void scope
+    .refreshBranches()
+    .catch(() => undefined)
+    .finally(() => {
+      void refreshCatalog();
+    });
+}
+
+function refreshHistoryNowOrMarkStale(scope: RepoWorkspaceScope) {
+  if (scope.mode() === "history") {
+    void scope.loadHistory(0, 100);
+  } else if (scope.graphId()) {
+    scope.markHistoryStale();
+  }
+}
+
+function handleTaskTransitionForRepos(task: TaskDto) {
+  const repoId = task.repoId || task.resultRepoId;
+  if (!repoId) return;
+  const scope = repoScopes.get(repoId);
+  if (!scope) {
+    if (task.status === "succeeded" && task.operation === "clone") {
+      void refreshCatalog();
+    }
+    return;
+  }
+
+  if (task.status === "waitingForInput") {
+    if (refreshedWaitingTasks.has(task.taskId)) return;
+    refreshedWaitingTasks.add(task.taskId);
+    void scope.refreshStatus(true);
+    refreshBranchesThenCatalog(scope);
+    return;
+  }
+
+  if (task.status !== "succeeded" && task.status !== "failed" && task.status !== "cancelled") {
+    return;
+  }
+  if (refreshedTerminalTasks.has(task.taskId)) return;
+  refreshedTerminalTasks.add(task.taskId);
+  if (refreshedTerminalTasks.size > 512) {
+    const oldest = refreshedTerminalTasks.values().next().value;
+    if (oldest) refreshedTerminalTasks.delete(oldest);
+  }
+
+  const op = task.operation;
+  const succeeded = task.status === "succeeded";
+
+  if (
+    op.startsWith("stage") ||
+    op.startsWith("unstage") ||
+    op === "discardChanges" ||
+    op.startsWith("discard") ||
+    op.startsWith("undo")
+  ) {
+    void scope.refreshStatus(true);
+    return;
+  }
+
+  if (op.startsWith("commit")) {
+    void scope.refreshStatus(true);
+    refreshBranchesThenCatalog(scope);
+    refreshHistoryNowOrMarkStale(scope);
+    return;
+  }
+
+  if (op.startsWith("branch") || op.startsWith("worktree") || op.startsWith("switch")) {
+    refreshBranchesThenCatalog(scope);
+    void scope.refreshWorktrees();
+    void scope.refreshStatus(true);
+    refreshHistoryNowOrMarkStale(scope);
+    return;
+  }
+
+  if (op.startsWith("push") || op.startsWith("fetch")) {
+    if (succeeded) {
+      refreshBranchesThenCatalog(scope);
+      refreshHistoryNowOrMarkStale(scope);
+      if (op.toLowerCase().includes("tag")) {
+        void scope.refreshTags();
+      }
+    }
+    return;
+  }
+
+  if (op.startsWith("pull")) {
+    refreshBranchesThenCatalog(scope);
+    void scope.refreshStatus(true);
+    void scope.refreshWorktrees();
+    refreshHistoryNowOrMarkStale(scope);
+    return;
+  }
+
+  if (
+    op === "operationAction" ||
+    op.startsWith("workflow") ||
+    op.startsWith("shelfApply") ||
+    op.startsWith("stash") ||
+    op.startsWith("rebase") ||
+    op.startsWith("reset") ||
+    WORKFLOW_TASK_OPERATIONS.has(op)
+  ) {
+    refreshBranchesThenCatalog(scope);
+    void scope.refreshStatus(true);
+    void scope.refreshWorktrees();
+    refreshHistoryNowOrMarkStale(scope);
+    return;
+  }
+
+  if (op.startsWith("tag")) {
+    void scope.refreshTags();
+    refreshHistoryNowOrMarkStale(scope);
+    return;
+  }
+
+  if (op.startsWith("remote")) {
+    refreshBranchesThenCatalog(scope);
+    return;
+  }
+
+  // Fallback for any other repository-scoped task so UI metadata never goes stale.
+  refreshBranchesThenCatalog(scope);
+  void scope.refreshStatus(true);
+}
+
+// Single VM-lifetime event dispatcher registered at module evaluation (outside any JSX/effect reactive owner)
+// so repo-scoped EventBus subscriptions are never silently torn down on view re-renders.
+const repoStoreWindowRole = ((host.params ?? {}) as Record<string, unknown>).role;
+if (!repoStoreWindowRole || repoStoreWindowRole === "main") {
+  onTaskTransition((task) => handleTaskTransitionForRepos(task));
+  try {
+    GitCrest.onGlobalEvent((ev) => {
+      if (ev.eventType === "events.resync" && !ev.repoId) {
+        for (const handler of repoEventHandlers.values()) {
+          handler(ev);
+        }
+        return;
+      }
+      if (!ev.repoId) return;
+      const handler = repoEventHandlers.get(ev.repoId);
+      if (handler) {
+        handler(ev);
+      }
+    });
+  } catch {
+    // Ignore when bridge capability does not allow global event subscription.
+  }
+}
 
 export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
   const existing = repoScopes.get(repoId);
@@ -581,13 +755,31 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     }
   }
 
+  let inFlightBranchRefresh: Promise<void> | null = null;
+  let trailingBranchesDirty = false;
+  let historyStale = false;
+
   async function refreshBranches() {
     if (!repoId) return;
-    try {
-      branches.set(await GitCrest.listBranches(repoId));
-    } catch (err) {
-      pushNotice("error", formatCoreError(err));
+    if (inFlightBranchRefresh) {
+      trailingBranchesDirty = true;
+      return inFlightBranchRefresh;
     }
+    const run = (async () => {
+      try {
+        branches.set(await GitCrest.listBranches(repoId));
+      } catch (err) {
+        pushNotice("error", formatCoreError(err));
+      } finally {
+        inFlightBranchRefresh = null;
+        if (trailingBranchesDirty) {
+          trailingBranchesDirty = false;
+          void refreshBranches();
+        }
+      }
+    })();
+    inFlightBranchRefresh = run;
+    return run;
   }
 
   async function refreshWorktrees() {
@@ -731,6 +923,7 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
         historyAuthorFilter(),
         historyPathFilter(),
       );
+      historyStale = false;
       graphId.set(meta.graphId);
       graphTotalCommits.set(meta.totalLoaded);
       historyNextOffset.set(meta.nextOffset);
@@ -1049,28 +1242,40 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     }
   }
 
-  // Subscribe strictly to this `repoId`'s EventBus stream — zero cross-tab wakeups!
-  const stopEvents = repoId
-    ? GitCrest.onRepoEvent(repoId, (ev) => {
-        lastEventSeq.set(ev.seq);
-        if (
-          ev.eventType === "status.changed" ||
-          ev.eventType === "events.resync" ||
-          ev.eventType === "repository.updated"
-        ) {
-          void refreshStatus(false);
+  // Register this scope's EventBus handler on the module-level dispatcher so it never binds
+  // to an ephemeral JSX/effect reactive owner.
+  if (repoId) {
+    repoEventHandlers.set(repoId, (ev) => {
+      lastEventSeq.set(ev.seq);
+      if (
+        ev.eventType === "status.changed" ||
+        ev.eventType === "events.resync" ||
+        ev.eventType === "repository.updated" ||
+        ev.eventType === "repository.commit.completed"
+      ) {
+        void refreshStatus(false);
+      }
+      if (
+        ev.eventType === "log.refsChanged" ||
+        ev.eventType === "repository.updated" ||
+        ev.eventType === "repository.commit.completed" ||
+        ev.eventType === "events.resync"
+      ) {
+        void refreshBranches()
+          .catch(() => undefined)
+          .finally(() => {
+            void refreshCatalog();
+          });
+        if (mode() === "history") {
+          void loadHistory(0, 100);
+          void refreshTags();
+          void refreshWorktrees();
+        } else if (graphId()) {
+          historyStale = true;
         }
-        if (ev.eventType === "log.refsChanged" || ev.eventType === "repository.updated") {
-          void refreshBranches();
-          void refreshCatalog();
-          if (mode() === "history") {
-            void loadHistory(0, 100);
-            void refreshTags();
-            void refreshWorktrees();
-          }
-        }
-      })
-    : () => {};
+      }
+    });
+  }
 
   const scope: RepoWorkspaceScope = {
     repoId,
@@ -1150,6 +1355,10 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     toggleBranchFavorite,
     deleteBranch,
     loadHistory,
+    isHistoryStale: () => historyStale,
+    markHistoryStale: () => {
+      historyStale = true;
+    },
     inspectCommit,
     openCommitFileDiff,
     exportCommitPatch,
@@ -1165,7 +1374,7 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     stageAll,
     unstageAll,
     dispose() {
-      stopEvents();
+      repoEventHandlers.delete(repoId);
       repoScopes.delete(repoId);
     },
   };

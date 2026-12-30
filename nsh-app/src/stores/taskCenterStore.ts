@@ -34,12 +34,48 @@ const lastTaskStatuses = new Map<string, string>();
 const autoOpenedConflictTasks = new Set<string>();
 let initialTaskSnapshotLoaded = false;
 
+export type TaskTransitionListener = (task: TaskDto, prevStatus: string | undefined) => void;
+const taskTransitionListeners = new Set<TaskTransitionListener>();
+
+export function onTaskTransition(listener: TaskTransitionListener): () => void {
+  taskTransitionListeners.add(listener);
+  return () => {
+    taskTransitionListeners.delete(listener);
+  };
+}
+
 interface TaskWaiter {
   taskId: string;
   resolve: (task: TaskDto | null) => void;
   timer: ReturnType<typeof setTimeout>;
 }
 const taskWaiters: TaskWaiter[] = [];
+let activePollTimer: ReturnType<typeof setInterval> | undefined;
+
+function hasInFlightWork(): boolean {
+  if (taskWaiters.length > 0) return true;
+  return tasks().some((task) => task.status === "queued" || task.status === "running");
+}
+
+function ensureActiveTaskPolling() {
+  if (hasInFlightWork()) {
+    if (activePollTimer === undefined) {
+      activePollTimer = setInterval(() => {
+        if (!hasInFlightWork()) {
+          if (activePollTimer !== undefined) {
+            clearInterval(activePollTimer);
+            activePollTimer = undefined;
+          }
+          return;
+        }
+        void refreshTasks();
+      }, 400);
+    }
+  } else if (activePollTimer !== undefined) {
+    clearInterval(activePollTimer);
+    activePollTimer = undefined;
+  }
+}
 
 function isTerminalOrWaiting(status: string): boolean {
   return (
@@ -66,6 +102,16 @@ function notifyTaskTransitions(nextList: TaskDto[], isInitialSeed: boolean) {
     }
 
     if (isInitialSeed || prev === task.status) continue;
+
+    if (isTerminalOrWaiting(task.status)) {
+      for (const listener of taskTransitionListeners) {
+        try {
+          listener(task, prev);
+        } catch {
+          // Isolate subscriber errors so remaining task transitions still fire
+        }
+      }
+    }
 
     if (
       prev === "waitingForInput" &&
@@ -120,9 +166,11 @@ export function waitForTaskCompletion(
     const timer = setTimeout(() => {
       const idx = taskWaiters.findIndex((w) => w.taskId === taskId && w.resolve === resolve);
       if (idx >= 0) taskWaiters.splice(idx, 1);
+      ensureActiveTaskPolling();
       resolve(tasks().find((t) => t.taskId === taskId) ?? null);
     }, timeoutMs);
     taskWaiters.push({ taskId, resolve, timer });
+    ensureActiveTaskPolling();
     scheduleTaskRefresh(60);
   });
 }
@@ -183,6 +231,7 @@ export async function refreshTasks(): Promise<TaskDto[]> {
       initialTaskSnapshotLoaded = true;
       tasks.set(list);
       notifyTaskTransitions(list, isInitialSeed);
+      ensureActiveTaskPolling();
       return list;
     } catch {
       return tasks();
@@ -227,6 +276,7 @@ export function upsertTask(task: TaskDto) {
     tasks.set([task, ...current]);
   }
   notifyTaskTransitions([task], false);
+  ensureActiveTaskPolling();
 }
 
 // Fine-grained EventBus subscription: coalesces rapid task/pipeline bursts into clean refreshes
@@ -296,7 +346,9 @@ if (!windowRole || windowRole === "main") {
           // Ignore malformed event payload
         }
       }
-      if (
+      if (ev.eventType === "task.completed") {
+        scheduleTaskRefresh(20);
+      } else if (
         ev.eventType.startsWith("task.") ||
         ev.eventType.startsWith("pipeline.") ||
         ((ev.eventType === "repository.updated" ||

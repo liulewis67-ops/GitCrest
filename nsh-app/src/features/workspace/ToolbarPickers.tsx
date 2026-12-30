@@ -492,7 +492,7 @@ function BranchPickerPanel(props: { repoId: string }) {
     return (
       <View
         onContextMenu={(event?: PointerPositionEvent) => openMenuAt(event)}
-        class={`flex-row items-center justify-between gap-1.5 px-2 py-1.5 rounded-[5px] ${
+        class={`flex-row items-center justify-between gap-1.5 px-2 py-1.5 rounded-[5px] min-w-0 ${
           checked ? p.accentSoftBg : branch.isCurrent ? p.surfaceSoft : p.hoverAccentSoft
         }`}
       >
@@ -523,7 +523,7 @@ function BranchPickerPanel(props: { repoId: string }) {
             closeToolbarPicker();
             void scope.switchBranch(branch.name, isRemote, false);
           }}
-          class="flex-row items-center gap-2 flex-1 min-w-0 cursor-pointer"
+          class="flex-row items-center gap-2 flex-1 min-w-0 overflow-hidden cursor-pointer"
         >
           <Icon
             name={isRemote ? "cloud" : branch.isCurrent ? "check" : "branch"}
@@ -538,7 +538,7 @@ function BranchPickerPanel(props: { repoId: string }) {
             {branch.name}
           </Text>
           {branch.isCurrent ? (
-            <View class={`px-1.5 py-[1px] rounded-[4px] border ${p.border} ${p.surfaceSoft}`}>
+            <View class={`shrink-0 px-1.5 py-[1px] rounded-[4px] border ${p.border} ${p.surfaceSoft}`}>
               <Text class={`text-[12px] leading-tight font-semibold ${p.textSecondary}`}>HEAD</Text>
             </View>
           ) : null}
@@ -621,9 +621,9 @@ function BranchPickerPanel(props: { repoId: string }) {
           <Text class={`text-[14px] font-semibold ${palette().text}`}>
             {() => t("bs.title")}
           </Text>
-          <View class="flex-row items-center gap-1.5 min-w-0">
-            <Text class={`text-[12px] ${palette().textMuted}`}>{() => t("bs.current")}</Text>
-            <Text class={`text-[12px] font-mono font-medium truncate ${palette().textSecondary}`}>
+          <View class="flex-row items-center gap-1.5 min-w-0 overflow-hidden">
+            <Text class={`text-[12px] shrink-0 ${palette().textMuted}`}>{() => t("bs.current")}</Text>
+            <Text class={`text-[12px] font-mono font-medium flex-1 min-w-0 truncate ${palette().textSecondary}`}>
               {() => currentLabel()}
             </Text>
           </View>
@@ -778,9 +778,9 @@ function BranchPickerPanel(props: { repoId: string }) {
                     onPress={() => void quickCreateBranch(true)}
                     class={`flex-row items-center justify-between gap-2 px-2.5 py-1.5 rounded-[5px] cursor-pointer ${p.accentSoftBg}`}
                   >
-                    <View class="flex-row items-center gap-2 flex-1 min-w-0">
+                    <View class="flex-row items-center gap-2 flex-1 min-w-0 overflow-hidden">
                       <Icon name="plus" size={13} tone="accentStrong" />
-                      <Text class={`text-[12.5px] font-medium truncate ${p.accentStrongText}`}>
+                      <Text class={`text-[12.5px] font-medium flex-1 min-w-0 truncate ${p.accentStrongText}`}>
                         {() => t("bs.createSwitch", { name: q })}
                       </Text>
                     </View>
@@ -788,10 +788,10 @@ function BranchPickerPanel(props: { repoId: string }) {
                   </View>
                   <View
                     onPress={() => void quickCreateBranch(false)}
-                    class={`flex-row items-center gap-2 px-2.5 py-1.5 rounded-[5px] cursor-pointer ${p.hoverSoft}`}
+                    class={`flex-row items-center gap-2 px-2.5 py-1.5 rounded-[5px] min-w-0 overflow-hidden cursor-pointer ${p.hoverSoft}`}
                   >
                     <Icon name="plus" size={13} tone="muted" />
-                    <Text class={`text-[12.5px] truncate ${p.textSecondary}`}>
+                    <Text class={`text-[12.5px] flex-1 min-w-0 truncate ${p.textSecondary}`}>
                       {() => t("bs.createStay", { name: q })}
                     </Text>
                   </View>
@@ -805,10 +805,10 @@ function BranchPickerPanel(props: { repoId: string }) {
                         fromRemote: false,
                       });
                     }}
-                    class={`flex-row items-center gap-2 px-2.5 py-1.5 rounded-[5px] cursor-pointer ${p.hoverSoft}`}
+                    class={`flex-row items-center gap-2 px-2.5 py-1.5 rounded-[5px] min-w-0 overflow-hidden cursor-pointer ${p.hoverSoft}`}
                   >
                     <Icon name="folderPlus" size={13} tone="muted" />
-                    <Text class={`text-[12.5px] truncate ${p.textSecondary}`}>
+                    <Text class={`text-[12.5px] flex-1 min-w-0 truncate ${p.textSecondary}`}>
                       {() => t("bs.createWorktree", { name: q })}
                     </Text>
                   </View>
@@ -1067,7 +1067,7 @@ function WorktreePickerPanel(props: { repoId: string }) {
     return (
       <View
         onContextMenu={(event?: PointerPositionEvent) => openMenuAt(event)}
-        class={`flex-row items-center justify-between gap-1.5 px-2 py-1.5 rounded-[5px] ${
+        class={`flex-row items-center justify-between gap-1.5 px-2 py-1.5 rounded-[5px] min-w-0 ${
           checked ? p.accentSoftBg : wt.isCurrent ? p.surfaceSoft : p.hoverAccentSoft
         }`}
       >
@@ -1090,17 +1090,17 @@ function WorktreePickerPanel(props: { repoId: string }) {
             closeToolbarPicker();
             if (!wt.isCurrent) void switchWorktree(wt.path, props.repoId);
           }}
-          class={`flex-row items-center gap-2 flex-1 min-w-0 ${wt.prunable ? "opacity-55" : "cursor-pointer"}`}
+          class={`flex-row items-center gap-2 flex-1 min-w-0 overflow-hidden ${wt.prunable ? "opacity-55" : "cursor-pointer"}`}
         >
           <Icon
             name={wt.isCurrent ? "check" : "folder"}
             size={14}
             tone={wt.isCurrent ? "accentStrong" : "muted"}
           />
-          <View class="flex-col flex-1 min-w-0">
-            <View class="flex-row items-center gap-1.5">
+          <View class="flex-col flex-1 min-w-0 overflow-hidden">
+            <View class="flex-row items-center gap-1.5 min-w-0 overflow-hidden">
               <Text
-                class={`text-[13px] truncate ${
+                class={`text-[13px] shrink min-w-0 truncate ${
                   wt.isCurrent ? `font-semibold ${p.text}` : p.textSecondary
                 }`}
               >
@@ -1111,7 +1111,7 @@ function WorktreePickerPanel(props: { repoId: string }) {
               ) : null}
               {wt.locked ? <Icon name="lock" size={11} tone="muted" /> : null}
             </View>
-            <Text class={`text-[12px] truncate ${p.textMuted}`}>{wt.path}</Text>
+            <Text class={`text-[12px] min-w-0 truncate ${p.textMuted}`}>{wt.path}</Text>
           </View>
         </View>
 

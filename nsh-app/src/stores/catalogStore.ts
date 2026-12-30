@@ -59,13 +59,13 @@ export async function openRepository(path: string): Promise<string | null> {
   try {
     const state = await GitCrest.openRepo(trimmed);
     const repoId = state.repoId;
+    const scope = getOrCreateRepoScope(repoId);
+    scope.statusSummary.set(GitCrest.statusSummary(repoId));
+    scope.syncViewport();
     if (!openRepoIds().includes(repoId)) {
       openRepoIds.set([...openRepoIds(), repoId]);
     }
     activeRepoId.set(repoId);
-    const scope = getOrCreateRepoScope(repoId);
-    scope.statusSummary.set(GitCrest.statusSummary(repoId));
-    scope.syncViewport();
     setActivePage("workspace");
 
     // Hydrate catalog metadata, branches, and first file diff asynchronously without blocking page switch.
@@ -123,13 +123,13 @@ export async function switchWorktree(
       openRepoIds.set([...currentIds, repoId]);
     }
 
-    activeRepoId.set(repoId);
     const scope = getOrCreateRepoScope(repoId);
     scope.statusSummary.set(GitCrest.statusSummary(repoId));
     scope.syncViewport();
     if (previousMode === "history") {
       scope.mode.set("history");
     }
+    activeRepoId.set(repoId);
     setActivePage("workspace");
 
     if (shouldDisposeSource && sourceRepoId) {
@@ -183,12 +183,12 @@ export async function initializeRepository(path: string): Promise<string | null>
 
 export function activateRepoTab(repoId: string) {
   if (!repoId) return;
+  const scope = getOrCreateRepoScope(repoId);
+  scope.syncViewport();
   if (!openRepoIds().includes(repoId)) {
     openRepoIds.set([...openRepoIds(), repoId]);
   }
   activeRepoId.set(repoId);
-  const scope = getOrCreateRepoScope(repoId);
-  scope.syncViewport();
   setActivePage("workspace");
 }
 

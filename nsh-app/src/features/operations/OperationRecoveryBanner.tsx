@@ -61,7 +61,9 @@ export function OperationRecoveryBanner() {
     if (!rid) return;
     const unsub = GitCrest.onGlobalEvent((ev) => {
       if (
-        (ev.eventType.startsWith("pipeline.") || ev.eventType.startsWith("operations.")) &&
+        (ev.eventType.startsWith("pipeline.") ||
+          ev.eventType.startsWith("operations.") ||
+          ev.eventType.startsWith("task.")) &&
         (!ev.repoId || ev.repoId === rid)
       ) {
         queueMicrotask(() => void refreshOperations(rid));

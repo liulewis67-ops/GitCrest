@@ -375,6 +375,7 @@ export function Phase4Dialogs() {
                     d.action === "merge" && wfNoFastForward(),
                     p.requiresMainline ? wfMainline() : 0,
                   );
+                  upsertTask(task);
                   closeDialog();
                   pushNotice("success", `Started ${d.action}`, p.targetSubject);
                   void refreshTasks();
@@ -514,6 +515,7 @@ export function Phase4Dialogs() {
                     rbConfirmDrop(),
                     rbConfirmPublished(),
                   );
+                  upsertTask(task);
                   closeDialog();
                   pushNotice("success", "Interactive rebase started", `${todo.length} commits`);
                   void refreshTasks();
@@ -652,7 +654,7 @@ export function Phase4Dialogs() {
                 const p = rstPreview();
                 if (d?.kind !== "reset" || !p) return;
                 try {
-                  await GitCrest.startReset(
+                  const task = await GitCrest.startReset(
                     d.repoId,
                     p.targetOid,
                     rstMode(),
@@ -660,6 +662,7 @@ export function Phase4Dialogs() {
                     p.previewRevision,
                     rstMode() === "hard" ? rstConfirmHard() : true,
                   );
+                  upsertTask(task);
                   closeDialog();
                   pushNotice("success", `Reset (${rstMode()}) started`, p.targetOid.slice(0, 7));
                   void refreshTasks();
@@ -777,6 +780,7 @@ export function Phase4Dialogs() {
                     p.trackingOid,
                     true,
                   );
+                  upsertTask(task);
                   closeDialog();
                   pushNotice("success", `Pull (${pullStrategy()}) started`);
                   void refreshTasks();
@@ -882,7 +886,7 @@ export function Phase4Dialogs() {
                 const p = pushPreview();
                 if (d?.kind !== "push" || !p) return;
                 try {
-                  await GitCrest.pushWithOptions(
+                  const task = await GitCrest.pushWithOptions(
                     d.repoId,
                     p.remoteName,
                     p.remoteBranch,
@@ -891,6 +895,7 @@ export function Phase4Dialogs() {
                     pushForceWithLease(),
                     pushTagsMode(),
                   );
+                  upsertTask(task);
                   closeDialog();
                   pushNotice("success", "Push started", `${p.remoteName}/${p.remoteBranch}`);
                   void refreshTasks();
