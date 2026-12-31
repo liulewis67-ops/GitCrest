@@ -277,6 +277,12 @@ impl CoreEngine {
         self.state.events.subscribe()
     }
 
+    /// Once the host has committed to closing its last window, prevent new writes
+    /// from racing a restart. A busy Git or pipeline worker leaves admission open.
+    pub fn prepare_update_restart(&self) -> bool {
+        self.state.tasks.close_admission_if_idle()
+    }
+
     /// Gracefully stop the background watcher and drain active Git worker tasks.
     pub async fn shutdown(&self) {
         let _ = self.watcher_shutdown.send(true);

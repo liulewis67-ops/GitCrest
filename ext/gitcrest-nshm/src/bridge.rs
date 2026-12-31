@@ -4279,6 +4279,78 @@ impl GitCrest {
         crate::updater::get_cached_update_status()
     }
 
+    pub fn subscribe_to_update_status(
+        listener: Callback<crate::updater::UpdateStatusDto>,
+        cx: CallCx<'_>,
+    ) -> Result<Stop, String> {
+        require_main_capability()?;
+        let listener = Rc::new(RefCell::new(Some(listener)));
+        let held = listener.clone();
+        let mut rx = crate::updater::subscribe_update_status();
+        cx.start(async move {
+            loop {
+                if let Some(cb) = held.borrow().as_ref() {
+                    cb.post(rx.borrow_and_update().clone());
+                } else {
+                    break;
+                }
+                if rx.changed().await.is_err() {
+                    break;
+                }
+            }
+        });
+        Ok(Stop::new(move || {
+            listener.borrow_mut().take();
+        }))
+    }
+
+    pub async fn install_update() -> Result<crate::updater::UpdateStatusDto, String> {
+        require_main_capability()?;
+        require_runtime()?
+            .tokio_handle
+            .spawn(crate::updater::install_update())
+            .await
+            .map_err(|e| format!("Update worker failed: {e}"))
+    }
+
+    pub fn cancel_update() -> Result<bool, String> {
+        require_main_capability()?;
+        Ok(crate::updater::cancel_update())
+    }
+
+    pub async fn restart_after_update(session: String) -> Result<bool, String> {
+        require_main_capability()?;
+        if crate::updater::get_cached_update_status().state != "ready" {
+            return Err("No installed update.".into());
+        }
+        if session.len() > 16384 || session.contains('\0') {
+            return Err("Invalid workspace session.".into());
+        }
+        let runtime = require_runtime()?;
+        let handle = caller_handle(runtime)?;
+        let busy = runtime
+            .tokio_handle
+            .spawn(async move {
+                handle
+                    .list_tasks()
+                    .await
+                    .map(|tasks| tasks.iter().any(|task| !task.status.is_terminal()))
+            })
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?;
+        if busy {
+            return Err("UPDATE_TASKS_ACTIVE".into());
+        }
+        let (reply, result) = oneshot::channel();
+        send_host_command(HostCommand::RestartAfterUpdate {
+            session,
+            engine: Arc::clone(&runtime.engine),
+            reply,
+        })?;
+        result.await.map_err(|e| e.to_string())?
+    }
+
     pub async fn check_for_updates(
         repository: String,
     ) -> Result<crate::updater::UpdateStatusDto, String> {
@@ -4333,6 +4405,7 @@ mod capability_tests {
             .is_err()
         );
         assert!(GitCrest::write_preferences_json("{}".into()).is_err());
+        assert!(GitCrest::cancel_update().is_err());
         assert!(GitCrest::set_overlay_active_for("main".into(), true).is_err());
     }
 

@@ -1208,6 +1208,10 @@ export interface GitCrestNativeApi {
   getAppVersion(): string;
   getUpdateStatus(): UpdateStatusDto;
   checkForUpdates(repository: string): Promise<UpdateStatusDto>;
+  subscribeToUpdateStatus(listener: (state: UpdateStatusDto) => void): () => void;
+  installUpdate(): Promise<UpdateStatusDto>;
+  cancelUpdate(): boolean;
+  restartAfterUpdate(session: string): Promise<boolean>;
   on(event: "change", listener: (state: DesktopState) => void): () => void;
   onRepoEvent(repoId: string, listener: (event: RepoEventDto) => void): () => void;
   onGlobalEvent(listener: (event: RepoEventDto) => void): () => void;
@@ -1278,12 +1282,15 @@ export const NativeCommitGraph = nativeComponent<
 });
 
 export interface UpdateStatusDto {
-  state: string;
+  state: "idle" | "checking" | "upToDate" | "manual" | "available" | "downloading" | "cancelling" | "installing" | "ready" | "error";
   currentVersion: string;
   latestVersion: string;
   releaseUrl: string;
   platform: string;
   signatureVerified: boolean;
+  canInstall: boolean;
+  downloadedBytes: number;
+  totalBytes: number;
   message: string;
 }
 

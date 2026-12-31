@@ -67,6 +67,7 @@ import { previewTheme } from "../../theme/appearanceStore";
 import { palette } from "../../theme/tokens";
 import { AutomationsPanel } from "../pipelines/AutomationsPanel";
 import { AppearanceSection } from "./AppearanceSection";
+import { UpdatesSection } from "./UpdatesSection";
 
 const SETTINGS_SECTIONS: ReadonlyArray<{
   id: SettingsSectionId;
@@ -252,10 +253,6 @@ export function SettingsPage() {
     }
   }
 
-  // Updates state
-  const updateStatus = signal<ReturnType<typeof GitCrest.getUpdateStatus>>(GitCrest.getUpdateStatus());
-  const checkingUpdates = signal(false);
-
   const actionById = new Map(shortcutActions.map((a) => [a.id, a]));
 
   const matchingShortcutGroups = computed(() => {
@@ -330,25 +327,6 @@ export function SettingsPage() {
       void refreshAiConfigured();
     } catch (err) {
       pushNotice("error", uiText("无法加载 AI 设置", "Could not load AI settings"), formatCoreError(err));
-    }
-  }
-
-  async function runUpdateCheck() {
-    checkingUpdates.set(true);
-    try {
-      const next = await GitCrest.checkForUpdates("");
-      updateStatus.set(next);
-      if (next.state === "available") {
-        pushNotice("info", uiText("发现新版本", "Update available"), next.message);
-      } else if (next.state === "error") {
-        pushNotice("error", uiText("检查更新失败", "Update check failed"), next.message);
-      } else {
-        pushNotice("success", uiText("已是最新版本", "Up to date"), next.message);
-      }
-    } catch (err) {
-      pushNotice("error", uiText("检查更新失败", "Update check failed"), formatCoreError(err));
-    } finally {
-      checkingUpdates.set(false);
     }
   }
 
@@ -1991,87 +1969,7 @@ export function SettingsPage() {
                 );
               }
 
-              // 8. Updates
-              return (
-                <View class="flex-col gap-4">
-                  <Text class={`text-[16px] font-semibold ${palette().text}`}>
-                    {() => t("settings.section.updates")}
-                  </Text>
-
-                  <View
-                    class={`p-4 rounded-[8px] border ${palette().border} ${palette().surface} flex-col gap-3.5`}
-                  >
-                    <View class="flex-row items-center justify-between gap-3">
-                      <View class="flex-col gap-0.5">
-                        <Text class={`text-[14px] font-semibold ${palette().text}`}>
-                          GitCrest Desktop
-                        </Text>
-                        <Text class={`text-[12px] ${palette().textMuted}`}>
-                          {() =>
-                            `v${updateStatus().currentVersion} · ${updateStatus().platform} · NSH + GPUI`
-                          }
-                        </Text>
-                      </View>
-                      {() => {
-                        const st = updateStatus();
-                        const tone =
-                          st.state === "available"
-                            ? "warning"
-                            : st.state === "error"
-                              ? "danger"
-                              : "success";
-                        const label =
-                          st.state === "available"
-                            ? uiText(`发现 v${st.latestVersion}`, `v${st.latestVersion} available`)
-                            : st.state === "error"
-                              ? uiText("检查失败", "Check failed")
-                              : uiText("已是最新", "Up to date");
-                        return <Badge label={label} tone={tone} />;
-                      }}
-                    </View>
-
-                    <Text class={`text-[12px] ${palette().textMuted}`}>
-                      {() =>
-                        uiText(
-                          "Linux 更新清单采用 Ed25519 签名校验；Windows 与 macOS 更新将跳转至官方 GitHub Releases 发布页下载。",
-                          "Linux update manifests are verified with Ed25519 signatures; Windows and macOS open the official GitHub Releases page to download.",
-                        )
-                      }
-                    </Text>
-
-                    {() => {
-                      const msg = updateStatus().message;
-                      return msg ? (
-                        <Text class={`text-[12px] ${palette().textSecondary}`}>{msg}</Text>
-                      ) : null;
-                    }}
-
-                    <View class="flex-row items-center gap-2 pt-1">
-                      <Button
-                        label={() =>
-                          checkingUpdates()
-                            ? uiText("检查中…", "Checking…")
-                            : uiText("检查更新", "Check for updates")
-                        }
-                        size="sm"
-                        variant="secondary"
-                        disabled={() => checkingUpdates()}
-                        onPress={() => void runUpdateCheck()}
-                      />
-                      {() =>
-                        updateStatus().state === "available" ? (
-                          <Button
-                            label={() => uiText("打开发布页", "Open release page")}
-                            variant="primary"
-                            size="sm"
-                            onPress={() => GitCrest.openExternalUrl(updateStatus().releaseUrl)}
-                          />
-                        ) : null
-                      }
-                    </View>
-                  </View>
-                </View>
-              );
+              return <UpdatesSection />;
             }}
             </View>
           </View>

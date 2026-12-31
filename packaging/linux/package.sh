@@ -27,18 +27,19 @@ cat > "$APPDIR/AppRun" <<'EOF'
 #!/usr/bin/env bash
 SELF="$(readlink -f "$0")"
 HERE="$(dirname "$SELF")"
+export APPDIR="$HERE"
 export GITCREST_RESOURCES_DIR="$HERE/resources"
 exec "$HERE/usr/bin/gitcrest" "$@"
 EOF
 chmod +x "$APPDIR/AppRun"
 
 # Embed Ed25519 update verification public key if a signing key is configured.
-if [[ -n "${LINUX_UPDATE_SIGNING_KEY:-}" ]]; then
+if [[ -n "${GITCREST_UPDATE_PUBLIC_KEY:-}" || -n "${LINUX_UPDATE_SIGNING_KEY:-}" ]]; then
   node --input-type=module - "$APPDIR/resources/gitcrest-update-public-key" <<'NODE'
 import { writeFile } from 'node:fs/promises';
 import { exportLinuxUpdatePublicKey } from './scripts/update-manifest-signature-policy.mjs';
 const out = process.argv[2];
-const pub = exportLinuxUpdatePublicKey(process.env.LINUX_UPDATE_SIGNING_KEY);
+const pub = process.env.GITCREST_UPDATE_PUBLIC_KEY || exportLinuxUpdatePublicKey(process.env.LINUX_UPDATE_SIGNING_KEY);
 await writeFile(out, `${pub}\n`, 'utf8');
 NODE
   mkdir -p "$APPDIR/usr/bin/resources"

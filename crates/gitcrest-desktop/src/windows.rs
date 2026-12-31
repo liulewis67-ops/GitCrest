@@ -85,6 +85,7 @@ struct WindowEntry {
 
 #[derive(Default)]
 pub struct WindowManager {
+    pub restart_session: Option<String>,
     main_view: Option<Entity<AppView>>,
     main_handle: Option<AnyWindowHandle>,
     diff_windows: HashMap<String, WindowEntry>,
@@ -482,6 +483,31 @@ pub fn handle_host_command(
     cx: &mut App,
 ) {
     match cmd {
+        HostCommand::RestartAfterUpdate {
+            session,
+            engine,
+            reply,
+        } => {
+            let mgr = manager.borrow();
+            let Some(main) = mgr.main_handle.filter(|w| {
+                cx.windows().as_slice() == [*w]
+                    && mgr.pending_conflict_windows.is_empty()
+                    && mgr.pending_diff_windows.is_empty()
+            }) else {
+                let _ = reply.send(Err("UPDATE_WINDOWS_OPEN".into()));
+                return;
+            };
+            drop(mgr);
+            let result = main.update(cx, |_, window, _| {
+                if !engine.prepare_update_restart() {
+                    return Err("UPDATE_TASKS_ACTIVE".to_owned());
+                }
+                manager.borrow_mut().restart_session = Some(session);
+                window.remove_window();
+                Ok(true)
+            });
+            let _ = reply.send(result.unwrap_or_else(|e| Err(e.to_string())));
+        }
         HostCommand::OpenDiffWindow(req) => {
             WindowManager::open_or_reuse_diff_window(manager, asset_dir, req, cx);
         }

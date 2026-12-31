@@ -12,7 +12,7 @@ SetCompressorDictSize 32
 !include "..\..\build\installer.nsh"
 
 !ifndef PRODUCT_VERSION
-  !define PRODUCT_VERSION "0.2.3"
+  !define PRODUCT_VERSION "0.2.4"
 !endif
 !ifndef SOURCE_DIR
   !define SOURCE_DIR "..\..\dist\win-unpacked"
@@ -59,8 +59,26 @@ ShowUnInstDetails show
 
 Var LegacyElectronUninstKey
 Var ShouldRelaunchAfterInstall
+Var UpdateStage
 
 Function .onInit
+  ; Native in-app updates only extract into a private staging directory.
+  ; Never run the normal installer (taskkill, shortcuts or registry) on this path.
+  ReadEnvStr $UpdateStage "GITCREST_UPDATE_STAGE"
+  ${GetParameters} $R0
+  ClearErrors
+  ${GetOptions} $R0 "--gitcrest-stage" $R1
+  ${IfNot} ${Errors}
+    ${If} $UpdateStage == ""
+      Abort
+    ${EndIf}
+    SetSilent silent
+    StrCpy $INSTDIR $UpdateStage
+    Return
+  ${ElseIf} $UpdateStage != ""
+    Abort
+  ${EndIf}
+
   StrCpy $LegacyElectronUninstKey ""
   StrCpy $ShouldRelaunchAfterInstall "0"
 
@@ -112,6 +130,9 @@ FunctionEnd
 Section "Install"
   SetShellVarContext current
   SetOutPath "$INSTDIR"
+  ${If} $UpdateStage != ""
+    Goto extract
+  ${EndIf}
 
   ; Gracefully terminate running GitCrest / legacy gitcrest-core sidecar before replacing files.
   nsExec::ExecToStack 'taskkill /F /IM GitCrest.exe /T'
@@ -126,7 +147,11 @@ Section "Install"
   ; User data under %APPDATA%\GitCrest\gitcrest.sqlite is strictly preserved.
   !insertmacro customCleanupLegacyElectronInstall
 
+  extract:
   File "${SOURCE_DIR}\GitCrest.exe"
+  ${If} $UpdateStage != ""
+    Return
+  ${EndIf}
 
   ; Remove legacy electron-builder UUIDv5 uninstall entry to prevent duplicate Apps & Features entries.
   ${If} $LegacyElectronUninstKey != ""
@@ -169,6 +194,7 @@ Section "Uninstall"
   Delete "$DESKTOP\${PRODUCT_NAME}.lnk"
 
   Delete "$INSTDIR\GitCrest.exe"
+  Delete "$INSTDIR\GitCrest.exe.previous"
   Delete "$INSTDIR\Uninstall GitCrest.exe"
   RMDir "$INSTDIR"
 

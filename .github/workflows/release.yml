@@ -82,6 +82,8 @@ jobs:
         if: matrix.platform == 'windows'
         run: pnpm desktop:package:windows-release
         env:
+          GITCREST_UPDATE_SIGNING_KEY: ${{ secrets.GITCREST_UPDATE_SIGNING_KEY || secrets.LINUX_UPDATE_SIGNING_KEY }}
+          GITCREST_REQUIRE_SIGNED_UPDATES: '1'
           WINDOWS_CSC_LINK: ${{ secrets.WINDOWS_CSC_LINK }}
           WINDOWS_CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CSC_KEY_PASSWORD }}
           WINDOWS_UPDATE_PUBLISHER_NAME: ${{ secrets.WINDOWS_UPDATE_PUBLISHER_NAME }}
@@ -110,6 +112,8 @@ jobs:
           pnpm desktop:package:macos-release
         env:
           GITCREST_MACOS_UNIVERSAL: '1'
+          GITCREST_UPDATE_SIGNING_KEY: ${{ secrets.GITCREST_UPDATE_SIGNING_KEY || secrets.LINUX_UPDATE_SIGNING_KEY }}
+          GITCREST_REQUIRE_SIGNED_UPDATES: '1'
           MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
@@ -130,13 +134,14 @@ jobs:
         if: matrix.platform == 'linux'
         run: pnpm desktop:package:linux-release
         env:
-          LINUX_UPDATE_SIGNING_KEY: ${{ secrets.LINUX_UPDATE_SIGNING_KEY }}
+          GITCREST_UPDATE_SIGNING_KEY: ${{ secrets.GITCREST_UPDATE_SIGNING_KEY || secrets.LINUX_UPDATE_SIGNING_KEY }}
+          GITCREST_REQUIRE_SIGNED_UPDATES: '1'
 
       - name: Verify Linux update manifest signature
         if: matrix.platform == 'linux'
         shell: bash
         env:
-          LINUX_UPDATE_SIGNING_KEY: ${{ secrets.LINUX_UPDATE_SIGNING_KEY }}
+          LINUX_UPDATE_SIGNING_KEY: ${{ secrets.GITCREST_UPDATE_SIGNING_KEY || secrets.LINUX_UPDATE_SIGNING_KEY }}
         run: |
           node --input-type=module <<'NODE'
           import { readFile } from 'node:fs/promises';
@@ -156,6 +161,7 @@ jobs:
       - name: Run packaged single-binary smoke & upgrade verification
         run: pnpm test:packaged
         env:
+          GITCREST_REQUIRE_SIGNED_UPDATES: '1'
           GITCREST_MACOS_UNIVERSAL: ${{ matrix.platform == 'macos' && '1' || '0' }}
 
       - uses: actions/upload-artifact@v4

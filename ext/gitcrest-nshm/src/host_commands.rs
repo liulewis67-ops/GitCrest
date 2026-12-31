@@ -20,6 +20,11 @@ pub struct ConflictWindowOpenRequest {
 }
 
 pub enum HostCommand {
+    RestartAfterUpdate {
+        session: String,
+        engine: std::sync::Arc<gitcrest_core::CoreEngine>,
+        reply: oneshot::Sender<Result<bool, String>>,
+    },
     OpenDiffWindow(DiffWindowOpenRequest),
     OpenConflictWindow(ConflictWindowOpenRequest),
     CloseConflictWindow {

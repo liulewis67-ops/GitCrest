@@ -107,6 +107,12 @@ pub fn resolve_asset_dir() -> Option<PathBuf> {
 }
 
 fn run_headless_smoke(started_at: Instant) -> i32 {
+    if let Ok(raw) = std::env::var("GITCREST_SMOKE_UPDATE_MANIFEST")
+        && let Err(error) = gitcrest_nshm::updater::verify_packaged_manifest(&raw)
+    {
+        eprintln!("Packaged update manifest rejected: {error}");
+        return 5;
+    }
     if EMBEDDED_BUNDLE_BYTES.is_empty() {
         eprintln!("Embedded NSH bundle is empty");
         return 2;
@@ -144,6 +150,7 @@ fn run_headless_smoke(started_at: Instant) -> i32 {
                 json!({
                     "ok": true,
                     "version": updater::CURRENT_VERSION,
+                    "updateEnabled": updater::get_cached_update_status().can_install,
                     "appId": EMBEDDED_APP_ID,
                     "bundleBytes": EMBEDDED_BUNDLE_BYTES.len(),
                     "repositoryCount": repo_count,
@@ -223,9 +230,13 @@ fn main() {
 
     let started_at = Instant::now();
 
+    // Keep the one-shot handoff out of child processes, including Git hooks.
+    let update_session = std::env::var("GITCREST_UPDATE_SESSION").ok();
+
     // [Guard 2] Suppress Git optional index locks globally before starting background threads.
     // SAFETY: called on the main thread before spawning any additional threads.
     unsafe {
+        std::env::remove_var("GITCREST_UPDATE_SESSION");
         std::env::set_var("GIT_OPTIONAL_LOCKS", "0");
     }
 
@@ -350,9 +361,15 @@ fn main() {
             if cx.windows().is_empty() {
                 let engine = engine_for_shutdown.clone();
                 shutdown_handle.block_on(async move {
+                    gitcrest_nshm::updater::finish_before_exit().await;
                     engine.shutdown().await;
                 });
                 let _ = guard_for_close.borrow_mut().take();
+                if let Some(session) = manager_for_close.borrow_mut().restart_session.take()
+                    && let Err(error) = gitcrest_nshm::updater::relaunch(&session)
+                {
+                    show_fatal_startup_dialog("GitCrest — Restart failed", &error);
+                }
                 cx.quit();
             }
         })
@@ -370,6 +387,9 @@ fn main() {
 
         let mut main_params = Map::new();
         main_params.insert("role".into(), json!("main"));
+        if let Some(session) = update_session {
+            main_params.insert("updateSession".into(), json!(session));
+        }
         let manager_for_main = Rc::clone(&window_manager);
         let assets_for_main = asset_dir.clone();
 

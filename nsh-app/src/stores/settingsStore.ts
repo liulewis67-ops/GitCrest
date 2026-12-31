@@ -60,6 +60,7 @@ export const externalEditor = signal("code");
 export const externalTerminal = signal(defaultExternalTerminal());
 export const branchChangePolicy = signal<BranchChangePolicy>("carry");
 export const backgroundFetchEnabled = signal(false);
+export const automaticUpdates = signal(true);
 export const backgroundFetchIntervalMinutes = signal(5);
 export const backgroundFetchDisabledRepos = signal<string[]>([]);
 export const notificationsEnabled = signal(true);
@@ -84,6 +85,7 @@ const KNOWN_PREF_KEYS = new Set([
   "externalTerminal",
   "branchChangePolicy",
   "backgroundFetchEnabled",
+  "automaticUpdates",
   "backgroundFetchIntervalMinutes",
   "backgroundFetchDisabledRepos",
   "notificationsEnabled",
@@ -143,6 +145,7 @@ function hydratePreferencesFromDisk() {
     if (typeof src.backgroundFetchEnabled === "boolean") {
       backgroundFetchEnabled.set(src.backgroundFetchEnabled);
     }
+    if (typeof src.automaticUpdates === "boolean") automaticUpdates.set(src.automaticUpdates);
     if (
       typeof src.backgroundFetchIntervalMinutes === "number" &&
       BACKGROUND_FETCH_INTERVALS.includes(
@@ -201,6 +204,7 @@ function schedulePersistPreferences() {
         externalTerminal: externalTerminal(),
         branchChangePolicy: branchChangePolicy(),
         backgroundFetchEnabled: backgroundFetchEnabled(),
+        automaticUpdates: automaticUpdates(),
         backgroundFetchIntervalMinutes: backgroundFetchIntervalMinutes(),
         backgroundFetchDisabledRepos: backgroundFetchDisabledRepos(),
         notificationsEnabled: notificationsEnabled(),
@@ -276,6 +280,7 @@ export function initPreferences() {
       externalTerminal();
       branchChangePolicy();
       backgroundFetchEnabled();
+      automaticUpdates();
       backgroundFetchIntervalMinutes();
       backgroundFetchDisabledRepos();
       notificationsEnabled();

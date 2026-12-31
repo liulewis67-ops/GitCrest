@@ -35,6 +35,11 @@ try {
       await runProcess(installer, ["/S", `/D=${installDirectory}`]);
       executable = join(installDirectory, "GitCrest.exe");
       assert.equal(existsSync(executable), true, "NSIS installer should place GitCrest.exe in installDirectory");
+      const stage = join(appData, "update stage");
+      await mkdir(stage);
+      await runProcess(installer, ["/S", "--gitcrest-stage"], { ...process.env, GITCREST_UPDATE_STAGE: stage });
+      assert.deepEqual(await readdir(stage), ["GitCrest.exe"], "Staging must only extract the new binary");
+      assert.ok((await readFile(executable)).equals(await readFile(join(stage, "GitCrest.exe"))));
       assert.equal(
         existsSync(join(installDirectory, "resources", "app.asar")),
         false,
@@ -84,6 +89,10 @@ try {
     ...(process.platform === "linux" ? { APPIMAGE_EXTRACT_AND_RUN: "1" } : {}),
     GITCREST_DATABASE_PATH: dbPath,
   };
+  if (process.env.GITCREST_REQUIRE_SIGNED_UPDATES === "1") {
+    const manifest = { win32: "latest.yml", darwin: "latest-mac.yml", linux: "latest-linux.yml" }[process.platform];
+    baseEnv.GITCREST_SMOKE_UPDATE_MANIFEST = await readFile(join(output, manifest), "utf8");
+  }
 
   // 1. Version verification
   const ver = await runProcessCapture(executable, ["--version"], baseEnv, 15_000);
@@ -96,6 +105,9 @@ try {
   const payload = JSON.parse(smoke.stdout.trim().split(/\r?\n/).pop());
   assert.equal(payload.ok, true, "smoke payload should report ok=true");
   assert.equal(payload.version, expectedVersion, "smoke payload version should match");
+  if (process.env.GITCREST_REQUIRE_SIGNED_UPDATES === "1") {
+    assert.equal(payload.updateEnabled, true, "Packaged GitCrest must support in-app updates");
+  }
   assert.equal(payload.appId, "com.lewis.gitcrest", "smoke payload appId should match com.lewis.gitcrest");
   assert.ok(payload.bundleBytes > 1024, "embedded QuickJS bundle.nshc should be present");
   assert.equal(existsSync(dbPath), true, "SQLite database should be initialized at GITCREST_DATABASE_PATH");

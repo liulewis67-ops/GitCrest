@@ -27,6 +27,7 @@ import { buildCommitActionItems } from "./features/history/commitMenuItems";
 import { OperationRecoveryBanner } from "./features/operations/OperationRecoveryBanner";
 import { PipelineTriggerDialog } from "./features/pipelines/PipelineTriggerDialog";
 import { SettingsPage } from "./features/settings/SettingsPage";
+import { initUpdates, restoreUpdateSession } from "./features/settings/updates";
 import { TaskCenterDialog } from "./features/tasks";
 import { AppTitlebar } from "./features/titlebar/AppTitlebar";
 import { CommandPalette } from "./features/titlebar/CommandPalette";
@@ -172,7 +173,9 @@ function MainWindowApp() {
   }
 
   // Hydrate catalog, AI provider state & background tasks asynchronously after mount.
-  void refreshCatalog();
+  initUpdates();
+  const session = ((host.params ?? {}) as Record<string, unknown>).updateSession;
+  void refreshCatalog().then((catalog) => restoreUpdateSession(session, catalog));
   void refreshTasks();
   void refreshAiConfigured();
 

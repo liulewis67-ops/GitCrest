@@ -1,7 +1,6 @@
 use std::{
     path::{Path, PathBuf},
-    sync::RwLock,
-    time::Duration,
+    sync::LazyLock,
 };
 
 use base64::Engine as _;
@@ -9,6 +8,15 @@ use nsh_core::prelude::JsObject;
 use ring::signature::{ED25519, UnparsedPublicKey};
 use semver::Version;
 use serde_json::Value;
+use tokio::sync::watch;
+
+mod install;
+mod release;
+
+pub use install::relaunch;
+pub use release::{
+    cancel_update, check_for_updates, finish_before_exit, install_update, verify_packaged_manifest,
+};
 
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const DEFAULT_GITHUB_REPO: &str = "liulewis67-ops/GitCrest";
@@ -26,6 +34,9 @@ pub struct UpdateStatusDto {
     pub release_url: String,
     pub platform: String,
     pub signature_verified: bool,
+    pub can_install: bool,
+    pub downloaded_bytes: u32,
+    pub total_bytes: u32,
     pub message: String,
 }
 
@@ -38,12 +49,18 @@ impl UpdateStatusDto {
             release_url: format!("https://github.com/{DEFAULT_GITHUB_REPO}/releases"),
             platform: current_platform_name().to_owned(),
             signature_verified: false,
+            can_install: install::target().is_ok() && PUBLIC_KEY.is_some(),
+            downloaded_bytes: 0,
+            total_bytes: 0,
             message: String::new(),
         }
     }
 }
 
-static LAST_STATUS: RwLock<Option<UpdateStatusDto>> = RwLock::new(None);
+// Only a key compiled into the running application may authorize executable code.
+const PUBLIC_KEY: Option<&str> = option_env!("GITCREST_UPDATE_PUBLIC_KEY");
+static STATUS: LazyLock<watch::Sender<UpdateStatusDto>> =
+    LazyLock::new(|| watch::Sender::new(UpdateStatusDto::idle()));
 
 pub fn current_platform_name() -> &'static str {
     if cfg!(target_os = "windows") {
@@ -56,17 +73,11 @@ pub fn current_platform_name() -> &'static str {
 }
 
 pub fn get_cached_update_status() -> UpdateStatusDto {
-    LAST_STATUS
-        .read()
-        .ok()
-        .and_then(|g| g.clone())
-        .unwrap_or_else(UpdateStatusDto::idle)
+    STATUS.borrow().clone()
 }
 
-fn store_status(status: &UpdateStatusDto) {
-    if let Ok(mut guard) = LAST_STATUS.write() {
-        *guard = Some(status.clone());
-    }
+pub fn subscribe_update_status() -> watch::Receiver<UpdateStatusDto> {
+    STATUS.subscribe()
 }
 
 /// Compare two version strings (optional leading `v`) using SemVer rules.
@@ -75,7 +86,7 @@ pub fn is_newer_version(current: &str, candidate: &str) -> bool {
         Version::parse(raw.trim().trim_start_matches(['v', 'V'])).ok()
     };
     match (parse(current), parse(candidate)) {
-        (Some(cur), Some(cand)) => cand > cur,
+        (Some(cur), Some(cand)) => cand.cmp_precedence(&cur).is_gt(),
         _ => false,
     }
 }
@@ -405,240 +416,6 @@ pub fn manifest_version_matches_tag(manifest: &Value, tag: &str) -> bool {
         .and_then(Value::as_str)
         .map(|v| v.trim().trim_start_matches(['v', 'V']) == expected)
         .unwrap_or(false)
-}
-
-/// Query GitHub Releases for a newer GitCrest release.
-pub async fn check_for_updates(repository_override: Option<&str>) -> UpdateStatusDto {
-    let repo = repository_override
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-        .or_else(|| {
-            std::env::var("GITCREST_UPDATE_REPOSITORY")
-                .ok()
-                .map(|s| s.trim().to_owned())
-                .filter(|s| !s.is_empty())
-        })
-        .unwrap_or_else(|| DEFAULT_GITHUB_REPO.to_owned());
-
-    if !is_valid_github_repo(&repo) {
-        let status = UpdateStatusDto {
-            state: "error".to_owned(),
-            message: format!("Invalid update repository identifier: '{repo}'"),
-            ..UpdateStatusDto::idle()
-        };
-        store_status(&status);
-        return status;
-    }
-
-    let api_url = format!("https://api.github.com/repos/{repo}/releases/latest");
-    let client = match reqwest::Client::builder()
-        .timeout(Duration::from_secs(10))
-        .user_agent(format!("GitCrest/{CURRENT_VERSION}"))
-        .build()
-    {
-        Ok(c) => c,
-        Err(err) => {
-            let status = UpdateStatusDto {
-                state: "error".to_owned(),
-                message: format!("Could not initialize update client: {err}"),
-                ..UpdateStatusDto::idle()
-            };
-            store_status(&status);
-            return status;
-        }
-    };
-
-    let response = match client
-        .get(&api_url)
-        .header("Accept", "application/vnd.github+json")
-        .send()
-        .await
-    {
-        Ok(resp) => resp,
-        Err(err) => {
-            let status = UpdateStatusDto {
-                state: "error".to_owned(),
-                message: format!("Update check failed: {err}"),
-                ..UpdateStatusDto::idle()
-            };
-            store_status(&status);
-            return status;
-        }
-    };
-
-    if !response.status().is_success() {
-        let code = response.status();
-        let status = UpdateStatusDto {
-            state: if code.as_u16() == 404 {
-                "upToDate".to_owned()
-            } else {
-                "error".to_owned()
-            },
-            message: if code.as_u16() == 404 {
-                "No published releases found yet.".to_owned()
-            } else {
-                format!("Update server returned HTTP {code}")
-            },
-            ..UpdateStatusDto::idle()
-        };
-        store_status(&status);
-        return status;
-    }
-
-    let payload: Value = match response.json().await {
-        Ok(v) => v,
-        Err(err) => {
-            let status = UpdateStatusDto {
-                state: "error".to_owned(),
-                message: format!("Invalid release metadata: {err}"),
-                ..UpdateStatusDto::idle()
-            };
-            store_status(&status);
-            return status;
-        }
-    };
-
-    let tag = payload
-        .get("tag_name")
-        .and_then(Value::as_str)
-        .unwrap_or(CURRENT_VERSION)
-        .trim_start_matches(['v', 'V'])
-        .to_owned();
-    let fallback_release_url = format!("https://github.com/{repo}/releases");
-    let html_url = payload
-        .get("html_url")
-        .and_then(Value::as_str)
-        .filter(|u| is_https_url(u))
-        .unwrap_or(&fallback_release_url)
-        .to_owned();
-
-    let available = is_newer_version(CURRENT_VERSION, &tag);
-    let mut signature_verified = false;
-    let mut state = if available {
-        "available".to_owned()
-    } else {
-        "upToDate".to_owned()
-    };
-    let mut message = if available {
-        format!("GitCrest v{tag} is available for download.")
-    } else {
-        format!("GitCrest v{CURRENT_VERSION} is up to date.")
-    };
-
-    // On Linux, download and cryptographically verify `latest-linux.yml` before reporting
-    // `signature_verified = true` (never trust merely because a local public key file exists).
-    if cfg!(target_os = "linux") {
-        let linux_keys = read_embedded_linux_public_keys();
-        let manifest_url = payload
-            .get("assets")
-            .and_then(Value::as_array)
-            .and_then(|assets| {
-                assets.iter().find_map(|asset| {
-                    let name = asset.get("name").and_then(Value::as_str)?;
-                    if name == "latest-linux.yml" || name == "latest-linux.json" {
-                        asset
-                            .get("browser_download_url")
-                            .and_then(Value::as_str)
-                            .filter(|u| is_https_url(u))
-                            .map(str::to_owned)
-                    } else {
-                        None
-                    }
-                })
-            });
-
-        if !linux_keys.is_empty() {
-            match manifest_url {
-                Some(url) => match client.get(&url).send().await {
-                    Ok(resp) if resp.status().is_success() => match resp.text().await {
-                        Ok(raw) => match parse_linux_update_manifest(&raw) {
-                            Some(manifest_val) => {
-                                match verify_linux_update_manifest_with_keys(
-                                    &manifest_val,
-                                    &linux_keys,
-                                ) {
-                                    LinuxManifestVerifyOutcome::Verified => {
-                                        if manifest_version_matches_tag(&manifest_val, &tag) {
-                                            signature_verified = true;
-                                        } else {
-                                            signature_verified = false;
-                                            if available {
-                                                state = "error".to_owned();
-                                                message = format!(
-                                                    "Rejected GitCrest v{tag}: signed latest-linux.yml version does not match release tag."
-                                                );
-                                            }
-                                        }
-                                    }
-                                    LinuxManifestVerifyOutcome::UnsupportedVersion(v) => {
-                                        signature_verified = false;
-                                        if available {
-                                            message = format!(
-                                                "GitCrest v{tag} uses newer signature format v{v}; please download it manually from GitHub Releases."
-                                            );
-                                        }
-                                    }
-                                    LinuxManifestVerifyOutcome::Invalid => {
-                                        signature_verified = false;
-                                        if available {
-                                            state = "error".to_owned();
-                                            message = format!(
-                                                "Rejected GitCrest v{tag}: Linux update manifest Ed25519 signature verification failed."
-                                            );
-                                        }
-                                    }
-                                }
-                            }
-                            None if available => {
-                                state = "error".to_owned();
-                                message = format!(
-                                    "Rejected GitCrest v{tag}: could not parse latest-linux.yml manifest."
-                                );
-                            }
-                            None => {}
-                        },
-                        Err(err) if available => {
-                            state = "error".to_owned();
-                            message = format!("Failed to read Linux update manifest: {err}");
-                        }
-                        Err(_) => {}
-                    },
-                    Ok(resp) if available => {
-                        state = "error".to_owned();
-                        message = format!(
-                            "Failed to download Linux update manifest (HTTP {}).",
-                            resp.status()
-                        );
-                    }
-                    Err(err) if available => {
-                        state = "error".to_owned();
-                        message = format!("Failed to fetch Linux update manifest: {err}");
-                    }
-                    _ => {}
-                },
-                None if available => {
-                    state = "error".to_owned();
-                    message = format!(
-                        "Rejected GitCrest v{tag}: release is missing signed latest-linux.yml manifest."
-                    );
-                }
-                None => {}
-            }
-        }
-    }
-
-    let status = UpdateStatusDto {
-        state,
-        current_version: CURRENT_VERSION.to_owned(),
-        latest_version: tag.clone(),
-        release_url: html_url,
-        platform: current_platform_name().to_owned(),
-        signature_verified,
-        message,
-    };
-    store_status(&status);
-    status
 }
 
 #[cfg(test)]

@@ -5,13 +5,23 @@ import { existsSync } from "node:fs";
 import { copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { inflateSync } from "node:zlib";
-import { dump } from "js-yaml";
+import { dump, load } from "js-yaml";
+import {
+  exportLinuxUpdatePublicKey,
+  signLinuxUpdateInfo,
+  verifyLinuxUpdateInfoSignature,
+} from "./update-manifest-signature-policy.mjs";
 
 const root = process.cwd();
 const args = new Set(process.argv.slice(2));
 const skipBuild = args.has("--skip-build");
 const platformArg = process.argv.find((arg) => arg.startsWith("--platform="))?.split("=")[1];
 const platform = platformArg || (process.platform === "win32" ? "windows" : process.platform === "darwin" ? "macos" : "linux");
+const updateKey = process.env.GITCREST_UPDATE_SIGNING_KEY || process.env.LINUX_UPDATE_SIGNING_KEY;
+// Only the public key belongs in Cargo's environment and the resulting binary.
+delete process.env.GITCREST_UPDATE_SIGNING_KEY;
+delete process.env.LINUX_UPDATE_SIGNING_KEY;
+delete process.env.GITCREST_UPDATE_PUBLIC_KEY;
 
 async function verifyVersionParity() {
   const pkg = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
@@ -328,10 +338,45 @@ async function packageWindows(version) {
   await emitWindowsManifest(distDir, version, outInstaller);
   const installerBytes = (await stat(outInstaller)).size;
   console.log(`Built NSIS installer: ${outInstaller} (${(installerBytes / (1024 * 1024)).toFixed(2)} MiB)`);
+  return true;
+}
+
+// Preserve the v1 signature encoding used by older Linux clients. Platform, CPU,
+// and the installer protocol are part of the authenticated payload.
+async function signUpdateManifest(version, universal) {
+  const file = { windows: "latest.yml", macos: "latest-mac.yml", linux: "latest-linux.yml" }[platform];
+  const path = join(root, "dist", file);
+  const manifest = load(await readFile(path, "utf8"));
+  if (manifest.version !== version) throw new Error("Unexpected update manifest version.");
+  const arch = { x64: "x86_64", arm64: "aarch64" }[process.arch];
+  if (!arch) throw new Error(`Unsupported update architecture: ${process.arch}`);
+  const signed = signLinuxUpdateInfo({
+    ...manifest,
+    gitcrestPlatform: platform,
+    gitcrestArch: universal ? "universal" : arch,
+    gitcrestUpdateFormat: 1,
+  }, updateKey);
+  const yaml = dump(signed, { lineWidth: -1, noRefs: true });
+  if (!verifyLinuxUpdateInfoSignature(load(yaml), process.env.GITCREST_UPDATE_PUBLIC_KEY)) {
+    throw new Error("Update manifest signature verification failed.");
+  }
+  await writeFile(path, yaml, "utf8");
 }
 
 async function main() {
   const version = await verifyVersionParity();
+  if (updateKey) {
+    if (skipBuild) throw new Error("Signed updates require a fresh build with the matching public key.");
+    process.env.GITCREST_UPDATE_PUBLIC_KEY = exportLinuxUpdatePublicKey(updateKey);
+    if (process.env.GITCREST_REQUIRE_SIGNED_UPDATES === "1") {
+      const expected = (await readFile(join(root, "packaging", "update-public-key"), "utf8")).trim();
+      if (process.env.GITCREST_UPDATE_PUBLIC_KEY !== expected) {
+        throw new Error("Update signing key does not match the key trusted by released GitCrest clients.");
+      }
+    }
+  } else if (process.env.GITCREST_REQUIRE_SIGNED_UPDATES === "1") {
+    throw new Error("Set GITCREST_UPDATE_SIGNING_KEY or LINUX_UPDATE_SIGNING_KEY to sign desktop updates.");
+  }
   const macosUniversal = platform === "macos" && process.env.GITCREST_MACOS_UNIVERSAL === "1";
   if (!skipBuild) {
     if (macosUniversal) {
@@ -353,7 +398,7 @@ async function main() {
   }
 
   if (platform === "windows") {
-    await packageWindows(version);
+    if (!(await packageWindows(version))) return;
   } else if (platform === "macos") {
     run("bash", [join(root, "packaging", "macos", "package.sh")], {
       env: { ...process.env, GITCREST_VERSION: version },
@@ -365,6 +410,7 @@ async function main() {
   } else {
     throw new Error(`Unsupported platform: ${platform}`);
   }
+  if (updateKey) await signUpdateManifest(version, macosUniversal);
 }
 
 main().catch((error) => {
