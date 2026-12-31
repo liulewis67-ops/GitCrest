@@ -1,5 +1,6 @@
 use super::wheel::ListScroll;
-use std::{cell::Cell, rc::Rc, sync::Arc};
+use gitcrest_core::layout::{CommitGraphEdge, IncrementalCommitGraphLayout};
+use std::{cell::Cell, ops::Range, rc::Rc, sync::Arc};
 
 use gpui_kit::{
     AnyElement, App, AppContext, Bounds, Entity, FocusHandle, InteractiveElement, IntoElement,
@@ -18,6 +19,54 @@ pub const NAME: &str = "gitcrest.commitGraph";
 
 const LANE_SPACING: f32 = 15.0;
 const LANE_OFFSET_X: f32 = 16.0;
+
+#[test]
+fn batched_edges_match_row_queries_across_buckets() {
+    use gitcrest_core::layout::CommitGraphNodeInput;
+    let nodes: Vec<_> = (0..160)
+        .map(|i| CommitGraphNodeInput {
+            oid: i.to_string(),
+            parents: [i + 1, i + 71]
+                .into_iter()
+                .filter(|&j| j < 160 && (j == i + 1 || i % 10 == 0))
+                .map(|j| j.to_string())
+                .collect(),
+        })
+        .collect();
+    let mut layout = IncrementalCommitGraphLayout::default();
+    layout.update(&nodes);
+    for range in [0..0, 0..1, 60..72, 90..156, 159..160] {
+        let rows = edges_by_row(&layout, range.clone());
+        assert_eq!(rows.len(), range.len());
+        for (i, row) in range.zip(rows) {
+            assert_eq!(row, layout.query_visible_edges(i, i));
+        }
+    }
+}
+
+// Query the bucket index once per GPUI batch instead of scanning the same
+// bucket for each row. Clip long branches to this batch before expanding.
+fn edges_by_row(
+    layout: &IncrementalCommitGraphLayout,
+    range: Range<usize>,
+) -> Vec<Vec<CommitGraphEdge>> {
+    if range.is_empty() {
+        return Vec::new();
+    }
+    let edges = layout.query_visible_edges(range.start, range.end - 1);
+    if range.len() == 1 {
+        return vec![edges];
+    }
+    let mut rows = vec![Vec::new(); range.len()];
+    for edge in edges {
+        let start = edge.from.min(edge.to).max(range.start) - range.start;
+        let end = edge.from.max(edge.to).min(range.end - 1) - range.start;
+        for row in &mut rows[start..=end] {
+            row.push(edge);
+        }
+    }
+    rows
+}
 
 pub struct NativeCommitGraph {
     context: ComponentContext,
@@ -170,8 +219,10 @@ impl NativeComponent for NativeCommitGraph {
             move |range, _, cx| {
                 // Track entity dependency so gpui-fast list layers invalidate rows on graph/selection changes.
                 let _rev = *state_entity.read(cx);
+                let edges = edges_by_row(&graph_for_list.layout, range.clone());
                 range
-                    .map(|row| {
+                    .zip(edges)
+                    .map(|(row, visible_edges)| {
                         let node = &graph_for_list.nodes[row];
                         let own_lane = graph_for_list.layout.own_lane(row);
                         let text_lane = graph_for_list
@@ -183,7 +234,6 @@ impl NativeComponent for NativeCommitGraph {
                         let lane_width =
                             ((text_lane + 1) as f32 * LANE_SPACING + LANE_OFFSET_X + 8.0)
                                 .clamp(32.0, 260.0);
-                        let visible_edges = graph_for_list.layout.query_visible_edges(row, row);
                         let is_selected = node.oid == selected_oid;
                         let is_merge = node.is_merge;
                         let is_head = node.is_head;
@@ -211,32 +261,33 @@ impl NativeComponent for NativeCommitGraph {
                                         + LANE_OFFSET_X
                                         + edge.to_lane as f32 * LANE_SPACING;
 
-                                    let mut path = PathBuilder::stroke(px(1.85));
                                     if edge.from == row && edge.to == row {
                                         continue;
-                                    } else if edge.from == row {
-                                        // Edge starts at this commit's center and curves downward.
-                                        path.move_to(point(px(from_x), px(mid_y)));
-                                        if edge.from_lane == edge.to_lane {
-                                            path.line_to(point(px(to_x), px(bot_y)));
-                                        } else {
-                                            path.cubic_bezier_to(
-                                                point(px(to_x), px(bot_y)),
-                                                point(px(from_x), px(mid_y + row_height * 0.45)),
-                                                point(px(to_x), px(mid_y + row_height * 0.15)),
-                                            );
-                                        }
-                                    } else if edge.to == row {
-                                        // Edge arrives at this commit's center from above.
-                                        path.move_to(point(px(to_x), px(origin_y)));
-                                        path.line_to(point(px(to_x), px(mid_y)));
-                                    } else {
-                                        // Vertical pass-through lane across this row.
-                                        path.move_to(point(px(to_x), px(origin_y)));
-                                        path.line_to(point(px(to_x), px(bot_y)));
                                     }
-                                    if let Ok(built) = path.build() {
-                                        window.paint_path(built, stroke_color);
+                                    const STROKE: f32 = 1.85;
+                                    if edge.from == row && edge.from_lane != edge.to_lane {
+                                        // Tessellate only lane transitions. Straight segments
+                                        // use the same batched quads as the commit markers.
+                                        let mut path = PathBuilder::stroke(px(STROKE));
+                                        path.move_to(point(px(from_x), px(mid_y)));
+                                        path.cubic_bezier_to(
+                                            point(px(to_x), px(bot_y)),
+                                            point(px(from_x), px(mid_y + row_height * 0.45)),
+                                            point(px(to_x), px(mid_y + row_height * 0.15)),
+                                        );
+                                        if let Ok(built) = path.build() {
+                                            window.paint_path(built, stroke_color);
+                                        }
+                                    } else {
+                                        let top = if edge.from == row { mid_y } else { origin_y };
+                                        let bottom = if edge.to == row { mid_y } else { bot_y };
+                                        window.paint_quad(fill(
+                                            Bounds::new(
+                                                point(px(to_x - STROKE * 0.5), px(top)),
+                                                size(px(STROKE), px(bottom - top)),
+                                            ),
+                                            stroke_color,
+                                        ));
                                     }
                                 }
 

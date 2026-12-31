@@ -12,7 +12,7 @@ use serde_json::Value;
 
 /// Resolved native theme palette and density/typography settings shared across all 120Hz GPUI views
 /// (`NativeDiffView`, `NativeCommitGraph`, `NativeConflictView`, `NativeLogConsole`).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NativeThemePalette {
     pub is_dark: bool,
     pub canvas: u32,

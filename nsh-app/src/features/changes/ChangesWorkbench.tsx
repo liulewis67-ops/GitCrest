@@ -4,7 +4,7 @@
 // Right Diff stage with 36px header, segmented Unstaged/Staged & Split/Unified switches, grouped Diff Options
 // popover, Focus toggle, Blame strip, 120Hz NativeDiffView / ImageDiffView, and AST StructureOutline.
 
-import { computed, effect, Scroll, reduceMotion, signal, Text, View } from "nsh";
+import { computed, effect, host, Scroll, reduceMotion, signal, Text, View } from "nsh";
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { GitCrest, NativeDiffView, type VirtualStatusRow } from "../../api/native";
 import {
@@ -71,6 +71,9 @@ export interface ChangesWorkbenchProps {
 }
 
 export function ChangesWorkbench(props: ChangesWorkbenchProps) {
+  const traceFileScroll = (host.params as Record<string, unknown> | undefined)?.traceWorkspace === true
+    ? (event: { offset: { y: number } }) => console.log(`files-scroll y=${event.offset.y}`)
+    : undefined;
   const moreMenuOpen = signal(false);
   const diffOptionsOpen = signal(false);
   const outlineVisible = signal(false);
@@ -508,7 +511,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                   </View>
 
                   {/* Borderless Change Tree (v0.1.13 `.changeTree`) */}
-                  <Scroll smoothWheel class="flex-1 min-h-0 px-1.5 pb-2">
+                  <Scroll smoothWheel onScroll={traceFileScroll} class="flex-1 min-h-0 px-1.5 pb-2">
                     {() => {
                       const rows = props.scope.visibleStatusRows();
                       if (rows.length === 0) {
