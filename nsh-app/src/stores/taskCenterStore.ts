@@ -4,7 +4,7 @@ import { computed, host, signal } from "nsh";
 import { GitCrest, type TaskDto } from "../api/native";
 import { uiText } from "../domain/i18n";
 import { taskOperationLabel } from "../features/tasks/taskPresentation";
-import { pushNotice } from "./dialogStore";
+import { dismissNotice, pushNotice, updateNotice } from "./dialogStore";
 import { notificationsEnabled } from "./settingsStore";
 
 export interface PipelineTriggerPrompt {
@@ -31,6 +31,29 @@ export function dismissPipelineTrigger(runId: string) {
 }
 
 const lastTaskStatuses = new Map<string, string>();
+interface TaskNotice {
+  id: string;
+  success: string;
+  detail?: string;
+}
+const taskNotices = new Map<string, TaskNotice>();
+
+function finishNotice(task: TaskDto): boolean {
+  const feedback = taskNotices.get(task.taskId);
+  if (!feedback || !isTerminalOrWaiting(task.status)) return false;
+  taskNotices.delete(task.taskId);
+  if (task.status === "succeeded") {
+    updateNotice(feedback.id, "success", feedback.success, feedback.detail);
+  } else if (task.status === "failed") {
+    const operation = taskOperationLabel(task.operation);
+    updateNotice(feedback.id, "error", uiText(`${operation}失败`, `${operation} failed`), task.message || undefined);
+  } else if (task.status === "waitingForInput") {
+    updateNotice(feedback.id, "warning", uiText("需要处理冲突", "Conflicts need attention"), task.message || undefined);
+  } else {
+    updateNotice(feedback.id, "info", uiText("操作已取消", "Operation cancelled"));
+  }
+  return true;
+}
 const autoOpenedConflictTasks = new Set<string>();
 let initialTaskSnapshotLoaded = false;
 
@@ -101,7 +124,8 @@ function notifyTaskTransitions(nextList: TaskDto[], isInitialSeed: boolean) {
       }
     }
 
-    if (isInitialSeed || prev === task.status) continue;
+    const updatedNotice = finishNotice(task);
+    if ((isInitialSeed && prev === undefined) || prev === task.status) continue;
 
     if (isTerminalOrWaiting(task.status)) {
       for (const listener of taskTransitionListeners) {
@@ -132,7 +156,7 @@ function notifyTaskTransitions(nextList: TaskDto[], isInitialSeed: boolean) {
       } catch {
         // Non-fatal if secondary window cannot open; Task Center retains recovery entry.
       }
-    } else if (task.status === "failed") {
+    } else if (!updatedNotice && task.status === "failed") {
       const opLabel = taskOperationLabel(task.operation);
       pushNotice(
         "error",
@@ -140,6 +164,7 @@ function notifyTaskTransitions(nextList: TaskDto[], isInitialSeed: boolean) {
         task.message || undefined,
       );
     } else if (
+      !updatedNotice &&
       task.status === "succeeded" &&
       notificationsEnabled() &&
       ["push", "pull", "rebase", "merge", "clone", "cherryPick", "revert"].includes(task.operation)
@@ -265,9 +290,17 @@ export function scheduleTaskRefresh(coalesceWindowMs = 120) {
   }, coalesceWindowMs);
 }
 
-export function upsertTask(task: TaskDto) {
+export function upsertTask(task: TaskDto, feedback?: TaskNotice) {
   const current = tasks();
   const idx = current.findIndex((item) => item.taskId === task.taskId);
+  // A fast operation can post its completion before the submit call returns.
+  if (idx >= 0 && isTerminalOrWaiting(current[idx].status) && !isTerminalOrWaiting(task.status)) {
+    if (feedback) {
+      dismissNotice(feedback.id);
+    }
+    return;
+  }
+  if (feedback) taskNotices.set(task.taskId, feedback);
   if (idx >= 0) {
     const next = [...current];
     next[idx] = task;
@@ -346,8 +379,9 @@ if (!windowRole || windowRole === "main") {
           // Ignore malformed event payload
         }
       }
-      if (ev.eventType === "task.completed") {
-        scheduleTaskRefresh(20);
+      if (ev.eventType === "task.completed" || ev.eventType === "events.resync") {
+        // A pending progress timer must never delay the final state.
+        scheduleTaskRefresh(0);
       } else if (
         ev.eventType.startsWith("task.") ||
         ev.eventType.startsWith("pipeline.") ||

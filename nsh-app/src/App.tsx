@@ -150,8 +150,7 @@ function MainWindowApp() {
     if (!rid) return;
     const scope = getOrCreateRepoScope(rid);
     void scope.refreshStatus(true);
-    void scope.refreshBranches();
-    void refreshCatalog();
+    void scope.refreshBranches().then(refreshCatalog);
     if (waitingConflictTasks().length > 0) {
       void refreshTasks();
     }
@@ -205,8 +204,6 @@ function MainWindowApp() {
     const scope = getOrCreateRepoScope(cliRepoId);
     scope.statusSummary.set(GitCrest.statusSummary(cliRepoId));
     scope.syncViewport();
-    void refreshCatalog();
-    void scope.refreshBranches();
     const firstFile = scope.visibleStatusRows().find((r) => r.kind === "file");
     if (firstFile) {
       const openScope = firstFile.staged && !firstFile.unstaged ? "index" : "workingTree";

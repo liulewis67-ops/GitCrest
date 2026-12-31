@@ -37,6 +37,7 @@ pub struct Repository {
 
 #[derive(Clone)]
 pub struct RepositoryManager {
+    opened: std::sync::Arc<tokio::sync::Notify>,
     catalog: std::sync::Arc<dyn RepositoryCatalogPort>,
     git: std::sync::Arc<dyn RepositoryGitPort>,
     filesystem: std::sync::Arc<dyn RepositoryFilesystemPort>,
@@ -51,6 +52,7 @@ impl RepositoryManager {
         filesystem: std::sync::Arc<dyn RepositoryFilesystemPort>,
     ) -> Self {
         Self {
+            opened: Default::default(),
             catalog,
             git,
             filesystem,
@@ -87,10 +89,19 @@ impl RepositoryManager {
     pub async fn open_path(&self, path: &str) -> Result<Repository, RepositoryError> {
         let repository = self.read_path(path).await?;
         let catalog = self.catalog.clone();
-        task::spawn_blocking(move || catalog.save_opened(repository.into()).map(Repository::from))
-            .await
-            .map_err(|_| RepositoryError::StorageUnavailable)?
-            .map_err(|_| RepositoryError::StorageUnavailable)
+        let opened = task::spawn_blocking(move || {
+            catalog.save_opened(repository.into()).map(Repository::from)
+        })
+        .await
+        .map_err(|_| RepositoryError::StorageUnavailable)?
+        .map_err(|_| RepositoryError::StorageUnavailable)?;
+        // A single permit is enough because the watcher reconciles the entire catalog.
+        self.opened.notify_one();
+        Ok(opened)
+    }
+
+    pub(crate) async fn repository_opened(&self) {
+        self.opened.notified().await;
     }
 
     async fn read_path(&self, path: &str) -> Result<Repository, RepositoryError> {
@@ -242,6 +253,7 @@ impl RepositoryManager {
 impl RepositoryManager {
     fn with_test_store(store: RepositoryStore) -> Self {
         Self {
+            opened: Default::default(),
             catalog: std::sync::Arc::new(store.clone()),
             git: std::sync::Arc::new(GitRepositoryAdapter),
             filesystem: std::sync::Arc::new(RepositoryFilesystemAdapter),

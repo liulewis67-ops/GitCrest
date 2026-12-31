@@ -642,6 +642,15 @@ impl GitCrest {
         STATUS_HANDLE.summary(&repo_id)
     }
 
+    pub fn status_diff_scope(repo_id: String, path: String, preferred: String) -> String {
+        if !can_read_repo_soft(&repo_id) {
+            return String::new();
+        }
+        STATUS_HANDLE
+            .diff_scope(&repo_id, &path, &preferred)
+            .to_owned()
+    }
+
     /// Zero-copy viewport-sliced virtual file tree rows (`group | dir | file`).
     pub fn read_visible_status_rows(
         repo_id: String,
@@ -1523,11 +1532,12 @@ impl GitCrest {
             .await
             .map_err(|e| format!("Diff syntax worker failed: {e}"))?;
         session.repo_revision = current_rev;
+        let stored = SESSIONS.put_diff(session);
+        let session = stored.read().unwrap_or_else(|e| e.into_inner());
         let rows = session.rows.len() as u32;
         let added_count = session.added_count as u32;
         let removed_count = session.removed_count as u32;
         let build_ms = session.build_ms;
-        SESSIONS.put_diff(session);
         Ok(DiffOpenResultDto {
             session_id,
             path,
@@ -3705,7 +3715,8 @@ impl GitCrest {
                 task_id: snapshot.task_id.clone(),
             });
         }
-        Ok(res.is_some())
+        Ok(res
+            .is_some_and(|snapshot| snapshot.status != gitcrest_core::TaskStatus::WaitingForInput))
     }
 
     // === Settings: Identity, Signing, Accounts, Credentials & AI ===

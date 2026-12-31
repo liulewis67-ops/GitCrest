@@ -25,6 +25,7 @@ import {
   openTaskCenterForTask,
   pushNotice,
   refreshTasks,
+  updateNotice,
   upsertTask,
   waitForTaskCompletion,
 } from "../../stores";
@@ -363,7 +364,11 @@ export function Phase4Dialogs() {
               onPress={async () => {
                 const d = activeDialog();
                 const p = wfPreview();
-                if (d?.kind !== "workflow" || !p) return;
+                if (d?.kind !== "workflow" || !p || wfLoading()) return;
+                wfLoading.set(true);
+                const label = d.action === "merge" ? uiText("合并", "Merge")
+                  : d.action === "cherryPick" ? uiText("遴选", "Cherry-pick") : uiText("还原", "Revert");
+                const id = pushNotice("info", uiText(`正在${label}…`, `${label} in progress…`), p.targetSubject, 0);
                 try {
                   const task = await GitCrest.startCommitWorkflowWithOptions(
                     d.repoId,
@@ -375,15 +380,12 @@ export function Phase4Dialogs() {
                     d.action === "merge" && wfNoFastForward(),
                     p.requiresMainline ? wfMainline() : 0,
                   );
-                  upsertTask(task);
-                  closeDialog();
-                  pushNotice("success", `Started ${d.action}`, p.targetSubject);
-                  void refreshTasks();
-                  if (task.status === "waitingForInput") {
-                    GitCrest.openConflictWindow(d.repoId, task.taskId, "");
-                  }
+                  upsertTask(task, { id, success: uiText(`${label}完成`, `${label} completed`), detail: p.targetSubject });
+                  if (activeDialog() === d) closeDialog();
                 } catch (err) {
-                  pushNotice("error", `Failed to start ${d.action}`, formatCoreError(err));
+                  updateNotice(id, "error", uiText(`${label}失败`, `${label} failed`), formatCoreError(err));
+                } finally {
+                  if (activeDialog() === d) wfLoading.set(false);
                 }
               }}
             />

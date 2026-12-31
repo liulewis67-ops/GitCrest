@@ -2483,10 +2483,7 @@ impl ScopedCoreHandle {
 
     pub async fn cancel_task(&self, task_id: &str) -> Result<Option<TaskSnapshot>, EngineError> {
         self.require_main_write()?;
-        self.engine
-            .state
-            .tasks
-            .cancel(task_id)
+        crate::features::workflows::recovery::cancel_task(&self.engine.state, task_id)
             .await
             .map_err(|msg| EngineError::Api {
                 status: 409,

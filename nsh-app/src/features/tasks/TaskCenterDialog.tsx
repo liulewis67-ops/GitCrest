@@ -147,7 +147,12 @@ export function TaskCenterDialog() {
     actionId.set(taskId);
     errorMessage.set("");
     try {
-      await GitCrest.cancelTask(taskId);
+      if (!(await GitCrest.cancelTask(taskId))) {
+        errorMessage.set(uiText(
+          "任务无法直接取消。如果 Git 操作仍在进行，请在冲突处理中选择继续或中止。",
+          "This task cannot be cancelled directly. Continue or abort any active Git operation in conflict recovery.",
+        ));
+      }
       await refreshTasks();
     } catch (reason) {
       errorMessage.set(formatCoreError(reason) || t("err.cancelTask"));

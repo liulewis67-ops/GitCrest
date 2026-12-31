@@ -3,12 +3,13 @@
 // Center: Segmented Changes / History view switcher (strictly two repository views per DESIGN.md)
 // Right: Panel toggles (Sidebar & Inspector)
 
-import { Text, View } from "nsh";
+import { host, Text, View } from "nsh";
 import { GitCrest } from "../../api/native";
 import { Icon, IconButton, makeTooltip } from "../../components";
 import { formatCoreError, t, uiText } from "../../domain/i18n";
 import {
   activeRepository,
+  dismissNotice,
   focusMode,
   inspectorVisible,
   openDialog,
@@ -17,6 +18,7 @@ import {
   toggleInspector,
   toggleWorktreePicker,
   toolbarPicker,
+  updateNotice,
   upsertTask,
   windowBounds,
   type RepoWorkspaceScope,
@@ -31,6 +33,7 @@ export interface WorkspaceToolbarProps {
 }
 
 export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
+  const trace = (host.params as Record<string, unknown> | undefined)?.traceWorkspace === true;
   return (
     <>
       {() => {
@@ -48,6 +51,12 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
         const status = scope.statusSummary();
         const changedCount = status.totalFiles;
         const conflictCount = status.conflictedCount;
+        if (trace) {
+          console.log(`workspace-render ${Date.now()} ${JSON.stringify({
+            branch: isDetached ? null : displayedBranch,
+            ahead, behind, changedCount, staged: status.stagedCount, conflictCount,
+          })}`);
+        }
         const worktrees = scope.worktrees();
         const currentWt = worktrees.find((w) => w.isCurrent);
         const wtPath = currentWt?.path || repo.path;
@@ -58,10 +67,11 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
         const branchPickerOpen = activePicker?.kind === "branch" && activePicker.repoId === repo.repoId;
 
         const runQuietPull = async () => {
+          const id = pushNotice("info", uiText("正在检查拉取条件…", "Checking pull…"), displayedBranch, 0);
           try {
             const remotes = await GitCrest.listRemotes(repo.repoId);
             if (remotes.remotes.length === 0) {
-              pushNotice(
+              updateNotice(id,
                 "info",
                 uiText("尚未配置远程仓库，请先添加远端", "No remotes configured — add a remote first"),
               );
@@ -77,9 +87,11 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
               !pre.mergeRequiresPreservation
             ) {
               if (pre.behind === 0) {
-                pushNotice("info", uiText("当前分支已是最新", "Branch is already up to date"));
+                updateNotice(id, "info", uiText("当前分支已是最新", "Branch is already up to date"));
                 return;
               }
+              const detail = `${pre.remoteName}/${pre.remoteBranch}`;
+              updateNotice(id, "info", uiText("正在快进拉取…", "Fast-forward pulling…"), detail, 0);
               const task = await GitCrest.pullWithStrategy(
                 repo.repoId,
                 "merge",
@@ -87,25 +99,23 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
                 pre.trackingOid,
                 false,
               );
-              upsertTask(task);
-              pushNotice(
-                "info",
-                uiText("正在快进拉取", "Fast-forward pulling"),
-                `${pre.remoteName}/${pre.remoteBranch}`,
-              );
+              upsertTask(task, { id, success: uiText("拉取完成", "Pull completed"), detail });
               return;
             }
+            dismissNotice(id);
             openDialog({ kind: "pull", repoId: repo.repoId });
           } catch {
+            dismissNotice(id);
             openDialog({ kind: "pull", repoId: repo.repoId });
           }
         };
 
         const runQuietPush = async () => {
+          const id = pushNotice("info", uiText("正在检查推送目标…", "Checking push target…"), displayedBranch, 0);
           try {
             const remotes = await GitCrest.listRemotes(repo.repoId);
             if (remotes.remotes.length === 0) {
-              pushNotice(
+              updateNotice(id,
                 "info",
                 uiText("尚未配置远程仓库，请先添加远端", "No remotes configured — add a remote first"),
               );
@@ -120,9 +130,13 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
               pre.overwrittenCommitCount === 0
             ) {
               if (pre.ahead === 0 && !pre.setUpstream) {
-                pushNotice("info", uiText("没有待推送的提交", "Nothing to push"));
+                updateNotice(id, "info", uiText("没有待推送的提交", "Nothing to push"));
                 return;
               }
+              const detail = `${pre.remoteName}/${pre.remoteBranch}`;
+              updateNotice(id, "info", pre.setUpstream
+                ? uiText("正在发布分支…", "Publishing branch…")
+                : uiText("正在推送…", "Pushing…"), detail, 0);
               const task = await GitCrest.pushWithOptions(
                 repo.repoId,
                 pre.remoteName,
@@ -132,20 +146,15 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
                 false,
                 "none",
               );
-              upsertTask(task);
-              pushNotice(
-                "info",
-                pre.setUpstream
-                  ? uiText("正在发布分支", "Publishing branch")
-                  : uiText("正在推送", "Pushing"),
-                `${pre.remoteName}/${pre.remoteBranch}`,
-              );
+              upsertTask(task, { id, success: uiText("推送完成", "Push completed"), detail });
               return;
             }
+            dismissNotice(id);
             openDialog({ kind: "push", repoId: repo.repoId });
           } catch (err) {
             const msg = formatCoreError(err);
-            if (msg) pushNotice("info", uiText("请确认推送目标", "Review push target"), msg);
+            if (msg) updateNotice(id, "info", uiText("请确认推送目标", "Review push target"), msg);
+            else dismissNotice(id);
             openDialog({ kind: "push", repoId: repo.repoId });
           }
         };

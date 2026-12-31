@@ -87,6 +87,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
   // Load Tree-sitter AST structure outline lazily off-thread only when the outline rail is open.
   effect(() => {
     const sid = props.scope.diffSessionId();
+    props.scope.diffRevision();
     if (outlineVisible() && sid) {
       void props.scope.loadDiffOutline();
     } else if (!sid) {
@@ -1159,6 +1160,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                         reduceMotion={reduceMotion()}
                         class="flex-1 min-h-0"
                         sessionId={props.scope.diffSessionId()}
+                        revision={props.scope.diffRevision()}
                         layout={diffLayout()}
                         interactiveStaging={true}
                         scrollToLine={props.scope.diffScrollLine()}

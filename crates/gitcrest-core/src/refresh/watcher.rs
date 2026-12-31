@@ -25,11 +25,8 @@ use crate::{
 
 const EVENT_QUEUE_CAPACITY: usize = 4096;
 const MAX_DIRTY_PATHS: usize = 256;
-const DEBOUNCE: Duration = Duration::from_millis(100);
+const BATCH_WINDOW: Duration = Duration::from_millis(20);
 const RECONCILE_INTERVAL: Duration = Duration::from_secs(3);
-/// Suppress redundant `watcherAttached` full invalidation if the repository already
-/// completed a full status snapshot within this window (B-04).
-const WATCHER_ATTACH_SUPPRESS_WINDOW: Duration = Duration::from_secs(2);
 
 const HEAVY_IGNORED_TOP_DIRS: &[&str] = &[
     "node_modules",
@@ -116,7 +113,6 @@ struct Registration {
     root: PathBuf,
     pruned_mode: bool,
     watched_top_dirs: HashSet<String>,
-    ignored_top_dirs: HashSet<String>,
 }
 
 struct WatchFailure {
@@ -155,18 +151,27 @@ pub async fn run<R, G>(
                 else { std::future::pending::<()>().await; }
             } => {
                 flush_at = None;
+                for (id, scope) in &pending {
+                    let Some(registration) = registrations.get_mut(id) else { continue };
+                    if scope.reasons.contains("ignoreRulesChanged") || scope.reasons.contains("excludeRules") {
+                        // Keep the old watch alive until its replacement has the new ignore rules.
+                        if let Ok(next) = create_registration(
+                            id, registration.root.clone(), status.clone(), &sender, &overflowed,
+                        ).await {
+                            *registration = next;
+                        }
+                    } else if registration.pruned_mode && top_level_dirs_changed(registration, scope).await {
+                        sync_pruned_top_level_watches(registration).await;
+                    }
+                }
                 publish_pending(&repositories, &status, &events, &mut pending).await;
             }
-            input = receiver.recv() => {
-                if let Some(input) = input {
-                    pending.entry(input.repo_id).or_default().merge(input.scope);
-                    while let Ok(input) = receiver.try_recv() {
-                        pending.entry(input.repo_id).or_default().merge(input.scope);
-                    }
-                    flush_at = Some(Instant::now() + DEBOUNCE);
+            _ = async {
+                tokio::select! {
+                    _ = repositories.repository_opened() => {}
+                    _ = reconcile.tick() => {}
                 }
-            }
-            _ = reconcile.tick() => {
+            } => {
                 let overflow = overflowed.swap(false, Ordering::AcqRel);
                 if overflow {
                     for repo_id in registrations.keys() {
@@ -175,7 +180,6 @@ pub async fn run<R, G>(
                         scope.repository_updated = true;
                         scope.refs_changed = true;
                     }
-                    flush_at = Some(Instant::now() + DEBOUNCE);
                 }
                 reconcile_repositories(
                     &repositories,
@@ -186,10 +190,18 @@ pub async fn run<R, G>(
                     &mut failures,
                     &mut pending,
                 ).await;
-                if !pending.is_empty() && flush_at.is_none() {
-                    flush_at = Some(Instant::now() + DEBOUNCE);
+            }
+            Some(input) = receiver.recv() => {
+                pending.entry(input.repo_id).or_default().merge(input.scope);
+                for _ in 1..MAX_DIRTY_PATHS {
+                    let Ok(input) = receiver.try_recv() else { break };
+                    pending.entry(input.repo_id).or_default().merge(input.scope);
                 }
             }
+        }
+        // Bound latency from the first edit, even while another repo is constantly writing.
+        if !pending.is_empty() && flush_at.is_none() {
+            flush_at = Some(Instant::now() + BATCH_WINDOW);
         }
     }
 }
@@ -250,16 +262,12 @@ async fn reconcile_repositories<R, G>(
             Ok(registration) => {
                 failures.remove(&repository.repo_id);
                 registrations.insert(repository.repo_id.clone(), registration);
-                // B-04 fix: skip duplicate full refresh storm if the repo just completed its
-                // initial status snapshot when opened.
-                if !status
-                    .has_recent_full_snapshot(&repository.repo_id, WATCHER_ATTACH_SUPPRESS_WINDOW)
-                {
-                    let scope = pending.entry(repository.repo_id).or_default();
-                    scope.full("watcherAttached");
-                    scope.repository_updated = true;
-                    scope.refs_changed = true;
-                }
+                // A snapshot taken before registration cannot cover the gap, even if recent.
+                // Merge the catch-up with the first batch of actual filesystem events.
+                let scope = pending.entry(repository.repo_id).or_default();
+                scope.full("watcherAttached");
+                scope.repository_updated = true;
+                scope.refs_changed = true;
             }
             Err(()) => {
                 failures
@@ -292,15 +300,22 @@ where
     G: StatusReadPort + Clone + 'static,
 {
     let root = normalize_watch_path(tokio::fs::canonicalize(&root).await.map_err(|_| ())?);
-    let git_dir = git_path(&root, "--git-dir").await?;
-    let common_dir = git_path(&root, "--git-common-dir").await?;
+    let path = root.clone();
+    let (git_dir, common_dir) = match tokio::task::spawn_blocking(move || {
+        git2::Repository::open(path)
+            .map(|repo| (repo.path().to_owned(), repo.commondir().to_owned()))
+    })
+    .await
+    {
+        Ok(Ok(paths)) => paths,
+        _ => tokio::try_join!(
+            git_path(&root, "--git-dir"),
+            git_path(&root, "--git-common-dir")
+        )?,
+    };
     let git_dir = absolute_git_path(&root, git_dir);
     let common_dir = absolute_git_path(&root, common_dir);
-    let git_dir = normalize_watch_path(
-        tokio::fs::canonicalize(&git_dir)
-            .await
-            .unwrap_or(git_dir),
-    );
+    let git_dir = normalize_watch_path(tokio::fs::canonicalize(&git_dir).await.unwrap_or(git_dir));
     let common_dir = normalize_watch_path(
         tokio::fs::canonicalize(&common_dir)
             .await
@@ -312,7 +327,7 @@ where
         root: root.clone(),
         git_dir: git_dir.clone(),
         common_dir: common_dir.clone(),
-        ignored_top_dirs: pruned_top_dirs.clone(),
+        ignored_top_dirs: pruned_top_dirs,
     };
     let repo_id = repo_id.to_owned();
     let sender = sender.clone();
@@ -359,7 +374,9 @@ where
             .map_err(|_| ())?;
         for dir_name in &watched_top_dirs {
             let dir_path = root.join(dir_name);
-            let _ = watcher.watch(&dir_path, RecursiveMode::Recursive);
+            watcher
+                .watch(&dir_path, RecursiveMode::Recursive)
+                .map_err(|_| ())?;
         }
         watch_git_metadata(&mut watcher, &git_dir).await?;
         if common_dir != git_dir {
@@ -383,7 +400,6 @@ where
         root,
         pruned_mode,
         watched_top_dirs,
-        ignored_top_dirs: pruned_top_dirs,
     })
 }
 
@@ -450,12 +466,33 @@ async fn classify_top_level_directories(root: &Path) -> (HashSet<String>, HashSe
     .unwrap_or_default()
 }
 
+async fn top_level_dirs_changed(registration: &mut Registration, scope: &DirtyScope) -> bool {
+    if scope.full {
+        return scope.reasons.contains("workingTree");
+    }
+    for path in scope.paths.iter().filter(|path| !path.contains('/')) {
+        if registration.watched_top_dirs.contains(path)
+            || tokio::fs::metadata(registration.root.join(path))
+                .await
+                .is_ok_and(|m| m.is_dir())
+        {
+            return true;
+        }
+    }
+    false
+}
+
 async fn sync_pruned_top_level_watches(registration: &mut Registration) {
     let (_, current_watched) = classify_top_level_directories(&registration.root).await;
+    registration.watched_top_dirs.retain(|name| {
+        if current_watched.contains(name) {
+            return true;
+        }
+        let _ = registration.watcher.unwatch(&registration.root.join(name));
+        false
+    });
     for dir_name in current_watched {
-        if !registration.watched_top_dirs.contains(&dir_name)
-            && !registration.ignored_top_dirs.contains(&dir_name)
-        {
+        if !registration.watched_top_dirs.contains(&dir_name) {
             let dir_path = registration.root.join(&dir_name);
             if registration
                 .watcher
@@ -566,17 +603,13 @@ fn classify_event(event: &Event, location: &WatchLocation) -> DirtyScope {
         event.kind,
         EventKind::Modify(notify::event::ModifyKind::Name(_))
     );
-    if named_change {
+    if named_change && !event.paths.is_empty() {
         let mut scope = DirtyScope::default();
         for path in &event.paths {
             scope.merge(classify_path(path, location));
         }
-        if scope.full || scope.repository_updated || scope.refs_changed {
-            return scope;
-        }
-        scope.full("renameOrMultiPath");
-        scope.repository_updated = true;
-        scope.refs_changed = true;
+        // Editors often replace the file via rename. Only Git metadata changes need
+        // branch/history reads. Ignore standalone echoes for temporary Git locks.
         return scope;
     }
     if matches!(event.kind, EventKind::Other | EventKind::Any) || event.paths.len() != 1 {
@@ -617,6 +650,9 @@ fn classify_path(path: &Path, location: &WatchLocation) -> DirtyScope {
         }
         if lower == "index" {
             scope.full("indexChanged");
+            return scope;
+        }
+        if lower.ends_with(".lock") {
             return scope;
         }
         if lower == "packed-refs" || lower.starts_with("refs/") || lower.starts_with("logs/refs/") {
@@ -683,9 +719,6 @@ async fn publish_pending<R: RepositoryPathPort, G: StatusReadPort>(
         } else {
             status.invalidate_scope(&repo_id, &paths);
         }
-        if scope.repository_updated {
-            let _ = repositories.refresh_metadata(&repo_id).await;
-        }
         if scope.full || !scope.paths.is_empty() {
             events.publish(
                 Some(repo_id.clone()),
@@ -695,6 +728,7 @@ async fn publish_pending<R: RepositoryPathPort, G: StatusReadPort>(
             );
         }
         if scope.repository_updated {
+            let _ = repositories.refresh_metadata(&repo_id).await;
             events.publish(
                 Some(repo_id.clone()),
                 "repository.updated",
@@ -768,15 +802,18 @@ mod tests {
     }
 
     #[test]
-    fn upgrades_multi_path_rename_notifications_to_a_full_refresh() {
+    fn atomic_save_tracks_both_paths_without_refreshing_refs() {
         let event = Event::new(EventKind::Modify(notify::event::ModifyKind::Name(
             notify::event::RenameMode::Both,
         )))
-        .add_path(PathBuf::from("src/old.txt"))
-        .add_path(PathBuf::from("src/new.txt"));
+        .add_path(PathBuf::from("/fixture/src/old.txt"))
+        .add_path(PathBuf::from("/fixture/src/new.txt"));
         let scope = classify_event(&event, &location(Path::new("/fixture")));
-        assert!(scope.full);
-        assert_eq!(scope.reasons, BTreeSet::from(["renameOrMultiPath".into()]));
+        assert!(!scope.repository_updated && !scope.refs_changed && !scope.full);
+        assert_eq!(
+            scope.paths,
+            BTreeSet::from(["src/old.txt".into(), "src/new.txt".into()])
+        );
     }
 
     #[tokio::test]
@@ -952,7 +989,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn suppresses_redundant_watcher_attached_after_recent_full_snapshot() {
+    async fn catches_edits_between_first_snapshot_and_watcher_registration() {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path().join("recent-snap-repo");
         std::fs::create_dir(&root).unwrap();
@@ -985,9 +1022,7 @@ mod tests {
             .snapshot_fast_cached(&repository.repo_id)
             .await
             .unwrap();
-        assert!(
-            status.has_recent_full_snapshot(&repository.repo_id, WATCHER_ATTACH_SUPPRESS_WINDOW)
-        );
+        std::fs::write(root.join("tracked.txt"), "edited during startup\n").unwrap();
 
         let events = EventBus::default();
         let mut receiver = events.subscribe();
@@ -999,26 +1034,24 @@ mod tests {
             shutdown_receiver,
         ));
 
-        // No redundant `watcherAttached` full refresh should be emitted within 500ms.
-        let unexpected = tokio::time::timeout(Duration::from_millis(500), async {
+        tokio::time::timeout(Duration::from_secs(2), async {
             loop {
                 let event = receiver.recv().await.unwrap();
                 if event.repo_id.as_deref() == Some(&repository.repo_id)
                     && event.event_type == "status.changed"
-                    && event.payload["reasons"]
-                        .as_array()
-                        .is_some_and(|reasons| reasons.iter().any(|r| r == "watcherAttached"))
                 {
-                    return true;
+                    break;
                 }
             }
         })
-        .await;
-        assert!(
-            unexpected.is_err(),
-            "watcherAttached full refresh should be suppressed right after initial snapshot"
-        );
-
+        .await
+        .expect("registration must cover edits before the watch was live");
+        let current = status
+            .snapshot_fast_cached(&repository.repo_id)
+            .await
+            .unwrap();
+        assert_eq!(current.files.len(), 1);
+        assert_eq!(current.files[0].path, "tracked.txt");
         let _ = shutdown_sender.send(true);
         watcher.await.unwrap();
     }
@@ -1086,9 +1119,9 @@ mod tests {
                 if event.repo_id.as_deref() == Some(&repository.repo_id)
                     && event.event_type == "status.changed"
                     && (event.payload["full"] == true
-                        || event.payload["paths"].as_array().is_some_and(|paths| {
-                            paths.iter().any(|p| p == "src/nested/app.js")
-                        }))
+                        || event.payload["paths"]
+                            .as_array()
+                            .is_some_and(|paths| paths.iter().any(|p| p == "src/nested/app.js")))
                 {
                     break;
                 }
@@ -1096,6 +1129,44 @@ mod tests {
         })
         .await
         .expect("nested edit in pruned mode should emit status.changed");
+
+        // A newly created directory needs its recursive watch before reporting creation.
+        std::fs::create_dir(root.join("fresh")).unwrap();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let event = receiver.recv().await.unwrap();
+                if event.event_type == "status.changed"
+                    && event.payload["paths"]
+                        .as_array()
+                        .is_some_and(|paths| paths.iter().any(|p| p == "fresh"))
+                {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("new directory should be watched immediately");
+
+        // Simulate autosave / a build writing more frequently than the batching window.
+        // If every write resets the timer, the event will never arrive during this loop.
+        tokio::time::timeout(Duration::from_secs(1), async {
+            let mut saves = tokio::time::interval(Duration::from_millis(15));
+            loop {
+                tokio::select! {
+                    _ = saves.tick() => {
+                        std::fs::write(root.join("fresh/live.txt"), "saving\n").unwrap();
+                    }
+                    event = receiver.recv() => {
+                        let event = event.unwrap();
+                        if event.event_type == "status.changed"
+                            && event.payload["paths"].as_array().is_some_and(|paths| paths.iter().any(|p| p == "fresh/live.txt"))
+                        {
+                            break;
+                        }
+                    }
+                }
+            }
+        }).await.expect("publish before the writer goes quiet");
 
         let _ = shutdown_sender.send(true);
         watcher.await.unwrap();

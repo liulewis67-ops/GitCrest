@@ -1,7 +1,6 @@
 use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, Mutex},
-    time::{Duration, Instant},
 };
 
 use crate::domain::status::{StatusFile, StatusSnapshot};
@@ -26,7 +25,6 @@ struct CacheEntry {
     last_used: u64,
     full_snapshot: Option<Arc<StatusSnapshot>>,
     fast_full_snapshot: Option<Arc<StatusSnapshot>>,
-    last_full_refreshed_at: Option<Instant>,
     path_snapshots: HashMap<String, CachedPathStatus>,
     dirty_paths: HashSet<String>,
 }
@@ -102,18 +100,6 @@ impl StatusSnapshotCache {
         })
     }
 
-    pub(crate) fn has_recent_full_snapshot(&self, repo_id: &str, within: Duration) -> bool {
-        let cache = self.0.lock().unwrap_or_else(|error| error.into_inner());
-        let Some(entry) = cache.entries.get(repo_id) else {
-            return false;
-        };
-        entry.dirty_paths.is_empty()
-            && (entry.full_snapshot.is_some() || entry.fast_full_snapshot.is_some())
-            && entry
-                .last_full_refreshed_at
-                .is_some_and(|at| at.elapsed() <= within)
-    }
-
     pub(crate) fn paths(&self, repo_id: &str, paths: &[String]) -> Option<StatusSnapshot> {
         let full_snapshot = {
             let mut cache = self.0.lock().unwrap_or_else(|error| error.into_inner());
@@ -171,7 +157,6 @@ impl StatusSnapshotCache {
                 entry.full_snapshot =
                     (snapshot.files.len() <= MAX_CACHED_STATUS_FILES).then_some(snapshot);
                 entry.fast_full_snapshot = None;
-                entry.last_full_refreshed_at = Some(Instant::now());
                 entry.path_snapshots.clear();
                 entry.dirty_paths.clear();
             }
@@ -190,7 +175,6 @@ impl StatusSnapshotCache {
             if entry.version == version {
                 entry.fast_full_snapshot =
                     (snapshot.files.len() <= MAX_CACHED_STATUS_FILES).then_some(snapshot);
-                entry.last_full_refreshed_at = Some(Instant::now());
                 entry.path_snapshots.clear();
                 entry.dirty_paths.clear();
             }

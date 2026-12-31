@@ -559,6 +559,7 @@ export interface RepoEventDto {
   eventType: string;
   fullRefresh: boolean;
   changedPathsCount: number;
+  changedPaths: string[];
   occurredAtMs: number;
   payloadJson: string;
 }
@@ -723,6 +724,7 @@ export interface GitCrestNativeApi {
   openRepo(path: string): Promise<DesktopState>;
   refreshStatus(repoId: string, force: boolean): Promise<StatusSummaryDto>;
   statusSummary(repoId: string): StatusSummaryDto;
+  statusDiffScope(repoId: string, path: string, preferred: string): "index" | "workingTree" | "";
   readVisibleStatusRows(repoId: string, start: number, count: number): VirtualStatusRow[];
   selectedCommitPaths(repoId: string): string[];
   listStashableFiles(repoId: string): StatusRowDto[];
@@ -1218,6 +1220,7 @@ export const NativeDiffView = nativeComponent<
   {
     reduceMotion: boolean;
     sessionId: string;
+    revision?: number;
     layout: "split" | "unified";
     interactiveStaging: boolean;
     scrollToLine?: number;
@@ -1232,6 +1235,7 @@ export const NativeDiffView = nativeComponent<
   props: [
     "reduceMotion",
     "sessionId",
+    "revision",
     "layout",
     "interactiveStaging",
     "scrollToLine",
@@ -1242,7 +1246,7 @@ export const NativeDiffView = nativeComponent<
 });
 
 export const NativeCommitGraph = nativeComponent<
-  { reduceMotion: boolean; graphId: string; selectedOid: string },
+  { reduceMotion: boolean; graphId: string; revision: number; selectedOid: string },
   {
     selectCommit: {
       oid: string;
@@ -1269,7 +1273,7 @@ export const NativeCommitGraph = nativeComponent<
     };
   }
 >("gitcrest.commitGraph", {
-  props: ["reduceMotion", "graphId", "selectedOid"],
+  props: ["reduceMotion", "graphId", "revision", "selectedOid"],
   events: ["selectCommit", "contextCommit"],
 });
 

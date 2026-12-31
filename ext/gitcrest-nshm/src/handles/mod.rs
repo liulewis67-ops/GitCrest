@@ -54,6 +54,28 @@ mod tests {
     }
 
     #[test]
+    fn active_diff_follows_staging_and_restore_even_when_filtered() {
+        let table = StatusTableHandle::default();
+        let mut file = make_status_file(1);
+        let path = file.path.clone();
+        table.set_files("repo", vec![file.clone()]);
+        table.set_filter("repo", "hidden".into(), true);
+        assert_eq!(table.diff_scope("repo", &path, "index"), "workingTree");
+        file.categories.push(ChangeCategory::Staged);
+        table.set_files("repo", vec![file.clone()]);
+        assert_eq!(table.diff_scope("repo", &path, "index"), "index");
+        assert_eq!(
+            table.diff_scope("repo", &path, "workingTree"),
+            "workingTree"
+        );
+        file.categories = vec![ChangeCategory::Staged];
+        table.set_files("repo", vec![file]);
+        assert_eq!(table.diff_scope("repo", &path, "workingTree"), "index");
+        table.set_files("repo", vec![make_status_file(2)]);
+        assert_eq!(table.diff_scope("repo", &path, "index"), "");
+    }
+
+    #[test]
     fn status_refresh_and_toggles_preserve_directory_counts() {
         let table = StatusTableHandle::default();
         let files = vec![make_status_file(0), make_status_file(150)];
@@ -141,6 +163,8 @@ mod tests {
 
         assert_eq!(dto_a.repo_id, "repo-a");
         assert_eq!(dto_a.changed_paths_count, 2);
+        assert_eq!(dto_a.changed_paths, ["src/a.rs", "src/b.rs"]);
+        assert!(dto_b.changed_paths.is_empty());
         assert!(dto_a.payload_json.is_empty());
         assert_eq!(dto_b.repo_id, "repo-b");
         assert!(dto_b.full_refresh);

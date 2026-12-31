@@ -72,6 +72,7 @@ impl NativeComponent for NativeCommitGraph {
                 let reduced = value.and_then(Value::as_bool).unwrap_or(false);
                 self.scroll_handle.reduce_motion(reduced);
             }
+            "revision" => self.bump_state(cx),
             "graphId" => {
                 let next = value.and_then(Value::as_str).unwrap_or("").to_owned();
                 if next != self.graph_id {

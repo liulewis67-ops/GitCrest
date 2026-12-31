@@ -17,6 +17,8 @@ pub struct RepoEventDto {
     pub event_type: String,
     pub full_refresh: bool,
     pub changed_paths_count: u32,
+    /// Small save batches only. Empty means the UI must reconcile the full selection.
+    pub changed_paths: Vec<String>,
     pub occurred_at_ms: f64,
     pub payload_json: String,
 }
@@ -57,6 +59,7 @@ impl EventBusBridge {
             event_type: "events.resync".to_owned(),
             full_refresh: true,
             changed_paths_count: 0,
+            changed_paths: Vec::new(),
             occurred_at_ms,
             payload_json: format!("{{\"fullRefresh\":true,\"lagged\":{skipped}}}"),
         }
@@ -83,12 +86,22 @@ impl EventBusBridge {
             .get("full")
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
-        let changed_paths_count = envelope
+        let paths = envelope
             .payload
             .get("paths")
             .and_then(|v| v.as_array())
-            .map(|a| a.len() as u32)
-            .unwrap_or(0);
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let changed_paths_count = paths.len() as u32;
+        let changed_paths =
+            if !full_refresh && envelope.event_type == "status.changed" && paths.len() <= 16 {
+                paths
+                    .iter()
+                    .filter_map(|path| path.as_str().map(str::to_owned))
+                    .collect()
+            } else {
+                Vec::new()
+            };
 
         let payload_json = if envelope.event_type.starts_with("pipeline.") {
             serde_json::to_string(&envelope.payload).unwrap_or_default()
@@ -102,6 +115,7 @@ impl EventBusBridge {
             event_type: envelope.event_type.clone(),
             full_refresh,
             changed_paths_count,
+            changed_paths,
             occurred_at_ms: envelope.occurred_at_ms as f64,
             payload_json,
         };
@@ -139,6 +153,7 @@ pub fn spawn_event_bus_bridge(engine: Arc<CoreEngine>, tokio_handle: &tokio::run
                         event_type: "events.resync".to_owned(),
                         full_refresh: true,
                         changed_paths_count: 0,
+                        changed_paths: Vec::new(),
                         occurred_at_ms: 0.0,
                         payload_json: String::new(),
                     });

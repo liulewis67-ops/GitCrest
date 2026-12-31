@@ -249,12 +249,22 @@ impl SessionRegistry {
 
     pub fn put_diff(&self, session: DiffSessionData) -> Arc<RwLock<DiffSessionData>> {
         let id = session.session_id.clone();
-        let arc = Arc::new(RwLock::new(session));
         {
             let mut map = self
                 .diff_sessions
                 .write()
                 .unwrap_or_else(|e| e.into_inner());
+            // Syntax highlighting for an earlier save can finish after a newer patch.
+            if let Some(current) = map.get(&id)
+                && current
+                    .read()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .repo_revision
+                    > session.repo_revision
+            {
+                return Arc::clone(current);
+            }
+            let arc = Arc::new(RwLock::new(session));
             map.insert(id.clone(), Arc::clone(&arc));
             let mut lru = self.diff_lru.write().unwrap_or_else(|e| e.into_inner());
             if let Some(pos) = lru.iter().position(|existing| existing == &id) {
@@ -266,8 +276,8 @@ impl SessionRegistry {
                     map.remove(&evicted);
                 }
             }
+            arc
         }
-        arc
     }
 
     /// Mark cached working-tree / index diff sessions for `repo_id` stale when status or staging changes.
@@ -1099,6 +1109,13 @@ mod tests {
             s.repo_revision = 7;
             s
         };
+
+        let id = "diff:repo-a:workingTree:hunks:racing.rs";
+        reg.put_diff(make_session(id, "repo-a"));
+        let mut older = make_session(id, "repo-a");
+        older.repo_revision = 6;
+        assert_eq!(reg.put_diff(older).read().unwrap().repo_revision, 7);
+        assert_eq!(reg.get_diff(id).unwrap().read().unwrap().repo_revision, 7);
 
         // Fill beyond MAX_CACHED_DIFF_SESSIONS and confirm oldest entries are evicted.
         for i in 0..(MAX_CACHED_DIFF_SESSIONS + 5) {

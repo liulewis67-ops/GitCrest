@@ -61,9 +61,7 @@ pub(super) async fn cancel_task(
     State(state): State<AppState>,
     Path(task_id): Path<String>,
 ) -> Result<Json<TaskSnapshot>, ApiError> {
-    state
-        .tasks
-        .cancel(&task_id)
+    crate::features::workflows::recovery::cancel_task(&state, &task_id)
         .await
         .map_err(|_| ApiError::task_storage_unavailable())?
         .map(Json)

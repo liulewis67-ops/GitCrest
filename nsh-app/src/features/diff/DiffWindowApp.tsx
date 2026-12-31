@@ -215,12 +215,35 @@ export function DiffWindowApp(props: { initial: DiffWindowParams }) {
     // Ignore if unsupported
   }
 
+  const revision = signal(0);
+  const liveEvent = signal(0);
+  if (repoId) {
+    let pending = false;
+    GitCrest.onRepoEvent(repoId, (event) => {
+      if (pending) return;
+      if (event.eventType === "status.changed" && !event.fullRefresh && event.changedPaths?.length) {
+        const path = activeTab()?.path.toLowerCase();
+        if (path && !event.changedPaths.some((p) => p.toLowerCase() === path || path.startsWith(p.toLowerCase() + "/"))) return;
+      }
+      if (event.eventType === "status.changed" || event.eventType === "repository.updated" ||
+          event.eventType === "events.resync" || event.eventType === "task.completed") {
+        pending = true;
+        setTimeout(() => {
+          pending = false;
+          liveEvent.set(event.seq);
+        }, 8);
+      }
+    });
+  }
+
   let diffRequestSeq = 0;
   let blameRequestSeq = 0;
 
   // Load diff whenever activeTab or fullFileDiffMode changes (strictly `readOnly: true`).
   effect(() => {
     const tab = activeTab();
+    if (tab && (tab.scope === "workingTree" || tab.scope === "index" ||
+        (tab.scope === "range" && !tab.toOid))) liveEvent();
     const full = fullFileDiffMode();
     const reqId = ++diffRequestSeq;
     queueMicrotask(() => {
@@ -269,6 +292,7 @@ export function DiffWindowApp(props: { initial: DiffWindowParams }) {
         .then((res) => {
           if (reqId !== diffRequestSeq) return;
           sessionId.set(res.sessionId);
+          revision.set(revision() + 1);
           diffStats.set({
             rows: res.rows,
             added: res.addedCount,
@@ -496,6 +520,7 @@ export function DiffWindowApp(props: { initial: DiffWindowParams }) {
                 reduceMotion={reduceMotion()}
                 class="flex-1 min-h-0"
                 sessionId={sessionId()}
+                revision={revision()}
                 layout={diffLayout()}
                 interactiveStaging={false}
                 scrollToLine={scrollToLine()}

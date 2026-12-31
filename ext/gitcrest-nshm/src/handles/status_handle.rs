@@ -345,6 +345,25 @@ pub struct StatusTableHandle {
 pub static STATUS_HANDLE: LazyLock<StatusTableHandle> = LazyLock::new(StatusTableHandle::default);
 
 impl StatusTableHandle {
+    /// Resolve selection against the complete index, including collapsed and filtered rows.
+    pub fn diff_scope(&self, repo_id: &str, path: &str, preferred: &str) -> &'static str {
+        let guard = self.repos.read().unwrap_or_else(|e| e.into_inner());
+        let Some((table, location)) = guard
+            .get(repo_id)
+            .and_then(|table| table.locations.get(path).map(|location| (table, location)))
+        else {
+            return "";
+        };
+        let categories = &table.files[location.index].categories;
+        if categories.contains(&ChangeCategory::Staged)
+            && (preferred == "index" || !categories.contains(&ChangeCategory::Unstaged))
+        {
+            "index"
+        } else {
+            "workingTree"
+        }
+    }
+
     pub fn set_files(&self, repo_id: &str, files: Vec<StatusFile>) -> StatusSummaryDto {
         let mut guard = self.repos.write().unwrap_or_else(|e| e.into_inner());
         let table = guard

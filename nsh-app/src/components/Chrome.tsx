@@ -1,7 +1,7 @@
 // Chrome primitives: Document Tabs, ToastHost (NoticeRegion), ShortcutRecorder,
 // WindowControls, WindowCaptionControls (frameless min/max/close), and root-level TitlebarOverlays.
 
-import { signal, Text, View } from "nsh";
+import { createMotion, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { LOCALES, localeSignal, setLocale, t, uiText } from "../domain/i18n";
 import { displayShortcut, type ShortcutAction } from "../domain/shortcuts";
@@ -210,74 +210,74 @@ export function WindowCaptionControls() {
   );
 }
 
-/** Bottom-center floating toast notices matching v0.1.13 `.noticeRegion`.
- *  Auto-dismisses via timer in `dialogStore` AND dismisses immediately when clicking `×`.
- */
+/** Keyed native rows keep unrelated notices mounted as a task changes state. */
 export function ToastHost() {
   return (
-    <>
-      {() => {
-        const list = notices();
-        if (list.length === 0) return null;
-        return (
-          <View class="absolute bottom-4 left-0 right-0 z-50 items-center pointer-events-none px-4">
-            <View class="flex-col gap-2 w-[480px] max-w-full pointer-events-none">
-              {list.map((notice) => {
-                const iconName: IconName =
-                  notice.tone === "success"
-                    ? "circleCheck"
-                    : notice.tone === "error"
-                      ? "error"
-                      : notice.tone === "warning"
-                        ? "warning"
-                        : "circle";
-                const iconTone =
-                  notice.tone === "success"
-                    ? "success"
-                    : notice.tone === "error"
-                      ? "danger"
-                      : notice.tone === "warning"
-                        ? "warning"
-                        : "accent";
-                const iconChipBg =
-                  notice.tone === "success"
-                    ? palette().successBg
-                    : notice.tone === "error"
-                      ? palette().dangerBg
-                      : notice.tone === "warning"
-                        ? palette().warningBg
-                        : palette().accentSoftBg;
-                return (
-                  <View
-                    class={`pointer-events-auto flex-row items-center justify-between gap-2.5 px-3 py-2.5 ${palette().radiusDialog} border ${palette().border} ${palette().surfaceRaised} ${palette().shadowOverlay}`}
-                  >
-                    <View class={`w-[24px] h-[24px] rounded-full items-center justify-center shrink-0 ${iconChipBg}`}>
-                      <Icon name={iconName} size={14} tone={iconTone} />
-                    </View>
-                    <View class="flex-col gap-0.5 flex-1 min-w-0">
-                      <Text class={`text-[13px] font-medium ${palette().text}`}>
-                        {notice.title}
-                      </Text>
-                      {notice.detail ? (
-                        <Text class={`text-[12px] ${palette().textSecondary}`}>
-                          {notice.detail}
-                        </Text>
-                      ) : null}
-                    </View>
+    <View class="absolute bottom-4 left-0 right-0 z-50 items-center pointer-events-none px-4">
+      <View class="flex-col gap-2 w-[480px] max-w-full pointer-events-none">
+        <Each of={notices()} key={(item) => item.id}>
+          {(item) => {
+            const motion = createMotion({ enter: "fadeIn", duration: 90 });
+            return (
+              <View style={motion.style} class="pointer-events-none">
+                {() => {
+                  const notice = item();
+                  const iconName: IconName =
+                    notice.tone === "success"
+                      ? "circleCheck"
+                      : notice.tone === "error"
+                        ? "error"
+                        : notice.tone === "warning"
+                          ? "warning"
+                          : "circle";
+                  const iconTone =
+                    notice.tone === "success"
+                      ? "success"
+                      : notice.tone === "error"
+                        ? "danger"
+                        : notice.tone === "warning"
+                          ? "warning"
+                          : "accent";
+                  const iconChipBg =
+                    notice.tone === "success"
+                      ? palette().successBg
+                      : notice.tone === "error"
+                        ? palette().dangerBg
+                        : notice.tone === "warning"
+                          ? palette().warningBg
+                          : palette().accentSoftBg;
+                  return (
                     <View
-                      onPress={() => dismissNotice(notice.id)}
-                      class={`pointer-events-auto shrink-0 w-[26px] h-[26px] items-center justify-center ${palette().radiusControl} cursor-pointer ${palette().hoverSoft}`}
+                      class={`pointer-events-auto flex-row items-center justify-between gap-2.5 px-3 py-2.5 ${palette().radiusDialog} border ${palette().border} ${palette().surfaceRaised} ${palette().shadowOverlay}`}
                     >
-                      <Icon name="close" size={13} tone="muted" />
+                      <View class={`w-[24px] h-[24px] rounded-full items-center justify-center shrink-0 ${iconChipBg}`}>
+                        <Icon name={iconName} size={14} tone={iconTone} />
+                      </View>
+                      <View class="flex-col gap-0.5 flex-1 min-w-0">
+                        <Text class={`text-[13px] font-medium ${palette().text}`}>
+                          {notice.title}
+                        </Text>
+                        {notice.detail ? (
+                          <Text numberOfLines={3} class={`text-[12px] ${palette().textSecondary}`}>
+                            {notice.detail}
+                          </Text>
+                        ) : null}
+                      </View>
+                      <View
+                        onPress={() => dismissNotice(notice.id)}
+                        class={`pointer-events-auto shrink-0 w-[26px] h-[26px] items-center justify-center ${palette().radiusControl} cursor-pointer ${palette().hoverSoft}`}
+                      >
+                        <Icon name="close" size={13} tone="muted" />
+                      </View>
                     </View>
-                  </View>
-                );
-              })}
-            </View>
-          </View>
-        );
-      }}
-    </>
+                  );
+                }}
+              </View>
+            );
+          }}
+        </Each>
+      </View>
+    </View>
   );
 }
 

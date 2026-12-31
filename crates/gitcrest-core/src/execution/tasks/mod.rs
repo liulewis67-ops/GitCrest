@@ -513,6 +513,27 @@ impl TaskService {
         data.tasks.values().cloned().collect()
     }
 
+    pub(crate) async fn waiting_tasks(&self) -> Vec<TaskSnapshot> {
+        let data = self.inner.data.lock().await;
+        data.tasks
+            .values()
+            .filter(|task| task.status == TaskStatus::WaitingForInput)
+            .cloned()
+            .collect()
+    }
+
+    pub(crate) async fn has_active_recovery(&self, repo_id: &str) -> bool {
+        let data = self.inner.data.lock().await;
+        data.tasks.values().any(|task| {
+            task.repo_id.as_deref() == Some(repo_id)
+                && matches!(task.status, TaskStatus::Queued | TaskStatus::Running)
+                && matches!(
+                    task.operation.as_str(),
+                    "workflowContinue" | "workflowAbort" | "workflowSkip"
+                )
+        })
+    }
+
     pub async fn get(&self, task_id: &str) -> Option<TaskSnapshot> {
         let _ = self.prune_expired().await;
         self.inner.data.lock().await.tasks.get(task_id).cloned()
@@ -673,9 +694,10 @@ impl TaskService {
                 data.tasks.insert(task_id.to_owned(), previous);
                 return Err(error);
             }
-            if let (Some(repo_id), Some(invalidator)) =
-                (invalidate_repo.as_deref(), self.inner.status_invalidator.as_ref())
-            {
+            if let (Some(repo_id), Some(invalidator)) = (
+                invalidate_repo.as_deref(),
+                self.inner.status_invalidator.as_ref(),
+            ) {
                 invalidator(repo_id);
             }
             publish_task_event(&self.inner, &snapshot);

@@ -36,14 +36,6 @@ impl<R: RepositoryPathPort, G: StatusReadPort> StatusService<R, G> {
         self.refresh.invalidate(repo_id, paths);
     }
 
-    pub(crate) fn has_recent_full_snapshot(
-        &self,
-        repo_id: &str,
-        within: std::time::Duration,
-    ) -> bool {
-        self.refresh.has_recent_full_snapshot(repo_id, within)
-    }
-
     pub(crate) async fn snapshot_fast(
         &self,
         repo_id: &str,

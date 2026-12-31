@@ -31,17 +31,29 @@ export const sortedRecentRepositories = computed(() =>
   }),
 );
 
+let catalogRequest = 0;
+
 export async function refreshCatalog(): Promise<RepositoryDto[]> {
+  const request = ++catalogRequest;
   catalogLoading.set(true);
   try {
     const list = await GitCrest.listRepositories();
-    repositories.set(list);
+    if (request === catalogRequest) {
+      const current = repositories();
+      if (current.length !== list.length || list.some((repo, i) => {
+        const old = current[i];
+        return repo.repoId !== old.repoId || repo.branch !== old.branch || repo.head !== old.head ||
+          repo.detached !== old.detached || repo.isFavorite !== old.isFavorite || repo.state !== old.state ||
+          repo.availability !== old.availability || repo.lastAccessedAt !== old.lastAccessedAt ||
+          repo.name !== old.name || repo.path !== old.path;
+      })) repositories.set(list);
+    }
     return list;
   } catch (err) {
     pushNotice("error", formatCoreError(err));
     return repositories();
   } finally {
-    catalogLoading.set(false);
+    if (request === catalogRequest) catalogLoading.set(false);
   }
 }
 
@@ -62,6 +74,7 @@ export async function openRepository(path: string): Promise<string | null> {
     const scope = getOrCreateRepoScope(repoId);
     scope.statusSummary.set(GitCrest.statusSummary(repoId));
     scope.syncViewport();
+    void scope.refreshStatus(false);
     if (!openRepoIds().includes(repoId)) {
       openRepoIds.set([...openRepoIds(), repoId]);
     }
@@ -126,6 +139,7 @@ export async function switchWorktree(
     const scope = getOrCreateRepoScope(repoId);
     scope.statusSummary.set(GitCrest.statusSummary(repoId));
     scope.syncViewport();
+    void scope.refreshStatus(false);
     if (previousMode === "history") {
       scope.mode.set("history");
     }
@@ -185,6 +199,10 @@ export function activateRepoTab(repoId: string) {
   if (!repoId) return;
   const scope = getOrCreateRepoScope(repoId);
   scope.syncViewport();
+  if (repoId !== activeRepoId()) {
+    void scope.refreshStatus(true);
+    void scope.refreshBranches().then(refreshCatalog);
+  }
   if (!openRepoIds().includes(repoId)) {
     openRepoIds.set([...openRepoIds(), repoId]);
   }

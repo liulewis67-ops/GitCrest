@@ -1,6 +1,12 @@
 // Ambient type declarations for the NSH runtime (`nsh`, `nsh/base`) used by `nsh-app`.
 // Keeps `tsc --noEmit -p nsh-app/tsconfig.json` strict without leaking `any` into app stores or bridges.
 
+declare function Each<T>(props: {
+  of: readonly T[];
+  key: (item: T) => string;
+  children: (item: () => T, index: () => number) => unknown;
+}): unknown;
+
 declare module "nsh/jsx-runtime" {
   export namespace JSX {
     type Element = unknown;
@@ -48,6 +54,7 @@ declare module "nsh" {
   export const keymap: NshKeymap;
 
   export type StyleValue = Record<string, string | number | undefined>;
+  export function createMotion(options: { enter: "fadeIn"; duration: number }): { style: StyleValue };
   export type Children = unknown;
   export type MaybeReactive<T> = T | (() => T);
 

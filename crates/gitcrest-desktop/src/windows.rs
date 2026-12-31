@@ -45,6 +45,12 @@ pub fn open_nsh_surface(
     let bundle = unsafe { Bundle::bytecode(crate::EMBEDDED_BUNDLE_BYTES.to_vec()) }
         .with_app_id(Some(crate::EMBEDDED_APP_ID));
     let is_main = matches!(capability, WindowCapability::MainReadWrite);
+    if is_main
+        && std::env::var_os("GITCREST_TRACE_WORKSPACE").as_deref()
+            == Some(std::ffi::OsStr::new("1"))
+    {
+        params.insert("traceWorkspace".into(), json!(true));
+    }
     let options = AppOptions {
         inline_root: true,
         asset_base: asset_dir.map(|dir| AssetBase::Directory(dir.to_path_buf())),

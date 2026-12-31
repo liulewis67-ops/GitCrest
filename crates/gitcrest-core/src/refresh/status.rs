@@ -103,14 +103,6 @@ impl<R: RepositoryPathPort, G: StatusReadPort> StatusSnapshotRefreshService<R, G
         self.cache.invalidate(repo_id, paths.is_empty(), paths);
     }
 
-    pub(crate) fn has_recent_full_snapshot(
-        &self,
-        repo_id: &str,
-        within: std::time::Duration,
-    ) -> bool {
-        self.cache.has_recent_full_snapshot(repo_id, within)
-    }
-
     /// Force-refresh fast full status read without scanning gitignored trees (B-01).
     pub(crate) async fn snapshot_fast(
         &self,

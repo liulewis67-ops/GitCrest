@@ -124,6 +124,48 @@ pub(crate) fn workflow_recovery_action_allowed(
     }
 }
 
+/// Cancelling the task alone cannot abort an active Git operation. Keep its recovery
+/// controls available until the user continues, skips or explicitly aborts it.
+pub(crate) async fn cancel_task(
+    state: &AppState,
+    id: &str,
+) -> Result<Option<TaskSnapshot>, String> {
+    let Some(task) = state.tasks.get(id).await else {
+        return Ok(None);
+    };
+    let expected = workflow_operation_for_task(&task.operation);
+    if task.status != TaskStatus::WaitingForInput
+        || !matches!(
+            expected,
+            Some(
+                WorkflowOperation::Merge
+                    | WorkflowOperation::CherryPick
+                    | WorkflowOperation::Rebase
+                    | WorkflowOperation::Revert
+            )
+        )
+    {
+        return state.tasks.cancel(id).await;
+    }
+    let Some(repo_id) = task.repo_id.as_deref() else {
+        return state.tasks.cancel(id).await;
+    };
+    let target = state
+        .repository_targets
+        .task_target(repo_id)
+        .await
+        .map_err(|_| "Cannot verify the current Git operation.")?;
+    let actual = state
+        .git_commands
+        .read_operation(&target.repository_path)
+        .await
+        .map_err(|_| "Cannot verify the current Git operation.")?;
+    if actual == expected || state.tasks.has_active_recovery(repo_id).await {
+        return Ok(state.tasks.get(id).await);
+    }
+    state.tasks.cancel(id).await
+}
+
 /// Checks whether a `WaitingForInput` workflow conflict task is already resolved or superseded
 /// in Git (e.g. finished/aborted externally or before a restart) and closes it automatically.
 pub(crate) async fn reconcile_stale_waiting_task(state: &AppState, task: &TaskSnapshot) -> bool {
@@ -136,6 +178,9 @@ pub(crate) async fn reconcile_stale_waiting_task(state: &AppState, task: &TaskSn
     let Some(expected_op) = workflow_operation_for_task(&task.operation) else {
         return false;
     };
+    if state.tasks.has_active_recovery(repo_id).await {
+        return false;
+    }
     let Ok(target) = state.repository_targets.task_target(repo_id).await else {
         return false;
     };
@@ -146,7 +191,10 @@ pub(crate) async fn reconcile_stale_waiting_task(state: &AppState, task: &TaskSn
     else {
         return false;
     };
-    let is_carry_pull = matches!(task.operation.as_str(), "pullMergeCarry" | "pullRebaseCarry");
+    let is_carry_pull = matches!(
+        task.operation.as_str(),
+        "pullMergeCarry" | "pullRebaseCarry"
+    );
     let stale_outcome = match expected_op {
         WorkflowOperation::Merge
         | WorkflowOperation::CherryPick
@@ -183,6 +231,11 @@ pub(crate) async fn reconcile_stale_waiting_task(state: &AppState, task: &TaskSn
     let Some((status, message)) = stale_outcome else {
         return false;
     };
+    // Git removes operation markers before the recovery task publishes the final
+    // outcome. A concurrent task-list read must not turn an abort into success.
+    if state.tasks.has_active_recovery(repo_id).await {
+        return false;
+    }
     let resolved = state
         .tasks
         .resolve_waiting_for_input(&task.task_id, status, message)
@@ -197,17 +250,7 @@ pub(crate) async fn reconcile_stale_waiting_task(state: &AppState, task: &TaskSn
 /// Reconciles all `WaitingForInput` workflow conflict tasks whose underlying Git operation is
 /// already finished or superseded, returning the closed `(repo_id, task_id)` pairs.
 pub(crate) async fn reconcile_stale_waiting_tasks(state: &AppState) -> Vec<(String, String)> {
-    let waiting: Vec<TaskSnapshot> = state
-        .tasks
-        .list()
-        .await
-        .into_iter()
-        .filter(|task| {
-            task.status == TaskStatus::WaitingForInput
-                && task.repo_id.is_some()
-                && workflow_operation_for_task(&task.operation).is_some()
-        })
-        .collect();
+    let waiting = state.tasks.waiting_tasks().await;
     let mut closed = Vec::new();
     for task in waiting {
         if reconcile_stale_waiting_task(state, &task).await {

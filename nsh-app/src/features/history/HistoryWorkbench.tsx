@@ -321,6 +321,7 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
                 reduceMotion={reduceMotion()}
                 class="flex-1 min-h-0"
                 graphId={props.scope.graphId()}
+                revision={props.scope.graphRevision()}
                 selectedOid={props.scope.selectedCommitOid()}
                 onSelectCommit={(e: { oid: string; subject: string }) => {
                   closeFloatingCommitMenu();

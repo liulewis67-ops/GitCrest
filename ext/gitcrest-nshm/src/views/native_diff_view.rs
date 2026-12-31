@@ -82,6 +82,8 @@ impl NativeComponent for NativeDiffView {
                     self.bump_state(cx);
                 }
             }
+            // Same file and session ID, newly built patch. Keep the scroll position.
+            "revision" => self.bump_state(cx),
             "sessionId" => {
                 let next = value.and_then(Value::as_str).unwrap_or("");
                 if self.session_id != next {
@@ -186,6 +188,16 @@ impl NativeComponent for NativeDiffView {
         let split_layout = self.split_layout;
         let row_count = {
             let guard = session_arc.read().unwrap_or_else(|e| e.into_inner());
+            log::trace!(
+                target: "gitcrest::diff",
+                "diff-render {} added={} removed={}",
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_millis(),
+                guard.added_count,
+                guard.removed_count,
+            );
             if split_layout {
                 guard.rows.len()
             } else {

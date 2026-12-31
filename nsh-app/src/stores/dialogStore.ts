@@ -117,40 +117,56 @@ export function pushNotice(
   detail?: string,
   durationMs?: number,
 ): string {
-  const id = `notice-${nextNoticeSeq++}`;
   const current = notices();
-  const next = [{ id, tone, title, detail }, ...current].slice(0, 6);
-  // Clear timers for any evicted notices beyond the cap of 6.
-  const keptIds = new Set(next.map((n) => n.id));
-  for (const existing of current) {
-    if (!keptIds.has(existing.id)) {
-      const t = noticeTimers.get(existing.id);
-      if (t !== undefined) {
-        clearTimeout(t);
-        noticeTimers.delete(existing.id);
-      }
-    }
+  // Repeated clicks should extend the existing feedback without moving the stack.
+  const duplicate = durationMs !== 0 &&
+    current.find((n) => n.tone === tone && n.title === title && n.detail === detail);
+  if (duplicate) {
+    scheduleDismissal(duplicate.id, tone, durationMs);
+    return duplicate.id;
   }
+  const id = `notice-${nextNoticeSeq++}`;
+  const next = [{ id, tone, title, detail }, ...current];
+  if (next.length > 6) stopTimer(next.pop()!.id);
   notices.set(next);
-
-  const ms = durationMs ?? (tone === "error" || tone === "warning" ? 6000 : 3500);
-  if (ms > 0) {
-    const handle = setTimeout(() => {
-      noticeTimers.delete(id);
-      dismissNotice(id);
-    }, ms);
-    noticeTimers.set(id, handle);
-  }
+  scheduleDismissal(id, tone, durationMs);
   return id;
 }
 
-export function dismissNotice(id: string) {
+/** Replace pending feedback in its current slot, without replaying its entrance. */
+export function updateNotice(id: string, tone: NoticeTone, title: string, detail?: string, durationMs?: number) {
+  const current = notices();
+  const index = current.findIndex((notice) => notice.id === id);
+  if (index < 0) {
+    if (tone === "error" || tone === "warning") pushNotice(tone, title, detail);
+    return;
+  }
+  const next = [...current];
+  next[index] = { id, tone, title, detail };
+  notices.set(next);
+  scheduleDismissal(id, tone, durationMs);
+}
+
+function scheduleDismissal(id: string, tone: NoticeTone, durationMs?: number) {
+  stopTimer(id);
+  const ms = durationMs ?? (tone === "error" || tone === "warning" ? 6000 : 2400);
+  if (ms > 0) {
+    noticeTimers.set(id, setTimeout(() => dismissNotice(id), ms));
+  }
+}
+
+function stopTimer(id: string) {
   const handle = noticeTimers.get(id);
   if (handle !== undefined) {
     clearTimeout(handle);
     noticeTimers.delete(id);
   }
-  notices.set(notices().filter((item) => item.id !== id));
+}
+
+export function dismissNotice(id: string) {
+  stopTimer(id);
+  const current = notices();
+  if (current.some((item) => item.id === id)) notices.set(current.filter((item) => item.id !== id));
 }
 
 export function clearNotices() {

@@ -2088,6 +2088,104 @@ mod tests {
         );
     }
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn live_workspace_tracks_external_saves_merge_and_checkout() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("live");
+        std::fs::create_dir(&root).unwrap();
+        git(&root, &["init", "-q", "-b", "main"]);
+        git(&root, &["config", "user.name", "Watcher Test"]);
+        git(&root, &["config", "user.email", "test@example.invalid"]);
+        std::fs::write(root.join(".gitignore"), "target/\n").unwrap();
+        std::fs::create_dir(root.join("target")).unwrap();
+        std::fs::write(root.join("tracked.txt"), "initial\n").unwrap();
+        git(&root, &["add", "."]);
+        git(&root, &["commit", "-qm", "base"]);
+        git(&root, &["remote", "add", "origin", "."]);
+        git(&root, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        git(&root, &["branch", "-u", "origin/main"]);
+        git(&root, &["switch", "-qc", "topic"]);
+        std::fs::write(root.join("topic.txt"), "new\n").unwrap();
+        git(&root, &["add", "."]);
+        git(&root, &["commit", "-qm", "topic"]);
+        git(&root, &["switch", "-q", "main"]);
+
+        let engine = CoreEngine::start(CoreEngineConfig {
+            database_path: dir.path().join("live.sqlite"),
+            operation_creation_enabled: false,
+            start_watcher: true,
+        })
+        .await
+        .unwrap();
+        let main = engine.scoped(WindowCapability::MainReadWrite);
+        let mut events = main.subscribe_events();
+        // Let the initial (empty) catalog scan finish before opening a new repo.
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let first = main
+            .open_and_first_snapshot(root.to_str().unwrap())
+            .await
+            .unwrap();
+        let id = first.repository.repo_id;
+        assert!(first.status.files.is_empty());
+        let current = first
+            .branches
+            .branches
+            .iter()
+            .find(|b| b.is_current)
+            .unwrap();
+        assert_eq!((current.ahead, current.behind), (Some(0), Some(0)));
+
+        // Only read in response to events, using the same cached path as the desktop.
+        for step in ["save", "restore", "merge", "remote", "switch", "detach"] {
+            while events.try_recv().is_ok() {}
+            match step {
+                "save" => std::fs::write(root.join("tracked.txt"), "saved\n").unwrap(),
+                "restore" => git(&root, &["restore", "tracked.txt"]),
+                "merge" => git(&root, &["merge", "--ff-only", "topic"]),
+                "remote" => git(&root, &["update-ref", "refs/remotes/origin/main", "HEAD"]),
+                "switch" => git(&root, &["switch", "-q", "topic"]),
+                _ => git(&root, &["switch", "-q", "--detach", "HEAD"]),
+            }
+            let started = std::time::Instant::now();
+            tokio::time::timeout(std::time::Duration::from_secs(2), async {
+                loop {
+                    let ev = events.recv().await.unwrap();
+                    if ev.repo_id.as_deref() != Some(&id) {
+                        continue;
+                    }
+                    if matches!(step, "save" | "restore") {
+                        if ev.event_type != "status.changed" {
+                            continue;
+                        }
+                        let status = main.status_snapshot_fast(&id, false).await.unwrap();
+                        if status.files.iter().any(|f| f.path == "tracked.txt") == (step == "save")
+                        {
+                            break;
+                        }
+                    } else if ev.event_type == "repository.updated"
+                        || ev.event_type == "log.refsChanged"
+                    {
+                        let branches = main.list_branches_fast(&id).await.unwrap();
+                        let current = branches.branches.iter().find(|b| b.is_current);
+                        let expected = match step {
+                            "merge" => Some(("main", Some(1), Some(0))),
+                            "remote" => Some(("main", Some(0), Some(0))),
+                            "switch" => Some(("topic", None, None)),
+                            _ => None,
+                        };
+                        if current.map(|b| (b.name.as_str(), b.ahead, b.behind)) == expected {
+                            break;
+                        }
+                    }
+                }
+            })
+            .await
+            .unwrap_or_else(|_| panic!("missing live update for {step}"));
+            eprintln!("{step} -> refreshed in {:?}", started.elapsed());
+        }
+        engine.shutdown().await;
+    }
+
     #[tokio::test]
     async fn core_engine_enforces_window_capabilities_and_opens_repository_in_process() {
         let dir = tempfile::tempdir().unwrap();
