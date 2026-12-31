@@ -36,6 +36,7 @@ import {
 } from "../../stores";
 import { palette } from "../../theme/tokens";
 import { ImageDiffView } from "../diff/ImageDiffView";
+import { DiffPlaceholder } from "../diff/DiffPlaceholder";
 import { BranchesSidebar } from "./BranchesSidebar";
 import { CommitInspector } from "./CommitInspector";
 
@@ -468,6 +469,13 @@ export function HistoryWorkbench(props: HistoryWorkbenchProps) {
                       {() =>
                         props.scope.commitImageDiff() ? (
                           <ImageDiffView diff={() => props.scope.commitImageDiff()} />
+                        ) : !props.scope.commitDiffSessionId() ? (
+                          <DiffPlaceholder
+                            error={props.scope.commitDiffError()}
+                            retry={() => void props.scope.openCommitFileDiff(
+                              props.scope.selectedCommitOid(), props.scope.selectedCommitFilePath(), true,
+                            )}
+                          />
                         ) : (
                           <NativeDiffView
                             reduceMotion={reduceMotion()}

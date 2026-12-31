@@ -34,6 +34,11 @@ import {
 export type WorkspaceMode = "changes" | "history" | "conflicts";
 export type ActiveDiffScope = "workingTree" | "index";
 
+// A partially staged path is grouped under Staged by the native status table.
+export function rowDiffScope(row: VirtualStatusRow): ActiveDiffScope {
+  return row.group === "staged" ? "index" : "workingTree";
+}
+
 const VIEWPORT_SLICE_SIZE = 100;
 
 function emptyStatusSummary(repoId: string): StatusSummaryDto {
@@ -69,6 +74,8 @@ export interface RepoWorkspaceScope {
   readonly selectedFilePath: Signal<string>;
   readonly diffScope: Signal<ActiveDiffScope>;
   readonly diffSessionId: Signal<string>;
+  readonly diffError: Signal<string>;
+  readonly diffStaging: Signal<"stage" | "unstage" | "">;
   readonly diffRevision: Signal<number>;
   readonly diffStats: Signal<DiffStats>;
   readonly diffOutline: Signal<StructureOutlineItemDto[]>;
@@ -93,6 +100,7 @@ export interface RepoWorkspaceScope {
   readonly commitDetailError: Signal<string>;
   readonly selectedCommitFilePath: Signal<string>;
   readonly commitDiffSessionId: Signal<string>;
+  readonly commitDiffError: Signal<string>;
   readonly commitImageDiff: Signal<ImageDiffDto | null>;
   readonly historyBranchFilter: Signal<string>;
   readonly historySearchQuery: Signal<string>;
@@ -194,6 +202,9 @@ function refreshHistoryNowOrMarkStale(scope: RepoWorkspaceScope) {
   }
 }
 
+// The initiating view refreshes these tasks once, after checking which file is still open.
+const managedDiffTasks = new Set<string>();
+
 function handleTaskTransitionForRepos(task: TaskDto) {
   const repoId = task.repoId || task.resultRepoId;
   if (!repoId) return;
@@ -223,6 +234,7 @@ function handleTaskTransitionForRepos(task: TaskDto) {
     if (oldest) refreshedTerminalTasks.delete(oldest);
   }
 
+  if (managedDiffTasks.has(task.taskId)) return;
   const op = task.operation;
   const succeeded = task.status === "succeeded";
 
@@ -342,6 +354,8 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
   const selectedFilePath = signal("");
   const diffScope = signal<ActiveDiffScope>("workingTree");
   const diffSessionId = signal("");
+  const diffError = signal("");
+  const diffStaging = signal<"stage" | "unstage" | "">("");
   const diffRevision = signal(0);
   const diffStats = signal<DiffStats>({ rows: 0, added: 0, removed: 0, buildMs: 0 });
   const diffOutline = signal<StructureOutlineItemDto[]>([]);
@@ -366,6 +380,7 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
   const commitDetailError = signal("");
   const selectedCommitFilePath = signal("");
   const commitDiffSessionId = signal("");
+  const commitDiffError = signal("");
   const commitImageDiff = signal<ImageDiffDto | null>(null);
   const historyBranchFilter = signal("");
   const historySearchQuery = signal("");
@@ -468,6 +483,7 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     }
     const run = (async () => {
       try {
+        const requestAtStart = fileDiffRequestSeq;
         const next = await GitCrest.refreshStatus(repoId, force);
         if (next.rowsRevision !== statusSummary().rowsRevision) {
           statusSummary.set(next);
@@ -478,15 +494,10 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
           const target = next.totalFiles ? GitCrest.statusDiffScope(repoId, activePath, diffScope()) : "";
           if (!target) {
             ++fileDiffRequestSeq;
-            ++outlineRequestSeq;
+            fileDiffLoading = false;
+            clearPatch();
             selectedFilePath.set("");
-            diffSessionId.set("");
-            imageDiff.set(null);
-            selectedDiffLineCount.set(0);
-            blameLines.set([]);
-            diffOutline.set([]);
-            diffStats.set({ rows: 0, added: 0, removed: 0, buildMs: 0 });
-          } else if (reloadDiff || target !== diffScope()) {
+          } else if ((reloadDiff && requestAtStart === fileDiffRequestSeq) || target !== diffScope()) {
             // Text may have changed even if the status codes stayed the same.
             void openFileDiff(activePath, target, true);
           }
@@ -541,16 +552,19 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     syncViewport();
   }
 
+  let blameRequestSeq = 0;
   async function loadBlameForCurrentFile() {
     const path = selectedFilePath();
+    const seq = ++blameRequestSeq;
     if (!repoId || !path || !blameEnabled()) {
       blameLines.set([]);
       return;
     }
     try {
-      blameLines.set(await GitCrest.readFileBlame(repoId, path, "", false));
+      const lines = await GitCrest.readFileBlame(repoId, path, "", false);
+      if (seq === blameRequestSeq && blameEnabled()) blameLines.set(lines);
     } catch {
-      blameLines.set([]);
+      if (seq === blameRequestSeq) blameLines.set([]);
     }
   }
 
@@ -576,51 +590,46 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     }
   }
 
+  let fileDiffLoading = false;
+  function clearPatch() {
+    ++outlineRequestSeq;
+    ++blameRequestSeq;
+    diffError.set("");
+    diffSessionId.set("");
+    imageDiff.set(null);
+    selectedDiffLineCount.set(0);
+    diffScrollLine.set(0);
+    blameLines.set([]);
+    diffOutline.set([]);
+    diffStats.set({ rows: 0, added: 0, removed: 0, buildMs: 0 });
+  }
+
   async function openFileDiff(path: string, scopeOverride?: ActiveDiffScope, force = false) {
     if (!repoId || !path) return;
     const targetScope = scopeOverride ?? diffScope();
-    if (
-      !force &&
-      selectedFilePath() === path &&
-      diffScope() === targetScope &&
-      (diffSessionId() !== "" || imageDiff() !== null)
-    ) {
-      return;
-    }
+    const same = selectedFilePath() === path && diffScope() === targetScope;
+    if (!force && same && (fileDiffLoading || diffSessionId() || imageDiff())) return;
+
     const reqSeq = ++fileDiffRequestSeq;
+    fileDiffLoading = true;
+    // Keep an existing pane mounted during a background refresh, but never
+    // show its patch or its hunk actions under a different file or scope.
+    if (!same) clearPatch();
+    diffError.set("");
     diffScope.set(targetScope);
     selectedFilePath.set(path);
-    diffScrollLine.set(0);
-    selectedDiffLineCount.set(0);
 
-    if (isComparableImagePath(path)) {
-      try {
-        const img = await GitCrest.readImageDiff(repoId, path, targetScope, "", false);
-        if (reqSeq !== fileDiffRequestSeq) return;
-        imageDiff.set(img);
-        diffSessionId.set("");
-        diffOutline.set([]);
-        diffStats.set({ rows: 0, added: 0, removed: 0, buildMs: 0 });
-      } catch (err) {
-        if (reqSeq !== fileDiffRequestSeq) return;
-        imageDiff.set(null);
-        pushNotice("error", formatCoreError(err));
-      }
-      return;
-    }
-
-    if (imageDiff() !== null) {
-      imageDiff.set(null);
-    }
     try {
+      if (isComparableImagePath(path)) {
+        const img = await GitCrest.readImageDiff(repoId, path, targetScope, "", false);
+        if (reqSeq === fileDiffRequestSeq) imageDiff.set(img);
+        return;
+      }
       const res = await GitCrest.openScopedFileDiff(
-        repoId,
-        path,
-        targetScope,
-        fullFileDiffMode(),
-        false,
+        repoId, path, targetScope, fullFileDiffMode(), false,
       );
       if (reqSeq !== fileDiffRequestSeq) return;
+      selectedDiffLineCount.set(0);
       diffSessionId.set(res.sessionId);
       diffRevision.set(diffRevision() + 1);
       diffStats.set({
@@ -629,12 +638,13 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
         removed: res.removedCount,
         buildMs: res.buildMs,
       });
-      if (blameEnabled()) {
-        void loadBlameForCurrentFile();
-      }
+      if (blameEnabled()) void loadBlameForCurrentFile();
     } catch (err) {
       if (reqSeq !== fileDiffRequestSeq) return;
-      pushNotice("error", formatCoreError(err));
+      clearPatch();
+      diffError.set(formatCoreError(err));
+    } finally {
+      if (reqSeq === fileDiffRequestSeq) fileDiffLoading = false;
     }
   }
 
@@ -656,64 +666,48 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     }
   }
 
-  async function stageSelectedLines(unstage = false) {
+  async function applyPatchSelection(unstage: boolean, hunkIndex?: number) {
     const sid = diffSessionId();
-    if (!repoId || !sid) return;
+    if (!repoId || !sid || fileDiffLoading || diffStaging() || unstage !== (diffScope() === "index")) return;
+    if (hunkIndex === undefined && !selectedDiffLineCount()) return;
+    diffStaging.set(unstage ? "unstage" : "stage");
+    let taskId = "";
     try {
-      const task = await GitCrest.stageSelectedDiffLines(repoId, sid, diffScope(), unstage);
+      const task = hunkIndex === undefined
+        ? await GitCrest.stageSelectedDiffLines(repoId, sid, diffScope(), unstage)
+        : await GitCrest.stageDiffHunk(repoId, sid, diffScope(), hunkIndex, unstage);
+      taskId = task.taskId;
+      managedDiffTasks.add(taskId);
       upsertTask(task);
-      const done = await waitForTaskCompletion(task.taskId);
-      selectedDiffLineCount.set(0);
+      const done = await waitForTaskCompletion(taskId);
       if (done?.status === "succeeded") {
-        pushNotice(
-          "success",
-          unstage
-            ? uiText("已取消暂存选中行", "Unstaged selected lines")
-            : uiText("已暂存选中行", "Staged selected lines"),
-        );
+        const target = hunkIndex === undefined
+          ? uiText("选中行", "selected lines")
+          : uiText(`第 ${hunkIndex + 1} 块改动`, `hunk #${hunkIndex + 1}`);
+        pushNotice("success", unstage
+          ? uiText(`已取消暂存${target}`, `Unstaged ${target}`)
+          : uiText(`已暂存${target}`, `Staged ${target}`));
       } else {
-        pushNotice(
-          "error",
-          unstage
-            ? uiText("取消暂存选中行失败", "Failed to unstage selected lines")
-            : uiText("暂存选中行失败", "Failed to stage selected lines"),
-          done?.message || undefined,
-        );
+        pushNotice("error", unstage
+          ? uiText("取消暂存失败", "Could not unstage changes")
+          : uiText("暂存失败", "Could not stage changes"), done?.message || undefined);
       }
-      await refreshStatus(true);
+      // A user may already be selecting lines in a different file.
+      await refreshStatus(true, sid === diffSessionId());
     } catch (err) {
       pushNotice("error", formatCoreError(err));
+    } finally {
+      managedDiffTasks.delete(taskId);
+      diffStaging.set("");
     }
   }
 
-  async function stageHunk(hunkIndex: number, unstage = false) {
-    const sid = diffSessionId();
-    if (!repoId || !sid) return;
-    try {
-      const task = await GitCrest.stageDiffHunk(repoId, sid, diffScope(), hunkIndex, unstage);
-      upsertTask(task);
-      const done = await waitForTaskCompletion(task.taskId);
-      selectedDiffLineCount.set(0);
-      if (done?.status === "succeeded") {
-        pushNotice(
-          "success",
-          unstage
-            ? uiText(`已取消暂存第 #${hunkIndex + 1} 块改动`, `Unstaged hunk #${hunkIndex + 1}`)
-            : uiText(`已暂存第 #${hunkIndex + 1} 块改动`, `Staged hunk #${hunkIndex + 1}`),
-        );
-      } else {
-        pushNotice(
-          "error",
-          unstage
-            ? uiText("取消暂存代码块失败", "Failed to unstage hunk")
-            : uiText("暂存代码块失败", "Failed to stage hunk"),
-          done?.message || undefined,
-        );
-      }
-      await refreshStatus(true);
-    } catch (err) {
-      pushNotice("error", formatCoreError(err));
-    }
+  function stageSelectedLines(unstage = false) {
+    return applyPatchSelection(unstage);
+  }
+
+  function stageHunk(hunkIndex: number, unstage = false) {
+    return applyPatchSelection(unstage, hunkIndex);
   }
 
   async function stagePaths(paths: string[]) {
@@ -996,6 +990,7 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
       selectedCommitDetail.set(null);
       selectedCommitFilePath.set("");
       commitDiffSessionId.set("");
+      commitDiffError.set("");
       commitImageDiff.set(null);
     }
     try {
@@ -1027,40 +1022,31 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
 
   async function openCommitFileDiff(oid: string, path: string, force = false) {
     if (!repoId || !oid || !path || selectedCommitOid() !== oid) return;
-    if (
-      !force &&
-      selectedCommitFilePath() === path &&
-      (commitDiffSessionId() !== "" || commitImageDiff() !== null)
-    ) {
-      return;
-    }
+    const same = selectedCommitFilePath() === path;
+    if (!force && same && (commitDiffSessionId() || commitImageDiff())) return;
+
     const reqSeq = ++commitDiffRequestSeq;
+    if (!same) {
+      commitDiffSessionId.set("");
+      commitImageDiff.set(null);
+    }
+    commitDiffError.set("");
     selectedCommitFilePath.set(path);
     const isCurrent = () =>
       reqSeq === commitDiffRequestSeq && selectedCommitFilePath() === path && selectedCommitOid() === oid;
-    if (isComparableImagePath(path)) {
-      try {
-        const img = await GitCrest.readImageDiff(repoId, path, "commit", oid, false);
-        if (!isCurrent()) return;
-        commitImageDiff.set(img);
-        commitDiffSessionId.set("");
-      } catch (err) {
-        if (!isCurrent()) return;
-        commitImageDiff.set(null);
-        pushNotice("error", formatCoreError(err));
-      }
-      return;
-    }
-    if (commitImageDiff() !== null) {
-      commitImageDiff.set(null);
-    }
     try {
-      const res = await GitCrest.openCommitFileDiff(repoId, oid, path, fullFileDiffMode(), false);
-      if (!isCurrent()) return;
-      commitDiffSessionId.set(res.sessionId);
+      if (isComparableImagePath(path)) {
+        const img = await GitCrest.readImageDiff(repoId, path, "commit", oid, false);
+        if (isCurrent()) commitImageDiff.set(img);
+      } else {
+        const res = await GitCrest.openCommitFileDiff(repoId, oid, path, fullFileDiffMode(), false);
+        if (isCurrent()) commitDiffSessionId.set(res.sessionId);
+      }
     } catch (err) {
       if (!isCurrent()) return;
-      pushNotice("error", formatCoreError(err));
+      commitDiffSessionId.set("");
+      commitImageDiff.set(null);
+      commitDiffError.set(formatCoreError(err));
     }
   }
 
@@ -1347,6 +1333,8 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     diffScope,
     diffSessionId,
     diffRevision,
+    diffError,
+    diffStaging,
     diffStats,
     diffOutline,
     diffScrollLine,
@@ -1370,6 +1358,7 @@ export function getOrCreateRepoScope(repoId: string): RepoWorkspaceScope {
     commitDetailError,
     selectedCommitFilePath,
     commitDiffSessionId,
+    commitDiffError,
     commitImageDiff,
     historyBranchFilter,
     historySearchQuery,

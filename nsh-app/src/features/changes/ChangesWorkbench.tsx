@@ -12,6 +12,7 @@ import {
   ContextMenu,
   Icon,
   IconButton,
+  makeTooltip,
   Popover,
   SearchField,
   type MenuActionItem,
@@ -35,6 +36,7 @@ import {
   openPathInExternalEditor,
   openPathInExternalTerminal,
   pushNotice,
+  rowDiffScope,
   setCommitComposerCollapsedHeight,
   setCommitComposerExpandedHeight,
   setDiffLayout,
@@ -49,6 +51,7 @@ import {
   type RepoWorkspaceScope,
 } from "../../stores";
 import { gitStatusTextColor, palette } from "../../theme/tokens";
+import { DiffPlaceholder } from "../diff/DiffPlaceholder";
 import { ImageDiffView } from "../diff/ImageDiffView";
 import { StructureOutline } from "../diff/StructureOutline";
 import { ShelfCenter, StashList } from "../shelves/ShelvesStashPanel";
@@ -78,6 +81,21 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
   const diffOptionsOpen = signal(false);
   const outlineVisible = signal(false);
   const hasSelectedFile = computed(() => Boolean(props.scope.selectedFilePath()));
+
+  const hasBothScopes = computed(() => {
+    const path = props.scope.selectedFilePath();
+    if (!path) return false;
+    // The active file may be filtered out or on a different page.
+    props.scope.statusSummary().rowsRevision;
+    const other = props.scope.diffScope() === "index" ? "workingTree" : "index";
+    return GitCrest.statusDiffScope(props.scope.repoId, path, other) === other;
+  });
+
+  function openFirstMatch() {
+    if (!props.scope.statusSummary().filterQuery.trim()) return;
+    const match = props.scope.visibleStatusRows().find((row) => row.kind === "file");
+    if (match) void props.scope.openFileDiff(match.path, rowDiffScope(match));
+  }
 
   // Self-heal active diff if Rust evicted the working-tree LRU session while in History or after fs/git events.
   if (props.scope.selectedFilePath()) {
@@ -156,7 +174,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
   function fileMenuItems(row: VirtualStatusRow): MenuActionItem[] {
     const repo = activeRepository();
     const fullPath = repo ? joinRepoPath(repo.path, row.path) : row.path;
-    const scopeName = row.staged && !row.unstaged ? "index" : "workingTree";
+    const scopeName = rowDiffScope(row);
     return [
       {
         id: "open-diff",
@@ -390,7 +408,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                         onPress={() => void props.scope.undoRecent()}
                       />
                       {() =>
-                        leftRailWidth() >= 238 ? (
+                        leftRailWidth() >= 270 ? (
                           <Button
                             label={() =>
                               props.scope.statusSummary().treeMode
@@ -429,11 +447,17 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                     </View>
 
                     <View class="relative shrink-0 flex-row items-center gap-1">
-                      <Text class={`text-[12px] font-mono whitespace-nowrap ${palette().textMuted}`}>
-                        {() =>
-                          `${props.scope.statusSummary().selectedCount}/${props.scope.statusSummary().totalFiles}`
-                        }
-                      </Text>
+                      <View
+                        class="flex-row items-center gap-1"
+                        tooltip={makeTooltip(() => uiText("勾选用于提交的文件数 / 全部变更", "Files selected for commit / all changes"))}
+                      >
+                        {() => leftRailWidth() >= 270 && props.scope.statusSummary().totalFiles < 1000 ? (
+                          <Text class={`text-[12px] ${palette().textSecondary}`}>{() => uiText("已选", "Selected")}</Text>
+                        ) : null}
+                        <Text class={`text-[12px] font-mono font-semibold ${palette().accentStrongText}`}>
+                          {() => `${props.scope.statusSummary().selectedCount}/${props.scope.statusSummary().totalFiles}`}
+                        </Text>
+                      </View>
                       <IconButton
                         svgIcon="more"
                         iconSize={14}
@@ -507,6 +531,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                       placeholder={() => uiText("筛选变更文件…", "Filter changed files…")}
                       value={() => props.scope.statusSummary().filterQuery}
                       onChange={(value) => props.scope.setFilter(value)}
+                      onSubmit={openFirstMatch}
                     />
                   </View>
 
@@ -515,6 +540,22 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                     {() => {
                       const rows = props.scope.visibleStatusRows();
                       if (rows.length === 0) {
+                        const summary = props.scope.statusSummary();
+                        if (summary.filterQuery && summary.totalFiles > 0) {
+                          return (
+                            <View class="px-3 py-6 items-center gap-2">
+                              <Icon name="search" size={18} tone="muted" />
+                              <Text class={`text-[13px] font-semibold ${palette().text}`}>
+                                {() => uiText("没有匹配的文件", "No matching files")}
+                              </Text>
+                              <Button
+                                label={() => uiText("清除筛选", "Clear filter")}
+                                size="xs"
+                                onPress={() => props.scope.setFilter("")}
+                              />
+                            </View>
+                          );
+                        }
                         return (
                           <View class="px-3 py-6 flex-col gap-1">
                             <Text class={`text-[12px] ${palette().textMuted}`}>
@@ -643,7 +684,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                         }
 
                         const isSelectedFile = () => props.scope.selectedFilePath() === row.path;
-                        const openScope = row.staged && !row.unstaged ? "index" : "workingTree";
+                        const openScope = rowDiffScope(row);
                         const parts = splitPathParts(row.path);
                         const showDir = !props.scope.statusSummary().treeMode && parts.dir;
 
@@ -661,17 +702,19 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                           <View
                             style={{ paddingLeft: indentPx }}
                             onContextMenu={(event?: PointerPositionEvent) => openFileMenuAt(event)}
-                            class={`flex-row items-center gap-1 pr-1.5 min-h-[28px] my-[1px] rounded-[6px] min-w-0 ${
+                            class={`relative flex-row items-center gap-0.5 pr-1 min-h-[28px] my-[1px] rounded-[6px] min-w-0 ${
                               isSelectedFile()
                                 ? palette().accentSoftBg
                                 : palette().hoverSoft
                             }`}
                           >
-                            {/* 22x22 Comfortable Tap Target around 14x14 Commit Selection Checkbox */}
+                            {() => isSelectedFile() ? (
+                              <View class={`absolute left-0 top-1 bottom-1 w-[3px] rounded-full pointer-events-none ${palette().accentBg}`} />
+                            ) : null}
                             {!row.conflicted ? (
                               <View
                                 onPress={() => props.scope.toggleCommitSelection(row.path)}
-                                class="w-[22px] h-[22px] shrink-0 items-center justify-center cursor-pointer"
+                                class={`w-[26px] h-[28px] shrink-0 items-center justify-center rounded-[4px] cursor-pointer ${palette().hoverAccentSoft}`}
                               >
                                 <View
                                   class={`w-[14px] h-[14px] rounded-[3px] border items-center justify-center ${
@@ -686,11 +729,12 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                                 </View>
                               </View>
                             ) : (
-                              <View class="w-[22px] h-[22px] shrink-0" />
+                              <View class="w-[26px] h-[28px] shrink-0" />
                             )}
 
                             {/* Clickable File Identity Area (isolated from checkbox & more button) */}
                             <View
+                              tooltip={makeTooltip(row.path)}
                               onPress={() => void props.scope.openFileDiff(row.path, openScope)}
                               class="flex-row items-center gap-1.5 flex-1 min-w-0 overflow-hidden min-h-[28px] cursor-pointer"
                             >
@@ -726,7 +770,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                               {row.staged && row.unstaged ? (
                                 <View class={`shrink-0 px-1.5 py-0.5 rounded-full ${palette().surfaceSoft}`}>
                                   <Text class={`text-[12px] leading-tight ${palette().textMuted}`}>
-                                    {() => uiText("部分", "part")}
+                                    {() => uiText("部分暂存", "Partial")}
                                   </Text>
                                 </View>
                               ) : row.staged ? (
@@ -740,7 +784,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
 
                             <View
                               onPress={(event?: PointerPositionEvent) => openFileMenuAt(event)}
-                              class={`w-[22px] h-[22px] shrink-0 items-center justify-center rounded-[4px] cursor-pointer opacity-45 hover:opacity-100 ${palette().hoverSurface}`}
+                              class={`w-[26px] h-[26px] shrink-0 items-center justify-center rounded-[4px] cursor-pointer opacity-75 hover:opacity-100 ${palette().hoverSurface}`}
                             >
                               <Icon name="more" size={12} tone="muted" />
                             </View>
@@ -859,8 +903,12 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
               >
                 {/* File Identity + Scope Switch + +/- Stats */}
                 <View class="flex-row items-center gap-2 flex-1 min-w-0 overflow-hidden">
-                  <View class="flex-row items-baseline gap-2 flex-1 min-w-0 overflow-hidden">
-                    <Text class={`text-[13px] font-mono font-semibold shrink-0 max-w-[65%] truncate ${palette().text}`}>
+                  <View
+                    tooltip={makeTooltip(() => props.scope.selectedFilePath())}
+                    class="flex-row items-center gap-1.5 flex-1 min-w-0 overflow-hidden"
+                  >
+                    <Icon name="changes" size={14} tone="accentStrong" />
+                    <Text class={`text-[13px] font-semibold shrink-0 max-w-[65%] truncate ${palette().text}`}>
                       {() => splitPathParts(props.scope.selectedFilePath()).name}
                     </Text>
                     {() => {
@@ -873,56 +921,30 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                     }}
                   </View>
 
-                  {/* Borderless Soft Pill Switch: Unstaged | Staged */}
-                  <View
-                    class={`shrink-0 flex-row items-center gap-0.5 p-[2px] rounded-full ${
-                      palette().mode === "dark" ? palette().canvas : palette().surfaceSoft
-                    }`}
-                  >
-                    <View
-                      onPress={() =>
-                        void props.scope.openFileDiff(props.scope.selectedFilePath(), "workingTree")
-                      }
-                      class={`px-2.5 h-[24px] items-center justify-center rounded-full cursor-pointer ${
-                        props.scope.diffScope() === "workingTree"
-                          ? `${palette().surfaceRaised} shadow-sm`
-                          : palette().hoverSurface
-                      }`}
-                    >
-                      <Text
-                        class={`text-[12px] leading-tight whitespace-nowrap ${
-                          props.scope.diffScope() === "workingTree"
-                            ? `font-medium ${palette().text}`
-                            : palette().textMuted
-                        }`}
-                      >
-                        {() => t("grp.unstaged")}
-                      </Text>
+                  {() => hasBothScopes() ? (
+                    <View class={`shrink-0 flex-row items-center p-[2px] rounded-[6px] ${palette().surfaceSoft}`}>
+                      {(["workingTree", "index"] as const).map((target) => (
+                        <View
+                          onPress={() => void props.scope.openFileDiff(props.scope.selectedFilePath(), target)}
+                          class={`px-2 h-[24px] items-center justify-center rounded-[4px] cursor-pointer ${
+                            props.scope.diffScope() === target ? palette().accentSoftBg : palette().hoverSurface
+                          }`}
+                        >
+                          <Text class={`text-[12px] whitespace-nowrap ${props.scope.diffScope() === target
+                            ? `font-semibold ${palette().accentStrongText}` : palette().textSecondary}`}>
+                            {() => target === "index" ? t("grp.staged") : t("grp.unstaged")}
+                          </Text>
+                        </View>
+                      ))}
                     </View>
-                    <View
-                      onPress={() =>
-                        void props.scope.openFileDiff(props.scope.selectedFilePath(), "index")
-                      }
-                      class={`px-2.5 h-[24px] items-center justify-center rounded-full cursor-pointer ${
-                        props.scope.diffScope() === "index"
-                          ? `${palette().surfaceRaised} shadow-sm`
-                          : palette().hoverSurface
-                      }`}
-                    >
-                      <Text
-                        class={`text-[12px] leading-tight whitespace-nowrap ${
-                          props.scope.diffScope() === "index"
-                            ? `font-medium ${palette().text}`
-                            : palette().textMuted
-                        }`}
-                      >
-                        {() => t("grp.staged")}
-                      </Text>
-                    </View>
-                  </View>
+                  ) : (
+                    <Text class={`text-[12px] whitespace-nowrap shrink-0 ${palette().textSecondary}`}>
+                      {() => props.scope.diffScope() === "index" ? t("grp.staged") : t("grp.unstaged")}
+                    </Text>
+                  )}
 
                   {() =>
-                    !props.scope.imageDiff() ? (
+                    props.scope.diffSessionId() ? (
                       <View class="shrink-0 flex-row items-center gap-1.5">
                         <Text class={`text-[12px] font-mono whitespace-nowrap ${palette().successText}`}>
                           {() => `+${props.scope.diffStats().added}`}
@@ -938,7 +960,13 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                 {/* Right Controls: Line Staging + Split/Unified + Grouped Diff Options + Pop-out + Focus */}
                 <View class="shrink-0 flex-row items-center gap-1.5">
                   {() =>
-                    props.scope.selectedDiffLineCount() > 0 ? (
+                    props.scope.diffStaging() ? (
+                      <Text class={`text-[12px] whitespace-nowrap font-medium ${palette().accentStrongText}`}>
+                        {() => props.scope.diffStaging() === "unstage"
+                          ? uiText("正在取消暂存…", "Unstaging…")
+                          : uiText("正在暂存…", "Staging…")}
+                      </Text>
+                    ) : props.scope.selectedDiffLineCount() > 0 ? (
                       <Button
                         label={() =>
                           props.scope.diffScope() === "index"
@@ -1158,6 +1186,11 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                   {() =>
                     props.scope.imageDiff() ? (
                       <ImageDiffView diff={() => props.scope.imageDiff()} />
+                    ) : !props.scope.diffSessionId() ? (
+                      <DiffPlaceholder
+                        error={props.scope.diffError()}
+                        retry={() => void props.scope.openFileDiff(props.scope.selectedFilePath(), undefined, true)}
+                      />
                     ) : (
                       <NativeDiffView
                         reduceMotion={reduceMotion()}
@@ -1165,7 +1198,7 @@ export function ChangesWorkbench(props: ChangesWorkbenchProps) {
                         sessionId={props.scope.diffSessionId()}
                         revision={props.scope.diffRevision()}
                         layout={diffLayout()}
-                        interactiveStaging={true}
+                        interactiveStaging={!props.scope.diffStaging()}
                         scrollToLine={props.scope.diffScrollLine()}
                         hunkActionLabel={
                           props.scope.diffScope() === "index"

@@ -83,7 +83,7 @@ pub fn load_real_history_page(
             short_oid,
             subject: commit.subject.clone(),
             author: commit.author_name.clone(),
-            time_ago: format_relative_ms(commit.committed_at_ms),
+            committed_at_ms: commit.committed_at_ms,
             refs: commit_refs,
             parents: commit.parents.clone(),
             is_head,
@@ -129,6 +129,7 @@ pub fn read_commit_slice(graph_id: &str, start: usize, count: usize) -> Vec<Comm
         return Vec::new();
     }
     let end = start.saturating_add(count).min(graph.nodes.len());
+    let clock = HistoryClock::now();
     graph.nodes[start..end]
         .iter()
         .map(|node| CommitRowDto {
@@ -136,7 +137,7 @@ pub fn read_commit_slice(graph_id: &str, start: usize, count: usize) -> Vec<Comm
             short_oid: node.short_oid.clone(),
             subject: node.subject.clone(),
             author: node.author.clone(),
-            time_ago: node.time_ago.clone(),
+            time_ago: clock.label(node.committed_at_ms),
             is_head: node.is_head,
             is_merge: node.is_merge,
             refs_label: node.refs.join(", "),
@@ -144,21 +145,52 @@ pub fn read_commit_slice(graph_id: &str, start: usize, count: usize) -> Vec<Comm
         .collect()
 }
 
-fn format_relative_ms(committed_at_ms: i64) -> String {
-    let now_ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as i64;
-    let diff_secs = ((now_ms - committed_at_ms) / 1000).max(0);
-    if diff_secs < 60 {
-        "just now".to_owned()
-    } else if diff_secs < 3_600 {
-        format!("{}m ago", diff_secs / 60)
-    } else if diff_secs < 86_400 {
-        format!("{}h ago", diff_secs / 3_600)
-    } else if diff_secs < 2_592_000 {
-        format!("{}d ago", diff_secs / 86_400)
-    } else {
-        format!("{}mo ago", diff_secs / 2_592_000)
+// Capture time and locale once per viewport, not when the graph is cached.
+pub(crate) struct HistoryClock {
+    now_ms: i64,
+    zh: bool,
+}
+
+impl HistoryClock {
+    pub(crate) fn now() -> Self {
+        Self {
+            now_ms: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis() as i64,
+            zh: crate::theme::is_zh_locale(),
+        }
     }
+
+    pub(crate) fn label(&self, committed_at_ms: i64) -> String {
+        let secs = self.now_ms.saturating_sub(committed_at_ms) / 1000;
+        let (amount, zh, en) = match secs {
+            ..60 => return if self.zh { "刚刚" } else { "just now" }.to_owned(),
+            ..3600 => (secs / 60, "分钟", "m"),
+            ..86400 => (secs / 3600, "小时", "h"),
+            ..2592000 => (secs / 86400, "天", "d"),
+            ..31536000 => (secs / 2592000, "个月", "mo"),
+            _ => (secs / 31536000, "年", "y"),
+        };
+        if self.zh {
+            format!("{amount} {zh}前")
+        } else {
+            format!("{amount}{en} ago")
+        }
+    }
+}
+
+#[test]
+fn history_labels_use_the_current_language_and_handle_clock_skew() {
+    let clock = HistoryClock {
+        now_ms: 0,
+        zh: true,
+    };
+    assert_eq!(clock.label(5_000), "刚刚");
+    assert_eq!(clock.label(-60_000), "1 分钟前");
+    assert_eq!(clock.label(-86_400_000), "1 天前");
+    let english = HistoryClock { zh: false, ..clock };
+    assert_eq!(english.label(-59_999), "just now");
+    assert_eq!(english.label(-3_600_000), "1h ago");
+    assert_eq!(english.label(-31_536_000_000), "1y ago");
 }

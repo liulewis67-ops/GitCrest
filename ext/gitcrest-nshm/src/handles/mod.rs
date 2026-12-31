@@ -76,6 +76,25 @@ mod tests {
     }
 
     #[test]
+    fn filtering_reveals_matches_and_restores_the_original_tree() {
+        let table = StatusTableHandle::default();
+        table.set_files("repo", vec![make_status_file(0), make_status_file(150)]);
+        let rows = || table.read_visible_rows("repo", 0, 100);
+        let dir = rows()[1].row_id.clone();
+        table.toggle_row_expanded("repo", &dir);
+        let before = rows();
+        assert_eq!(before.len(), 2);
+        table.set_filter("repo", "00150".into(), true);
+        assert_eq!(rows()[2].path, make_status_file(150).path);
+        table.toggle_row_expanded("repo", &dir);
+        assert_eq!(rows().len(), 2);
+        table.set_filter("repo", "00000".into(), true);
+        assert_eq!(rows()[2].path, make_status_file(0).path);
+        table.set_filter("repo", String::new(), true);
+        assert_eq!(rows(), before);
+    }
+
+    #[test]
     fn status_refresh_and_toggles_preserve_directory_counts() {
         let table = StatusTableHandle::default();
         let files = vec![make_status_file(0), make_status_file(150)];

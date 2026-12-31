@@ -4,7 +4,7 @@ import { computed, signal } from "nsh";
 import { GitCrest, type RepositoryDto } from "../api/native";
 import { formatCoreError, uiText } from "../domain/i18n";
 import { pushNotice } from "./dialogStore";
-import { disposeRepoScope, getOrCreateRepoScope, getRepoScope } from "./repoWorkspaceStore";
+import { disposeRepoScope, getOrCreateRepoScope, getRepoScope, rowDiffScope } from "./repoWorkspaceStore";
 import { setActivePage } from "./shellStore";
 
 export const repositories = signal<RepositoryDto[]>([]);
@@ -86,8 +86,7 @@ export async function openRepository(path: string): Promise<string | null> {
     void scope.refreshBranches();
     const firstFile = scope.visibleStatusRows().find((r) => r.kind === "file");
     if (firstFile) {
-      const openScope = firstFile.staged && !firstFile.unstaged ? "index" : "workingTree";
-      void scope.openFileDiff(firstFile.path, openScope);
+      void scope.openFileDiff(firstFile.path, rowDiffScope(firstFile));
     }
 
     const displayName = trimmed.split(/[\\/]/).filter(Boolean).pop() || trimmed;
@@ -162,8 +161,7 @@ export async function switchWorktree(
     } else if (!scope.selectedFilePath()) {
       const firstFile = scope.visibleStatusRows().find((r) => r.kind === "file");
       if (firstFile) {
-        const openScope = firstFile.staged && !firstFile.unstaged ? "index" : "workingTree";
-        void scope.openFileDiff(firstFile.path, openScope);
+        void scope.openFileDiff(firstFile.path, rowDiffScope(firstFile));
       }
     }
 

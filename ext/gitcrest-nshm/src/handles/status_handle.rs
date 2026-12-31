@@ -55,6 +55,8 @@ struct RepoStatusTable {
     files: Vec<StatusFile>,
     locations: HashMap<String, FileLocation>,
     collapsed_keys: HashSet<String>,
+    // Reveal search matches without disturbing the user's normal tree.
+    filtered_collapsed_keys: HashSet<String>,
     selected_for_commit: HashSet<String>,
     selection_initialized: bool,
     sensitive_selected_count: u32,
@@ -184,6 +186,11 @@ impl RepoStatusTable {
         }
 
         let query = self.filter_query.trim().to_ascii_lowercase();
+        let collapsed = if query.is_empty() {
+            &self.collapsed_keys
+        } else {
+            &self.filtered_collapsed_keys
+        };
         let groups: [(&str, ChangeCategory); 4] = [
             ("conflicted", ChangeCategory::Conflicted),
             ("staged", ChangeCategory::Staged),
@@ -205,7 +212,7 @@ impl RepoStatusTable {
             }
 
             let group_key = format!("group:{group_name}");
-            let group_expanded = !self.collapsed_keys.contains(&group_key);
+            let group_expanded = !collapsed.contains(&group_key);
             self.visible_rows.push(VirtualStatusRow {
                 row_id: group_key.clone(),
                 kind: "group".to_owned(),
@@ -255,7 +262,7 @@ impl RepoStatusTable {
                     }
                 } else {
                     let dir_key = format!("dir:{group_name}:{dir}");
-                    let dir_expanded = !self.collapsed_keys.contains(&dir_key);
+                    let dir_expanded = !collapsed.contains(&dir_key);
                     let dir_row = self.visible_rows.len();
                     let mut selected = 0;
                     for file in &dir_files {
@@ -510,10 +517,13 @@ impl StatusTableHandle {
         let table = guard
             .entry(repo_id.to_owned())
             .or_insert_with(RepoStatusTable::new);
-        if table.collapsed_keys.contains(row_id) {
-            table.collapsed_keys.remove(row_id);
+        let collapsed = if table.filter_query.trim().is_empty() {
+            &mut table.collapsed_keys
         } else {
-            table.collapsed_keys.insert(row_id.to_owned());
+            &mut table.filtered_collapsed_keys
+        };
+        if !collapsed.remove(row_id) {
+            collapsed.insert(row_id.to_owned());
         }
         table.rebuild_visible_rows();
         table.summary(repo_id)
@@ -524,6 +534,11 @@ impl StatusTableHandle {
         let table = guard
             .entry(repo_id.to_owned())
             .or_insert_with(RepoStatusTable::new);
+        if table.filter_query != query {
+            table.filtered_collapsed_keys.clear();
+        } else if table.tree_mode == tree_mode {
+            return table.summary(repo_id);
+        }
         table.filter_query = query;
         table.tree_mode = tree_mode;
         table.rebuild_visible_rows();

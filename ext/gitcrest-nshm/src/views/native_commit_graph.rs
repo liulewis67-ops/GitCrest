@@ -3,14 +3,16 @@ use gitcrest_core::layout::{CommitGraphEdge, IncrementalCommitGraphLayout};
 use std::{cell::Cell, ops::Range, rc::Rc, sync::Arc};
 
 use gpui_kit::{
-    AnyElement, App, AppContext, Bounds, Entity, FocusHandle, InteractiveElement, IntoElement,
-    KeyDownEvent, MouseButton, ParentElement, PathBuilder, Pixels, ScrollStrategy, SharedString,
-    Styled, Window, canvas, div, fill, point, px, rgb, rgba, size, uniform_list,
+    AnyElement, App, AppContext, Bounds, ContentMask, Entity, FocusHandle, InteractiveElement,
+    IntoElement, KeyDownEvent, MouseButton, ParentElement, PathBuilder, Pixels, ScrollStrategy,
+    SharedString, Styled, TextAlign, TextStyle, TruncateFrom, Window, canvas, div, fill, point, px,
+    rgb, rgba, size, uniform_list,
 };
 use nsh_platform_gpui::{ComponentContext, NativeComponent};
 use serde_json::{Value, json};
 
 use crate::{
+    handles::history_handle::HistoryClock,
     sessions::SESSIONS,
     theme::{NativeThemePalette, current_code_font_family, current_palette, ui_text},
 };
@@ -19,6 +21,81 @@ pub const NAME: &str = "gitcrest.commitGraph";
 
 const LANE_SPACING: f32 = 15.0;
 const LANE_OFFSET_X: f32 = 16.0;
+
+// The graph, badges and row hitbox still use GPUI layout. The text area has
+// a single flexible subject followed by right-anchored metadata. Reserve the
+// subject first when badges or a narrow inspector leave little room.
+fn history_columns(width: f32, author: f32, size: f32) -> [(f32, f32); 4] {
+    let mut end = width.max(0.);
+    let mut cols = [(0., 0.); 4];
+    for (index, w) in [(3, size * 4.8), (2, size * 5.5), (1, author)] {
+        let start = end - w;
+        if start < size * 9. + 8. {
+            break;
+        }
+        cols[index] = (start, w);
+        end = start - 8.;
+    }
+    cols[0].1 = end;
+    cols
+}
+
+fn paint_history_label(
+    text: &str,
+    col: Bounds<Pixels>,
+    style: &TextStyle,
+    font_size: Pixels,
+    align: TextAlign,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let text = text.split_once('\n').map_or(text, |(first, _)| first);
+    let runs = [style.to_run(text.len())];
+    let mut line = window
+        .text_system()
+        .shape_line(text.to_owned().into(), font_size, &runs, None);
+    if line.width() > col.size.width {
+        let mut wrapper = cx.text_system().line_wrapper(style.font(), font_size);
+        let (label, runs) =
+            wrapper.truncate_line(line.text, col.size.width, "…", &runs, TruncateFrom::End);
+        line = window
+            .text_system()
+            .shape_line(label, font_size, &runs, None);
+    }
+
+    window.with_content_mask(Some(ContentMask { bounds: col }), |window| {
+        if let Err(err) = line.paint(
+            col.origin,
+            col.size.height,
+            align,
+            Some(col.size.width),
+            window,
+            cx,
+        ) {
+            log::warn!("Failed to paint history label: {err}");
+        }
+    });
+}
+
+#[test]
+fn metadata_yields_to_the_subject_on_narrow_rows() {
+    for width in [0., 80., 180., 250., 320., 460., 900.] {
+        let cols = history_columns(width, 90., 12.);
+        let mut edge = 0.;
+        for (start, w) in cols {
+            if w > 0. {
+                assert!(start >= edge && start + w <= width);
+                edge = start + w;
+            }
+        }
+        assert!(cols[0].1 >= width.min(108.));
+    }
+    let full = history_columns(620., 90., 12.);
+    let shorter = history_columns(490., 90., 12.);
+    for i in 1..4 {
+        assert!((full[i].0 - shorter[i].0 - 130.).abs() < 0.001);
+    }
+}
 
 #[test]
 fn batched_edges_match_row_queries_across_buckets() {
@@ -219,6 +296,11 @@ impl NativeComponent for NativeCommitGraph {
             move |range, _, cx| {
                 // Track entity dependency so gpui-fast list layers invalidate rows on graph/selection changes.
                 let _rev = *state_entity.read(cx);
+                let clock = HistoryClock::now();
+                let width = placed_bounds
+                    .get()
+                    .map_or(620., |bounds| f32::from(bounds.size.width));
+                let author_width = (width * 0.14).clamp(64., 108.);
                 let edges = edges_by_row(&graph_for_list.layout, range.clone());
                 range
                     .zip(edges)
@@ -458,6 +540,8 @@ impl NativeComponent for NativeCommitGraph {
                             };
                             row_div = row_div.child(
                                 div()
+                                    .max_w(px((width * 0.2).clamp(68., 154.)))
+                                    .truncate()
                                     .px(px(6.0))
                                     .py(px(1.5))
                                     .rounded(px(badge_radius))
@@ -470,45 +554,57 @@ impl NativeComponent for NativeCommitGraph {
                             );
                         }
 
-                        row_div
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_size(px(subject_size))
-                                    .text_color(fg)
-                                    .child(SharedString::from(node.subject.clone())),
-                            )
-                            .child(
-                                div()
-                                    .w(px(108.0))
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_size(px(meta_size))
-                                    .text_color(meta_color)
-                                    .child(SharedString::from(node.author.clone())),
-                            )
-                            .child(
-                                div()
-                                    .w(px(72.0))
-                                    .flex()
-                                    .justify_end()
-                                    .text_size(px(meta_size))
-                                    .text_color(meta_color)
-                                    .child(SharedString::from(node.time_ago.clone())),
-                            )
-                            .child(
-                                div()
-                                    .w(px(64.0))
-                                    .flex()
-                                    .justify_end()
-                                    .font_family(mono_font.clone())
-                                    .text_size(px(meta_size))
-                                    .text_color(meta_color)
-                                    .child(SharedString::from(node.short_oid.clone())),
-                            )
-                            .into_any_element()
+                        // Shape only the final column widths. Four independent
+                        // text elements make Taffy probe truncation repeatedly
+                        // while scrolling and extending the retained rows.
+                        let graph = Arc::clone(&graph_for_list);
+                        let age = clock.label(node.committed_at_ms);
+                        let mono = mono_font.clone();
+                        let labels = canvas(
+                            |_, _, _| (),
+                            move |bounds, (), window, cx| {
+                                let node = &graph.nodes[row];
+                                let cols = history_columns(
+                                    f32::from(bounds.size.width),
+                                    author_width,
+                                    meta_size,
+                                );
+                                let mut style = window.text_style();
+                                let texts = [&node.subject, &node.author, &age, &node.short_oid];
+                                for (i, (x, w)) in cols.into_iter().enumerate() {
+                                    if w <= 0. || texts[i].is_empty() {
+                                        continue;
+                                    }
+                                    let col = Bounds::new(
+                                        point(bounds.origin.x + px(x), bounds.origin.y),
+                                        size(px(w), bounds.size.height),
+                                    );
+                                    if i == 3 {
+                                        style.font_family = mono.clone();
+                                    }
+                                    style.color = match i {
+                                        0 => fg,
+                                        3 if is_selected => accent_strong,
+                                        _ => meta_color,
+                                    }
+                                    .into();
+                                    let font_size =
+                                        px(if i == 0 { subject_size } else { meta_size });
+                                    let align = if i < 2 {
+                                        TextAlign::Left
+                                    } else {
+                                        TextAlign::Right
+                                    };
+                                    paint_history_label(
+                                        texts[i], col, &style, font_size, align, window, cx,
+                                    );
+                                }
+                            },
+                        )
+                        .flex_1()
+                        .min_w_0()
+                        .h_full();
+                        row_div.child(labels).into_any_element()
                     })
                     .collect()
             },

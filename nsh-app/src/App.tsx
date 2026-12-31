@@ -57,6 +57,7 @@ import {
   floatingContextMenu,
   focusMode,
   getOrCreateRepoScope,
+  rowDiffScope,
   hasBlockingWriteTask,
   initPreferences,
   isBackgroundFetchEnabledForRepo,
@@ -206,8 +207,7 @@ function MainWindowApp() {
     scope.syncViewport();
     const firstFile = scope.visibleStatusRows().find((r) => r.kind === "file");
     if (firstFile) {
-      const openScope = firstFile.staged && !firstFile.unstaged ? "index" : "workingTree";
-      void scope.openFileDiff(firstFile.path, openScope);
+      void scope.openFileDiff(firstFile.path, rowDiffScope(firstFile));
     }
   }
   if (desktopState().repoId) {

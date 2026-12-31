@@ -122,7 +122,7 @@ pub struct CommitRenderNode {
     pub short_oid: String,
     pub subject: String,
     pub author: String,
-    pub time_ago: String,
+    pub committed_at_ms: i64,
     pub refs: Vec<String>,
     pub parents: Vec<String>,
     pub is_head: bool,
@@ -687,6 +687,10 @@ pub fn build_benchmark_diff(
 /// engine to verify 120Hz GPU Bezier scrolling in Phase 1.
 pub fn build_benchmark_graph(graph_id: String, count: usize) -> CommitGraphData {
     let start = Instant::now();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as i64;
     let mut inputs = Vec::with_capacity(count);
     let mut nodes = Vec::with_capacity(count);
 
@@ -729,7 +733,7 @@ pub fn build_benchmark_graph(graph_id: String, count: usize) -> CommitGraphData 
             } else {
                 "GitCrest Bot".to_owned()
             },
-            time_ago: format!("{}m ago", i + 1),
+            committed_at_ms: now - (i as i64 + 1) * 60_000,
             refs,
             parents,
             is_head: i == 0,
