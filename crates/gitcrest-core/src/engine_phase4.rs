@@ -843,8 +843,8 @@ impl ScopedCoreHandle {
             }
         };
         if !workflows::recovery::task_matches_operation(&task.operation, preview.operation) {
-            let _ = workflows::recovery::reconcile_stale_waiting_task(&self.engine.state, &task)
-                .await;
+            let _ =
+                workflows::recovery::reconcile_stale_waiting_task(&self.engine.state, &task).await;
             return Err(EngineError::Api {
                 status: 409,
                 message: "The repository operation no longer matches the waiting task. Refresh task state.".to_owned(),

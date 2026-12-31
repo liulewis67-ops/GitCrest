@@ -579,10 +579,8 @@ fn strip_watch_prefix(path: &Path, prefix: &Path) -> Option<String> {
         }
     } else if path_str == prefix_str {
         ""
-    } else if let Some(rest) = path_str.strip_prefix(&prefix_str) {
-        rest.strip_prefix('/')?
     } else {
-        return None;
+        path_str.strip_prefix(&prefix_str)?.strip_prefix('/')?
     };
     Some(rest.to_owned())
 }

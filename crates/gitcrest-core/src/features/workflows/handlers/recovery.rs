@@ -147,8 +147,8 @@ pub(in crate::features::workflows) async fn preflight_repository_workflow_recove
         &task.operation,
         preview.operation,
     ) {
-        let _ = crate::features::workflows::recovery::reconcile_stale_waiting_task(&state, &task)
-            .await;
+        let _ =
+            crate::features::workflows::recovery::reconcile_stale_waiting_task(&state, &task).await;
         return Err(ApiError::new(
             StatusCode::CONFLICT,
             ApiErrorCode::WorkflowNoActiveOperation,
