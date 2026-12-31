@@ -723,7 +723,7 @@ dependencies = [
 
 [[package]]
 name = "gitcrest-core"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "axum",
  "futures-util",
@@ -749,7 +749,7 @@ dependencies = [
 
 [[package]]
 name = "gitcrest-syntax"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "regex",
  "ropey",
